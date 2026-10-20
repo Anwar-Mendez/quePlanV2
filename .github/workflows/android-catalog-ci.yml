@@ -24,9 +24,16 @@ jobs:
           distribution: temurin
           java-version: '21'
       - name: Preparar SDK Android 36
+        shell: bash
         run: |
-          echo "ANDROID_HOME=${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
-          sdkmanager --install "platforms;android-36" "build-tools;36.0.0"
+          set -euo pipefail
+          SDK_ROOT="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
+          SDKMANAGER="$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager"
+          if [ ! -x "$SDKMANAGER" ]; then
+            SDKMANAGER="$SDK_ROOT/cmdline-tools/16.0/bin/sdkmanager"
+          fi
+          test -x "$SDKMANAGER" || { echo "::error::No se encontro sdkmanager en $SDK_ROOT"; exit 1; }
+          "$SDKMANAGER" --sdk_root="$SDK_ROOT" --install "platforms;android-36" "build-tools;36.0.0"
       - name: Preparar web y plataforma Android
         env:
           VITE_SUPABASE_URL: https://trwzekuhympmhtqejwui.supabase.co
