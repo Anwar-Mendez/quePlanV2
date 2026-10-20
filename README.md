@@ -65,3 +65,18 @@ npm run android:open   # abre Android Studio
 
 Tras cambios en Ionic o plugins, utiliza `npm run android:sync`.
 La compilación de APK debug también se verifica en el workflow de GitHub Actions.
+
+## Entorno iOS (Capacitor 8)
+
+La misma app Ionic puede compilarse para iOS. En una Mac con Xcode 26+:
+
+```bash
+npm ci
+npm run ios:init     # primera vez: genera ios/ y prepara permisos
+npm run ios:open
+```
+
+Después de cambios en plugins o código web, usa `npm run ios:sync`.
+Consulta [configuración y pruebas iOS](docs/CAPACITOR_IOS.md). GitHub Actions
+compila la app para el simulador en macOS sin certificados de firma;
+no genera IPA para instalar en un iPhone físico.

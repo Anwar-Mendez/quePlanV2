@@ -35,3 +35,14 @@ requiere permisos nativos Android en la plataforma.
 
 Este procedimiento requiere una **prueba real en Android**; que npm/TypeScript
 compile no prueba por sí solo que el permiso nativo funcione.
+
+## iOS
+
+La plataforma se genera con `npm run ios:init` (Mac/Xcode) y se sincroniza con
+`npm run ios:sync`. El script añade las claves exigidas por Geolocation
+en `Info.plist` (uso en primer plano y la descripción adicional requerida
+por el plugin), sin activar el rastreo permanente.
+
+La compilación automática y la lista de pruebas pendientes se documentan
+en [CAPACITOR_IOS.md](CAPACITOR_IOS.md). El funcionamiento real de GPS
+en iPhone/simulador debe validarse por separado.
