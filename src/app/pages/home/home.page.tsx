@@ -1,74 +1,140 @@
-import { useState } from 'react';
-import { IonContent, IonPage } from '@ionic/react';
+import { useEffect, useState } from 'react';
+import { IonButton, IonContent, IonInput, IonItem, IonList, IonPage, IonSelect, IonSelectOption, IonSpinner } from '@ionic/react';
 import LocationSelector from '../../components/location-selector/location-selector';
 import SearchField from '../../components/search-field/search-field';
-import FilterChips from '../../components/filter-chips/filter-chips';
 import SectionHeader from '../../components/section-header/section-header';
-import PlaceCard from '../../components/place-card/place-card';
-import { filterOptions, recommendedPlaces, trendingPlaces } from '../../data/places';
+import { searchCatalog, type CatalogFilters, type CatalogPlace } from '../../services/catalog.service';
+import { toCatalogCardPlace } from '../../data/catalog-adapter';
 import styles from './home.module.css';
 
+const initialFilters: CatalogFilters = {
+  audience: 'residente',
+  company: 'pareja',
+  intention: 'comer-conversar',
+  minBudget: 150,
+  maxBudget: 400,
+};
+
 export default function HomePage() {
-  const [query, setQuery] = useState('');
-  const [filter, setFilter] = useState(filterOptions[0]);
+  const [filters, setFilters] = useState<CatalogFilters>(initialFilters);
+  const [applied, setApplied] = useState<CatalogFilters>(initialFilters);
+  const [places, setPlaces] = useState<CatalogPlace[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    setLoading(true);
+    setError(null);
+    searchCatalog(applied, controller.signal)
+      .then(setPlaces)
+      .catch((cause: unknown) => {
+        if (controller.signal.aborted) return;
+        setPlaces([]);
+        setError(cause instanceof Error ? cause.message : 'No se pudo cargar el catálogo.');
+      })
+      .finally(() => { if (!controller.signal.aborted) setLoading(false); });
+    return () => controller.abort();
+  }, [applied]);
+
+  const change = (key: keyof CatalogFilters, value: string) =>
+    setFilters((current) => ({ ...current, [key]: value || undefined }));
+  const budget = (key: 'minBudget' | 'maxBudget', raw: string | number | null | undefined) => {
+    const number = Number(raw);
+    setFilters((current) => ({
+      ...current,
+      [key]: raw === '' || raw === null || raw === undefined || !Number.isFinite(number) || number < 0
+        ? undefined : Math.round(number),
+    }));
+  };
 
   return (
     <IonPage>
       <IonContent fullscreen>
-        {/* Móvil */}
         <header className={`${styles.topbar} ${styles.mobileOnly}`}>
           <span className={styles.logo}>queplan.</span>
-          <LocationSelector />
+          <LocationSelector label="Cancún (sin GPS)" />
         </header>
-
-        {/* Viewport ancho */}
         <header className={`${styles.desktopHeader} ${styles.desktopOnly}`}>
           <div>
             <h1 className={styles.desktopTitle}>Explora lugares increíbles</h1>
-            <p className={styles.desktopLocation}>Cancún, Quintana Roo • Ubicación activa</p>
+            <p className={styles.desktopLocation}>Cancún, Quintana Roo · Ubicación no verificada</p>
           </div>
-          <SearchField
-            className={styles.desktopSearch}
-            value={query}
-            placeholder="Buscar lugares..."
-            onChange={setQuery}
-          />
+          <SearchField className={styles.desktopSearch} value={filters.query ?? ''}
+            placeholder="Buscar lugares..." onChange={(v) => change('query', v)} />
         </header>
-
         <div className={styles.body}>
           <section className={styles.hero}>
             <h1 className={`${styles.title} ${styles.mobileOnly}`}>Tu próximo lugar favorito te espera.</h1>
             <h2 className={`${styles.heroTitle} ${styles.desktopOnly}`}>¿Qué quieres descubrir hoy?</h2>
-            <p className={`${styles.subtitle} ${styles.mobileOnly}`}>Explora rincones auténticos cerca de ti.</p>
-            <p className={`${styles.subtitle} ${styles.desktopOnly}`}>Un plan auténtico siempre está cerca de ti.</p>
+            <p className={styles.subtitle}>Consulta el catálogo actual de QuéPlan! en Cancún.</p>
           </section>
-
-          <SearchField
-            className={`${styles.mobileSearch} ${styles.mobileOnly}`}
-            value={query}
-            placeholder="¿Qué se te antoja descubrir?"
-            onChange={setQuery}
-            showLocate
-          />
-
-          <FilterChips options={filterOptions} selected={filter} onChange={setFilter} />
-
-          <section className={styles.section}>
-            <SectionHeader title="Lugares en tendencia" />
-            <div className={styles.carousel}>
-              {trendingPlaces.map((place) => (
-                <PlaceCard key={place.id} place={place} />
-              ))}
+          <SearchField className={`${styles.mobileSearch} ${styles.mobileOnly}`}
+            value={filters.query ?? ''} placeholder="¿Qué se te antoja descubrir?"
+            onChange={(v) => change('query', v)} />
+          <section className={styles.catalogFilters} aria-label="Filtros del catálogo">
+            <IonList>
+              <IonItem><IonSelect label="Perfil" labelPlacement="stacked" value={filters.audience ?? ''}
+                onIonChange={(event) => change('audience', event.detail.value)}>
+                <IonSelectOption value="">Todos</IonSelectOption>
+                <IonSelectOption value="residente">Residente</IonSelectOption>
+                <IonSelectOption value="turista">Turista</IonSelectOption>
+              </IonSelect></IonItem>
+              <IonItem><IonSelect label="Categoría" labelPlacement="stacked" value={filters.category ?? ''}
+                onIonChange={(event) => change('category', event.detail.value)}>
+                <IonSelectOption value="">Todas</IonSelectOption>
+                <IonSelectOption value="cafeterias">Cafeterías</IonSelectOption>
+                <IonSelectOption value="restaurantes">Restaurantes</IonSelectOption>
+                <IonSelectOption value="playas">Playas</IonSelectOption>
+              </IonSelect></IonItem>
+              <IonItem><IonSelect label="Compañía" labelPlacement="stacked" value={filters.company ?? ''}
+                onIonChange={(event) => change('company', event.detail.value)}>
+                <IonSelectOption value="">Cualquiera</IonSelectOption>
+                <IonSelectOption value="pareja">Pareja</IonSelectOption>
+                <IonSelectOption value="amigos">Amigos</IonSelectOption>
+              </IonSelect></IonItem>
+              <IonItem><IonSelect label="Intención" labelPlacement="stacked" value={filters.intention ?? ''}
+                onIonChange={(event) => change('intention', event.detail.value)}>
+                <IonSelectOption value="">Cualquiera</IonSelectOption>
+                <IonSelectOption value="comer-conversar">Comer y conversar</IonSelectOption>
+                <IonSelectOption value="relajarse">Relajarse</IonSelectOption>
+              </IonSelect></IonItem>
+              <IonItem><IonInput type="number" min={0} label="Presupuesto mínimo (MXN)"
+                labelPlacement="stacked" value={filters.minBudget ?? ''}
+                onIonInput={(event) => budget('minBudget', event.detail.value)} /></IonItem>
+              <IonItem><IonInput type="number" min={0} label="Presupuesto máximo (MXN)"
+                labelPlacement="stacked" value={filters.maxBudget ?? ''}
+                onIonInput={(event) => budget('maxBudget', event.detail.value)} /></IonItem>
+            </IonList>
+            <div className={styles.filterActions}>
+              <IonButton onClick={() => setApplied({ ...filters })}>Buscar lugares</IonButton>
+              <IonButton fill="outline" onClick={() => { setFilters({}); setApplied({}); }}>
+                Restablecer filtros
+              </IonButton>
             </div>
           </section>
-
-          <section className={styles.section}>
-            <SectionHeader title="Recomendados para ti" />
-            <div className={styles.list}>
-              {recommendedPlaces.map((place) => (
-                <PlaceCard key={place.id} place={place} variant="compact" />
-              ))}
-            </div>
+          <section className={styles.section} aria-label="Resultados del catálogo">
+            <SectionHeader title="Lugares del catálogo" />
+            {loading ? <div className={styles.catalogFeedback}><IonSpinner aria-label="Cargando lugares" /></div>
+              : error ? <p className={styles.catalogFeedback} role="alert">{error}</p>
+              : places.length === 0 ? <p className={styles.catalogFeedback}>No encontramos lugares para estos filtros.</p>
+              : <>
+                <p className={styles.catalogFeedback}>{places.length} resultado(s) · Datos de Supabase</p>
+                <div className={styles.catalogGrid}>
+                  {places.map((place) => {
+                    const item = toCatalogCardPlace(place);
+                    return <article key={item.id} className={styles.catalogCard}>
+                      <h3>{item.name}</h3>
+                      <p>{item.category}</p>
+                      <p>{item.description}</p>
+                      <p>{item.priceLabel}</p>
+                      <p>{item.tags}</p>
+                    </article>;
+                  })}
+                </div>
+              </>
+            }
+            <p className={styles.catalogFeedback}>Catálogo y filtros del MVP; no son recomendaciones de IA.</p>
           </section>
         </div>
       </IonContent>
