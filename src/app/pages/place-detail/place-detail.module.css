@@ -1,0 +1,143 @@
+.hero {
+  position: relative;
+}
+
+.circle {
+  position: absolute;
+  top: calc(var(--space-4) + env(safe-area-inset-top));
+  width: var(--size-control);
+  height: var(--size-control);
+  margin: 0;
+  --padding-start: 0;
+  --padding-end: 0;
+  --border-radius: 50%;
+  --background: var(--qp-surface);
+  --color: var(--qp-text);
+  --ripple-color: var(--qp-primary);
+}
+
+.back {
+  left: var(--space-4);
+}
+
+.share {
+  right: var(--space-4);
+}
+
+.sheet {
+  position: relative;
+  margin-top: calc(var(--space-6) * -1);
+  padding: var(--space-4);
+  border-radius: var(--radius-sheet) var(--radius-sheet) 0 0;
+  background: var(--qp-bg);
+}
+
+.titleRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.title {
+  margin: 0;
+  font-size: var(--font-size-title);
+  font-weight: var(--font-weight-bold);
+  letter-spacing: -0.5px;
+  color: var(--qp-text);
+}
+
+.favorite {
+  flex: none;
+  width: var(--size-control);
+  height: var(--size-control);
+  margin: 0;
+  --padding-start: 0;
+  --padding-end: 0;
+  --border-radius: 50%;
+  --background: var(--qp-surface);
+  --color: var(--qp-primary);
+}
+
+.chips {
+  margin: var(--space-3) calc(var(--space-4) * -1) 0;
+}
+
+.ratingRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-top: var(--space-3);
+  padding: var(--space-3) 0;
+  border-bottom: 1px solid var(--qp-border);
+}
+
+.reviewsLink {
+  --padding-end: 0;
+  margin: 0;
+  text-transform: none;
+  font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-semibold);
+}
+
+.sectionTitle {
+  margin: var(--space-4) 0 var(--space-2);
+  font-size: var(--font-size-lg);
+  font-weight: var(--font-weight-bold);
+  color: var(--qp-text);
+}
+
+.paragraph {
+  margin: 0 0 var(--space-4);
+  font-size: var(--font-size-sm);
+  line-height: 1.5;
+  color: var(--qp-muted);
+}
+
+.reviews {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.footer {
+  padding: var(--space-3) var(--space-4) calc(var(--space-3) + env(safe-area-inset-bottom));
+  border-top: 1px solid var(--qp-border);
+  background: var(--qp-surface);
+}
+
+.actions {
+  display: flex;
+  gap: var(--space-3);
+}
+
+.call,
+.directions {
+  margin: 0;
+  height: 44px;
+  --border-radius: var(--radius-button);
+  text-transform: none;
+  font-weight: var(--font-weight-bold);
+}
+
+.call {
+  --background: var(--qp-soft);
+  --color: var(--qp-primary);
+}
+
+.directions {
+  flex: 1;
+}
+
+.notFound {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: var(--space-6);
+  text-align: center;
+}
+
+.notFoundTitle {
+  margin: var(--space-6) 0 var(--space-2);
+  font-size: var(--font-size-heading);
+  color: var(--qp-text);
+}
