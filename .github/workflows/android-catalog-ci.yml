@@ -30,6 +30,9 @@ jobs:
           npm run build
           npx cap add android
           npx cap sync android
+          node scripts/configure-android-location.mjs
+          grep -q android.permission.ACCESS_COARSE_LOCATION android/app/src/main/AndroidManifest.xml
+          grep -q android.permission.ACCESS_FINE_LOCATION android/app/src/main/AndroidManifest.xml
           grep -q android.permission.INTERNET android/app/src/main/AndroidManifest.xml
       - name: Compilar APK debug
         working-directory: android
