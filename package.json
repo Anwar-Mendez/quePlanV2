@@ -11,6 +11,7 @@
   },
   "dependencies": {
     "@capacitor/core": "^8.0.0",
+    "@capacitor/geolocation": "^8.2.4",
     "@ionic/react": "^9.0.0",
     "@ionic/react-router": "^9.0.8",
     "ionicons": "^8.0.0",
