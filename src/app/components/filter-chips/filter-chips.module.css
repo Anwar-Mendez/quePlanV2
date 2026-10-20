@@ -1,0 +1,28 @@
+.row {
+  display: flex;
+  gap: var(--space-2);
+  overflow-x: auto;
+  padding: 0 var(--space-4);
+  scrollbar-width: none;
+}
+
+.row::-webkit-scrollbar {
+  display: none;
+}
+
+.chip {
+  flex: none;
+  margin: 0;
+  height: 34px;
+  padding: 0 var(--space-4);
+  border-radius: var(--radius-chip);
+  background: var(--qp-soft);
+  color: var(--qp-primary);
+  font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-semibold);
+}
+
+.selected {
+  background: var(--qp-primary);
+  color: var(--qp-on-primary);
+}
