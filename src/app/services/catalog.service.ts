@@ -1,0 +1,85 @@
+/**
+ * Acceso al catálogo público de QuéPlan!.
+ * Solo utiliza la publishable key; las políticas RLS se aplican en PostgreSQL.
+ * Fuente: RPC `public.buscar_lugares` creada en la migración del MVP.
+ */
+export interface CatalogPlace {
+  id: string;
+  nombre: string;
+  descripcion: string;
+  direccion: string;
+  precio_min_mxn: number | null;
+  precio_max_mxn: number | null;
+  duracion_minutos: number | null;
+  horarios_texto: string | null;
+  publico_objetivo: string;
+  es_demostracion: boolean;
+  categorias: string[];
+  etiquetas: string[];
+}
+
+export interface CatalogFilters {
+  category?: string;
+  company?: string;
+  intention?: string;
+  audience?: 'residente' | 'turista';
+  minBudget?: number;
+  maxBudget?: number;
+  query?: string;
+}
+
+const API_URL = import.meta.env.VITE_SUPABASE_URL;
+const PUBLISHABLE_KEY = import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY;
+
+/** Búsqueda textual local para el pequeño catálogo del MVP (máximo 50 lugares). */
+function matchesText(place: CatalogPlace, query?: string): boolean {
+  const normalize = (value: string) =>
+    value.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+  const term = normalize(query?.trim() ?? '');
+  if (!term) return true;
+
+  const searchable = [place.nombre, place.descripcion, place.direccion,
+    ...place.categorias, ...place.etiquetas].join(' ');
+  return normalize(searchable).includes(term);
+}
+
+export async function searchCatalog(
+  filters: CatalogFilters,
+  signal?: AbortSignal,
+): Promise<CatalogPlace[]> {
+  if (!API_URL || !PUBLISHABLE_KEY) {
+    throw new Error('Falta configurar VITE_SUPABASE_URL o VITE_SUPABASE_PUBLISHABLE_KEY.');
+  }
+  if (filters.minBudget !== undefined && filters.maxBudget !== undefined &&
+      filters.minBudget > filters.maxBudget) {
+    throw new Error('El presupuesto mínimo no puede superar el presupuesto máximo.');
+  }
+
+  const response = await fetch(`${API_URL.replace(/\/$/, '')}/rest/v1/rpc/buscar_lugares`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      apikey: PUBLISHABLE_KEY,
+    },
+    body: JSON.stringify({
+      p_categoria_slug: filters.category || null,
+      p_compania_slug: filters.company || null,
+      p_intencion_slug: filters.intention || null,
+      p_publico_objetivo: filters.audience || null,
+      p_presupuesto_min: filters.minBudget ?? null,
+      p_presupuesto_max: filters.maxBudget ?? null,
+      p_limite: 50,
+    }),
+    signal,
+  });
+
+  if (!response.ok) {
+    throw new Error(`No fue posible consultar Supabase (HTTP ${response.status}).`);
+  }
+
+  const data: unknown = await response.json();
+  if (!Array.isArray(data)) {
+    throw new Error('Supabase devolvió una respuesta inesperada.');
+  }
+  return (data as CatalogPlace[]).filter((place) => matchesText(place, filters.query));
+}
