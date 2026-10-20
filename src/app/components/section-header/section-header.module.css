@@ -1,0 +1,22 @@
+.header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 var(--space-4);
+}
+
+.title {
+  margin: 0;
+  font-size: var(--font-size-lg);
+  font-weight: var(--font-weight-bold);
+  color: var(--qp-text);
+}
+
+.action {
+  --padding-end: 0;
+  --padding-start: var(--space-2);
+  margin: 0;
+  text-transform: none;
+  font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-semibold);
+}

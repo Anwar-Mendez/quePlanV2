@@ -1,0 +1,26 @@
+.warm {
+  --illus-1: var(--qp-illus-warm-1);
+  --illus-2: var(--qp-illus-warm-2);
+  --illus-3: var(--qp-illus-warm-3);
+  --illus-4: var(--qp-illus-warm-4);
+}
+
+.cool {
+  --illus-1: var(--qp-illus-cool-1);
+  --illus-2: var(--qp-illus-cool-2);
+  --illus-3: var(--qp-illus-cool-3);
+  --illus-4: var(--qp-illus-cool-4);
+}
+
+.green {
+  --illus-1: var(--qp-illus-green-1);
+  --illus-2: var(--qp-illus-green-2);
+  --illus-3: var(--qp-illus-green-3);
+  --illus-4: var(--qp-illus-green-4);
+}
+
+.bg { fill: var(--illus-1); }
+.light { fill: var(--illus-2); }
+.far { fill: var(--illus-3); }
+.near { fill: var(--illus-4); }
+.window { fill: var(--illus-1); }

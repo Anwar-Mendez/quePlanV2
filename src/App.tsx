@@ -1,31 +1,17 @@
-import {
-  IonApp,
-  IonContent,
-  IonHeader,
-  IonPage,
-  IonText,
-  IonTitle,
-  IonToolbar,
-} from '@ionic/react';
+import { IonApp, IonRouterOutlet } from '@ionic/react';
+import { IonReactRouter } from '@ionic/react-router';
+import { Navigate, Route } from 'react-router-dom';
+import TabsPage from './app/tabs/tabs.page';
 
-/** Primera pantalla: estructura mínima de Ionic, sin funciones de negocio. */
 export default function App() {
   return (
     <IonApp>
-      <IonPage>
-        <IonHeader>
-          <IonToolbar>
-            <IonTitle>QuePlan!</IonTitle>
-          </IonToolbar>
-        </IonHeader>
-        <IonContent className="ion-padding">
-          <h1>¡Bienvenido a QuePlan!</h1>
-          <IonText color="medium">
-            <p>Muy pronto descubrirás lugares locales y joyas ocultas.</p>
-          </IonText>
-          <p>Primer objetivo: comprobar que Ionic y React funcionan.</p>
-        </IonContent>
-      </IonPage>
+      <IonReactRouter>
+        <IonRouterOutlet>
+          <Route path="/" element={<Navigate to="/home" replace />} />
+          <Route path="/*" element={<TabsPage />} />
+        </IonRouterOutlet>
+      </IonReactRouter>
     </IonApp>
   );
 }
