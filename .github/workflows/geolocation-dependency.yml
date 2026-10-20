@@ -1,0 +1,36 @@
+name: Instalar plugin nativo Geolocation
+
+on:
+  push:
+    branches: [catalogo-filtros-supabase2]
+
+permissions:
+  contents: write
+
+jobs:
+  dependency:
+    if: "!contains(github.event.head_commit.message, 'chore(native): registrar dependencia geolocation')"
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: true
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - name: Instalar plugin y regenerar lockfile con npm
+        run: |
+          npm ci
+          npm install @capacitor/geolocation@^8 --save
+          npm run typecheck
+          npm run build
+      - name: Versionar manifest y lockfile generados
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add package.json package-lock.json
+          if ! git diff --cached --quiet; then
+            git commit -m "chore(native): registrar dependencia geolocation y lockfile"
+            git push origin HEAD:catalogo-filtros-supabase2
+          fi
