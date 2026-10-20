@@ -1,0 +1,7 @@
+{
+  "name": "queplan",
+  "type": "react",
+  "integrations": {
+    "capacitor": {}
+  }
+}
