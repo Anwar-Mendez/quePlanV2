@@ -36,7 +36,8 @@ src/
     │   ├── saved/
     │   └── profile/
     ├── theme/
-    │   └── variables.css
+    │   ├── variables.css
+    │   └── queplan-color-palette.md   # paleta oficial (fuente de verdad de colores)
     ├── components/
     │   ├── location-selector/
     │   ├── place-card/
@@ -62,6 +63,15 @@ Carpetas opcionales, a crear dentro de `src/app/` solo cuando se necesiten: `typ
 Equipo de 5 personas: los estilos usan CSS Modules más un tema global, sin librerías nuevas.
 
 - **Tema global** en `src/app/theme/variables.css`, importado una sola vez en `main.tsx`. Define colores de marca (`--ion-color-primary`, etc.), tipografía, espaciados (`--space-1` a `--space-6`), radios y modo oscuro. No escribas colores ni medidas fijas fuera de este archivo.
+- **Paleta de colores (REGLA ESTRICTA)**: la única fuente de colores es [src/app/theme/queplan-color-palette.md](src/app/theme/queplan-color-palette.md). Antes de escribir cualquier estilo, léela y cúmplela sin excepciones:
+  - Usa **solo** los 8 tokens semánticos (`primary`, `bg`, `surface`, `text`, `muted`, `border`, `soft`, `orange`) y sus variantes light/dark. Prohibido inventar colores nuevos o usar valores intermedios.
+  - Referencia los colores siempre por variable (`var(--qp-primary)`, `var(--qp-surface)`, etc., o `--ion-color-*` / `color="primary"` de Ionic); **nunca** por hex, rgb, hsl ni nombres de color (`red`, `white`...), ni en CSS, ni en TSX, ni en estilos inline.
+  - Los valores hex solo existen en `variables.css`, copiados tal cual de la paleta, tanto en modo claro como oscuro.
+  - Respeta la sección 2 (colores "on"): el texto sobre `primary` es blanco en light y `bg` oscuro en dark; usa `--qp-on-primary`.
+  - Respeta el mapeo de componentes (sección 3) y el contraste (sección 4). `orange` es solo para estrellas/iconos decorativos, nunca para texto.
+  - Los colores de ilustración (sección 5) son solo para placeholders de imagen, nunca para UI.
+  - Todo componente debe verse correcto en light y dark. Si falta un color, consúltalo; no lo improvises.
+  - Si la paleta cambia, se actualiza el `.md` y `variables.css` en el mismo commit.
 - **CSS Modules por componente**: `place-card.tsx` junto a `place-card.module.css`, importado como `styles`. Los nombres de clase quedan aislados, así que no hace falta prefijo.
 - **Ionic primero**: usa sus propiedades (`color="primary"`, `fill`) y variables (`--background`, `::part()`); escribe CSS propio solo para lo que Ionic no cubra.
 - **Prohibido** sin consultar: Tailwind, styled-components u otra librería de estilos.
