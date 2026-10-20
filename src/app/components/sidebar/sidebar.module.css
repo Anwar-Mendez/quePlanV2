@@ -1,0 +1,68 @@
+.sidebar {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  padding: var(--space-6) var(--space-2) var(--space-4);
+  background: var(--qp-surface);
+}
+
+.logo {
+  padding: 0 var(--space-2);
+  font-size: var(--font-size-logo);
+  font-weight: var(--font-weight-bold);
+  letter-spacing: -0.5px;
+  color: var(--qp-primary);
+}
+
+.section {
+  margin: var(--space-6) 0 var(--space-3);
+  padding: 0 var(--space-2);
+  font-size: var(--font-size-xs);
+  font-weight: var(--font-weight-semibold);
+  color: var(--qp-muted);
+}
+
+.list {
+  flex: 1;
+  padding: 0;
+  background: transparent;
+}
+
+.item {
+  --background: transparent;
+  --color: var(--qp-muted);
+  --border-radius: var(--radius-button);
+  --min-height: 38px;
+  margin-bottom: var(--space-2);
+  font-size: var(--font-size-md);
+  font-weight: var(--font-weight-semibold);
+  border-radius: var(--radius-button);
+}
+
+.active {
+  --background: var(--qp-soft);
+  --color: var(--qp-primary);
+}
+
+.account {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-3);
+  border-radius: var(--radius-button);
+  background: var(--qp-bg);
+}
+
+.accountName {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-bold);
+  color: var(--qp-text);
+}
+
+.accountHint {
+  font-size: var(--font-size-xs);
+  color: var(--qp-muted);
+}

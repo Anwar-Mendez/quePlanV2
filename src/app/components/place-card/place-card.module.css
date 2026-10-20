@@ -1,6 +1,6 @@
 .featured {
   flex: none;
-  width: 200px;
+  width: var(--place-card-width, 200px);
   overflow: hidden;
   border: 1px solid var(--qp-border);
   border-radius: var(--radius-card);
@@ -15,7 +15,7 @@
 .image {
   display: block;
   width: 100%;
-  height: 128px;
+  height: var(--place-card-image-height, 128px);
   border-radius: var(--radius-card-compact);
 }
 
@@ -96,4 +96,40 @@
   margin: 0;
   font-size: var(--font-size-xs);
   color: var(--qp-muted);
+}
+
+.desktopOnly {
+  display: none;
+}
+
+@media (min-width: 768px) {
+  .mobileOnly {
+    display: none;
+  }
+
+  .desktopOnly {
+    display: inline;
+  }
+
+  p.desktopOnly {
+    display: block;
+  }
+
+  .favorite {
+    display: none;
+  }
+
+  .footer {
+    justify-content: flex-start;
+    gap: var(--space-3);
+  }
+
+  .thumb {
+    width: 68px;
+    height: 68px;
+  }
+
+  .compact {
+    padding: var(--space-2);
+  }
 }

@@ -15,6 +15,21 @@
   font-weight: var(--font-weight-semibold);
 }
 
-.reviews {
+.reviewsShort {
   color: var(--qp-muted);
+}
+
+.reviewsLong {
+  display: none;
+  color: var(--qp-primary);
+}
+
+@media (min-width: 768px) {
+  .reviewsShort {
+    display: none;
+  }
+
+  .reviewsLong {
+    display: inline;
+  }
 }

@@ -22,10 +22,8 @@ export default function PlaceCard({ place, variant = 'featured' }: PlaceCardProp
           <h3 className={styles.compactName}>{place.name}</h3>
           <p className={styles.compactMeta}>
             <RatingDisplay rating={place.rating} />
-            <span>·</span>
-            <span>{place.category}</span>
-            <span>·</span>
-            <span>{place.distanceKm} km</span>
+            <span className={styles.mobileOnly}>· {place.category} · {place.distanceKm} km</span>
+            <span className={styles.desktopOnly}>· Cerca de ti</span>
           </p>
         </div>
       </article>
@@ -47,7 +45,8 @@ export default function PlaceCard({ place, variant = 'featured' }: PlaceCardProp
       </div>
       <div className={styles.body}>
         <h3 className={styles.name}>{place.name}</h3>
-        <p className={styles.description}>{place.description}</p>
+        <p className={`${styles.description} ${styles.mobileOnly}`}>{place.description}</p>
+        <p className={`${styles.description} ${styles.desktopOnly}`}>{place.tags}</p>
         <div className={styles.footer}>
           <RatingDisplay rating={place.rating} reviews={place.reviews} />
           <span className={styles.distance}>{place.distanceKm} km</span>

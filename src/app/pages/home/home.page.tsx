@@ -1,7 +1,7 @@
 import { useState } from 'react';
-import { IonButton, IonContent, IonIcon, IonPage, IonSearchbar } from '@ionic/react';
-import { locate } from 'ionicons/icons';
+import { IonContent, IonPage } from '@ionic/react';
 import LocationSelector from '../../components/location-selector/location-selector';
+import SearchField from '../../components/search-field/search-field';
 import FilterChips from '../../components/filter-chips/filter-chips';
 import SectionHeader from '../../components/section-header/section-header';
 import PlaceCard from '../../components/place-card/place-card';
@@ -15,47 +15,62 @@ export default function HomePage() {
   return (
     <IonPage>
       <IonContent fullscreen>
-        <header className={styles.topbar}>
+        {/* Móvil */}
+        <header className={`${styles.topbar} ${styles.mobileOnly}`}>
           <span className={styles.logo}>queplan.</span>
           <LocationSelector />
         </header>
 
-        <section className={styles.hero}>
-          <h1 className={styles.title}>Tu próximo lugar favorito te espera.</h1>
-          <p className={styles.subtitle}>Explora rincones auténticos cerca de ti.</p>
-        </section>
+        {/* Viewport ancho */}
+        <header className={`${styles.desktopHeader} ${styles.desktopOnly}`}>
+          <div>
+            <h1 className={styles.desktopTitle}>Explora lugares increíbles</h1>
+            <p className={styles.desktopLocation}>Cancún, Quintana Roo • Ubicación activa</p>
+          </div>
+          <SearchField
+            className={styles.desktopSearch}
+            value={query}
+            placeholder="Buscar lugares..."
+            onChange={setQuery}
+          />
+        </header>
 
-        <div className={styles.search}>
-          <IonSearchbar
-            className={styles.searchbar}
+        <div className={styles.body}>
+          <section className={styles.hero}>
+            <h1 className={`${styles.title} ${styles.mobileOnly}`}>Tu próximo lugar favorito te espera.</h1>
+            <h2 className={`${styles.heroTitle} ${styles.desktopOnly}`}>¿Qué quieres descubrir hoy?</h2>
+            <p className={`${styles.subtitle} ${styles.mobileOnly}`}>Explora rincones auténticos cerca de ti.</p>
+            <p className={`${styles.subtitle} ${styles.desktopOnly}`}>Un plan auténtico siempre está cerca de ti.</p>
+          </section>
+
+          <SearchField
+            className={`${styles.mobileSearch} ${styles.mobileOnly}`}
             value={query}
             placeholder="¿Qué se te antoja descubrir?"
-            onIonInput={(event) => setQuery(event.detail.value ?? '')}
+            onChange={setQuery}
+            showLocate
           />
-          <IonButton fill="clear" className={styles.locate} aria-label="Usar mi ubicación">
-            <IonIcon slot="icon-only" icon={locate} />
-          </IonButton>
+
+          <FilterChips options={filterOptions} selected={filter} onChange={setFilter} />
+
+          <section className={styles.section}>
+            <SectionHeader title="Lugares en tendencia" />
+            <div className={styles.carousel}>
+              {trendingPlaces.map((place) => (
+                <PlaceCard key={place.id} place={place} />
+              ))}
+            </div>
+          </section>
+
+          <section className={styles.section}>
+            <SectionHeader title="Recomendados para ti" />
+            <div className={styles.list}>
+              {recommendedPlaces.map((place) => (
+                <PlaceCard key={place.id} place={place} variant="compact" />
+              ))}
+            </div>
+          </section>
         </div>
-
-        <FilterChips options={filterOptions} selected={filter} onChange={setFilter} />
-
-        <section className={styles.section}>
-          <SectionHeader title="Lugares en tendencia" />
-          <div className={styles.carousel}>
-            {trendingPlaces.map((place) => (
-              <PlaceCard key={place.id} place={place} />
-            ))}
-          </div>
-        </section>
-
-        <section className={styles.section}>
-          <SectionHeader title="Recomendados para ti" />
-          <div className={styles.list}>
-            {recommendedPlaces.map((place) => (
-              <PlaceCard key={place.id} place={place} variant="compact" />
-            ))}
-          </div>
-        </section>
       </IonContent>
     </IonPage>
   );

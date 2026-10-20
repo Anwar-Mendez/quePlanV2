@@ -1,0 +1,32 @@
+.field {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding-right: var(--space-2);
+  border: 1px solid var(--qp-border);
+  border-radius: var(--radius-searchbar);
+  background: var(--qp-bg);
+}
+
+.searchbar {
+  --background: transparent;
+  --box-shadow: none;
+  --color: var(--qp-text);
+  --placeholder-color: var(--qp-muted);
+  --placeholder-opacity: 1;
+  --icon-color: var(--qp-muted);
+  flex: 1;
+  padding: 0;
+}
+
+.locate {
+  flex: none;
+  width: 36px;
+  height: 36px;
+  margin: 0;
+  --padding-start: 0;
+  --padding-end: 0;
+  --border-radius: var(--radius-locate);
+  --background: var(--qp-soft);
+  --color: var(--qp-primary);
+}

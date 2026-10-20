@@ -1,3 +1,7 @@
+.desktopOnly {
+  display: none;
+}
+
 .topbar {
   display: flex;
   align-items: center;
@@ -25,44 +29,21 @@
   color: var(--qp-text);
 }
 
+.heroTitle {
+  margin: 0 0 var(--space-2);
+  font-size: var(--font-size-heading);
+  font-weight: var(--font-weight-bold);
+  color: var(--qp-text);
+}
+
 .subtitle {
   margin: 0;
   font-size: var(--font-size-sm);
   color: var(--qp-muted);
 }
 
-.search {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
+.mobileSearch {
   margin: 0 var(--space-4) var(--space-4);
-  padding-right: var(--space-2);
-  border: 1px solid var(--qp-border);
-  border-radius: var(--radius-searchbar);
-  background: var(--qp-bg);
-}
-
-.searchbar {
-  --background: transparent;
-  --box-shadow: none;
-  --color: var(--qp-text);
-  --placeholder-color: var(--qp-muted);
-  --placeholder-opacity: 1;
-  --icon-color: var(--qp-muted);
-  flex: 1;
-  padding: 0;
-}
-
-.locate {
-  flex: none;
-  width: 36px;
-  height: 36px;
-  margin: 0;
-  --padding-start: 0;
-  --padding-end: 0;
-  --border-radius: var(--radius-locate);
-  --background: var(--qp-soft);
-  --color: var(--qp-primary);
 }
 
 .section {
@@ -86,4 +67,60 @@
   flex-direction: column;
   gap: var(--space-3);
   padding: var(--space-3) var(--space-4);
+}
+
+/* Viewport ancho (md): header con búsqueda, rejillas de 2 columnas */
+@media (min-width: 768px) {
+  .mobileOnly {
+    display: none;
+  }
+
+  .desktopOnly {
+    display: block;
+  }
+
+  .desktopHeader {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-4);
+    padding: var(--space-6) var(--space-6) var(--space-5);
+    background: var(--qp-surface);
+  }
+
+  .desktopTitle {
+    margin: 0 0 var(--space-1);
+    font-size: var(--font-size-heading);
+    font-weight: var(--font-weight-bold);
+    color: var(--qp-text);
+  }
+
+  .desktopLocation {
+    margin: 0;
+    font-size: var(--font-size-xs);
+    font-weight: var(--font-weight-semibold);
+    color: var(--qp-primary);
+  }
+
+  .desktopSearch {
+    flex: none;
+    width: 250px;
+  }
+
+  .body {
+    padding: var(--space-4) var(--space-3) var(--space-6);
+  }
+
+  .hero {
+    padding-top: var(--space-2);
+  }
+
+  .carousel,
+  .list {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    overflow: visible;
+    --place-card-width: auto;
+    --place-card-image-height: 135px;
+  }
 }

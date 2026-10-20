@@ -5,6 +5,7 @@ export interface Place {
   name: string;
   category: string;
   description: string;
+  tags: string;
   rating: number;
   reviews: number;
   distanceKm: number;
