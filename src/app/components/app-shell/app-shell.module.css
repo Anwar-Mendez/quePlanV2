@@ -1,0 +1,9 @@
+.split {
+  --side-width: 182px;
+  --border: 0;
+}
+
+.menu {
+  --background: var(--qp-surface);
+  --border: 1px solid var(--qp-border);
+}

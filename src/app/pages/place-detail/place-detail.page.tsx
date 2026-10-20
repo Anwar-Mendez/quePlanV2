@@ -8,7 +8,17 @@ import {
   IonIcon,
   IonPage,
 } from '@ionic/react';
-import { arrowBack, call, heart, heartOutline, navigate, shareOutline } from 'ionicons/icons';
+import {
+  arrowBack,
+  call,
+  cameraOutline,
+  chevronBack,
+  heart,
+  heartOutline,
+  navigate,
+  shareOutline,
+} from 'ionicons/icons';
+import PlaceIllustrationImage from '../../components/place-illustration/place-illustration';
 import PhotoCarousel from '../../components/photo-carousel/photo-carousel';
 import FilterChips from '../../components/filter-chips/filter-chips';
 import RatingDisplay from '../../components/rating-display/rating-display';
@@ -41,7 +51,25 @@ export default function PlaceDetailPage() {
   return (
     <IonPage>
       <IonContent fullscreen>
-        <div className={styles.hero}>
+        <div className={styles.page}>
+        <IonButton
+          fill="clear"
+          size="small"
+          routerLink="/home"
+          routerDirection="back"
+          className={`${styles.backLink} ${styles.desktopOnly}`}
+        >
+          <IonIcon slot="start" icon={chevronBack} />
+          Volver a explorar
+        </IonButton>
+
+        <div className={`${styles.gallery} ${styles.desktopOnly}`}>
+          {place.gallery.slice(0, 3).map((variant, i) => (
+            <PlaceIllustrationImage key={i} variant={variant} className={styles.galleryImage} />
+          ))}
+        </div>
+
+        <div className={`${styles.hero} ${styles.mobileOnly}`}>
           <PhotoCarousel slides={place.gallery} />
           <IonBackButton
             defaultHref="/home"
@@ -60,7 +88,7 @@ export default function PlaceDetailPage() {
             <h1 className={styles.title}>{place.name}</h1>
             <IonButton
               fill="clear"
-              className={styles.favorite}
+              className={`${styles.favorite} ${styles.mobileOnly}`}
               aria-label={isFavorite ? 'Quitar de guardados' : 'Guardar'}
               onClick={() => setIsFavorite((value) => !value)}
             >
@@ -68,30 +96,56 @@ export default function PlaceDetailPage() {
             </IonButton>
           </div>
 
-          <FilterChips className={styles.chips} options={place.chips} selected={place.chips[0]} />
+          <p className={`${styles.chipsText} ${styles.desktopOnly}`}>{place.chips.join(' • ')}</p>
+          <FilterChips className={`${styles.chips} ${styles.mobileOnly}`} options={place.chips} selected={place.chips[0]} />
 
-          <div className={styles.ratingRow}>
+          <p className={`${styles.meta} ${styles.desktopOnly}`}>
+            <RatingDisplay rating={place.rating} />
+            <span>({place.reviews} reseñas)</span>
+            <span>· {place.distanceKm} km de tu ubicación</span>
+          </p>
+
+          <div className={`${styles.ratingRow} ${styles.mobileOnly}`}>
             <RatingDisplay rating={place.rating} reviews={place.reviews} large />
             <IonButton fill="clear" size="small" className={styles.reviewsLink}>
               Ver reseñas →
             </IonButton>
           </div>
 
-          <h2 className={styles.sectionTitle}>{place.headline}</h2>
+          <h2 className={`${styles.sectionTitle} ${styles.mobileOnly}`}>{place.headline}</h2>
           <p className={styles.paragraph}>{place.longDescription}</p>
 
-          <PhotoUploader />
+          <div className={`${styles.actionsPanel} ${styles.desktopOnly}`}>
+            <IonButton color="primary" className={styles.directions}>
+              <IonIcon slot="start" icon={navigate} />
+              Cómo llegar
+            </IonButton>
+            <IonButton fill="clear" className={styles.call}>
+              <IonIcon slot="start" icon={call} />
+              Llamar
+            </IonButton>
+            <IonButton fill="clear" className={styles.call}>
+              <IonIcon slot="start" icon={cameraOutline} />
+              Añadir foto del lugar
+            </IonButton>
+          </div>
 
-          <h2 className={styles.sectionTitle}>Opiniones de la comunidad</h2>
+          <div className={styles.mobileOnly}>
+            <PhotoUploader />
+          </div>
+
+          <h2 className={`${styles.sectionTitle} ${styles.mobileOnly}`}>Opiniones de la comunidad</h2>
+          <h2 className={`${styles.sectionTitle} ${styles.desktopOnly}`}>Reseñas guardadas en este dispositivo</h2>
           <div className={styles.reviews}>
             {place.reviewsList.map((review) => (
               <ReviewCard key={review.id} review={review} />
             ))}
           </div>
         </div>
+        </div>
       </IonContent>
 
-      <IonFooter className={styles.footer}>
+      <IonFooter className={`${styles.footer} ${styles.mobileOnly}`}>
         <div className={styles.actions}>
           <IonButton fill="clear" className={styles.call}>
             <IonIcon slot="start" icon={call} />
