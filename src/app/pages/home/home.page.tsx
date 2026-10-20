@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { describeLocationError, getDeviceLocation, type DeviceLocation } from '../../services/geolocation.service';
 import { IonButton, IonContent, IonInput, IonItem, IonList, IonPage, IonSelect, IonSelectOption, IonSpinner } from '@ionic/react';
 import LocationSelector from '../../components/location-selector/location-selector';
 import SearchField from '../../components/search-field/search-field';
@@ -21,6 +22,22 @@ export default function HomePage() {
   const [places, setPlaces] = useState<CatalogPlace[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [location, setLocation] = useState<DeviceLocation | null>(null);
+  const [locationError, setLocationError] = useState<string | null>(null);
+  const [locating, setLocating] = useState(false);
+
+  async function requestDeviceLocation() {
+    setLocating(true);
+    setLocationError(null);
+    try {
+      setLocation(await getDeviceLocation());
+    } catch (cause: unknown) {
+      setLocation(null);
+      setLocationError(describeLocationError(cause));
+    } finally {
+      setLocating(false);
+    }
+  }
 
   useEffect(() => {
     const controller = new AbortController();
@@ -53,12 +70,12 @@ export default function HomePage() {
       <IonContent fullscreen>
         <header className={`${styles.topbar} ${styles.mobileOnly}`}>
           <span className={styles.logo}>queplan.</span>
-          <LocationSelector label="Cancún (sin GPS)" />
+          <LocationSelector label={location ? "Ubicación obtenida" : "Activar ubicación"} onClick={() => { void requestDeviceLocation(); }} />
         </header>
         <header className={`${styles.desktopHeader} ${styles.desktopOnly}`}>
           <div>
             <h1 className={styles.desktopTitle}>Explora lugares increíbles</h1>
-            <p className={styles.desktopLocation}>Cancún, Quintana Roo · Ubicación no verificada</p>
+            <p className={styles.desktopLocation}>Cancún, Quintana Roo · GPS opcional</p>
           </div>
           <SearchField className={styles.desktopSearch} value={filters.query ?? ''}
             placeholder="Buscar lugares..." onChange={(v) => change('query', v)} />
@@ -72,6 +89,15 @@ export default function HomePage() {
           <SearchField className={`${styles.mobileSearch} ${styles.mobileOnly}`}
             value={filters.query ?? ''} placeholder="¿Qué se te antoja descubrir?"
             onChange={(v) => change('query', v)} />
+          <section className={styles.catalogFilters} aria-label="Ubicación nativa">
+            <div className={styles.filterActions}>
+              <IonButton disabled={locating} onClick={() => { void requestDeviceLocation(); }}>
+                {locating ? "Obteniendo ubicación…" : "Usar mi ubicación (GPS)"}
+              </IonButton>
+            </div>
+            {location && <p className={styles.catalogFeedback} role="status">GPS obtenido: {location.latitude.toFixed(4)}, {location.longitude.toFixed(4)} (precisión aprox. {Math.round(location.accuracyMeters)} m). No guardamos tu ubicación.</p>}
+            {locationError && <p className={styles.catalogFeedback} role="alert">{locationError}</p>}
+          </section>
           <section className={styles.catalogFilters} aria-label="Filtros del catálogo">
             <IonList>
               <IonItem><IonSelect label="Perfil" labelPlacement="stacked" value={filters.audience ?? ''}
