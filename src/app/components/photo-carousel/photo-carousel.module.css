@@ -1,6 +1,6 @@
 .carousel {
   position: relative;
-  height: var(--hero-height);
+  height: var(--carousel-height, var(--hero-height));
 }
 
 .track {
@@ -32,4 +32,34 @@
   color: var(--qp-text);
   font-size: var(--font-size-xs);
   font-weight: var(--font-weight-semibold);
+}
+
+.counterInset {
+  bottom: var(--space-3);
+}
+
+.arrow {
+  position: absolute;
+  top: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--size-control);
+  height: var(--size-control);
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: var(--qp-surface);
+  color: var(--qp-text);
+  font-size: var(--font-size-lg);
+  transform: translateY(-50%);
+  cursor: pointer;
+}
+
+.prev {
+  left: var(--space-3);
+}
+
+.next {
+  right: var(--space-3);
 }

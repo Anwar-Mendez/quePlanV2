@@ -48,6 +48,9 @@ export default function PlaceDetailPage() {
     );
   }
 
+  // Imágenes 7 y 8; si la galería es más corta, las siguientes disponibles.
+  const sideImages = place.gallery.length >= 8 ? place.gallery.slice(6, 8) : place.gallery.slice(1, 3);
+
   return (
     <IonPage>
       <IonContent fullscreen>
@@ -64,7 +67,8 @@ export default function PlaceDetailPage() {
         </IonButton>
 
         <div className={`${styles.gallery} ${styles.desktopOnly}`}>
-          {place.gallery.slice(0, 3).map((variant, i) => (
+          <PhotoCarousel slides={place.gallery.slice(0, 6)} showArrows className={styles.galleryCarousel} />
+          {sideImages.map((variant, i) => (
             <PlaceIllustrationImage key={i} variant={variant} className={styles.galleryImage} />
           ))}
         </div>
