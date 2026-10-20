@@ -1,0 +1,30 @@
+import { IonIcon, IonLabel, IonRouterOutlet, IonTabBar, IonTabButton, IonTabs } from '@ionic/react';
+import { heartOutline, homeOutline, mapOutline, personOutline } from 'ionicons/icons';
+import { Route } from 'react-router-dom';
+import HomePage from '../pages/home/home.page';
+import styles from './tabs.module.css';
+
+const tabs = [
+  { tab: 'home', href: '/home', label: 'Inicio', icon: homeOutline },
+  { tab: 'map', href: '/map', label: 'Mapa', icon: mapOutline },
+  { tab: 'saved', href: '/saved', label: 'Guardados', icon: heartOutline },
+  { tab: 'profile', href: '/profile', label: 'Perfil', icon: personOutline },
+];
+
+export default function TabsPage() {
+  return (
+    <IonTabs>
+      <IonRouterOutlet>
+        <Route path="/home" element={<HomePage />} />
+      </IonRouterOutlet>
+      <IonTabBar slot="bottom" className={styles.tabBar}>
+        {tabs.map(({ tab, href, label, icon }) => (
+          <IonTabButton key={tab} tab={tab} href={href} className={styles.tabButton}>
+            <IonIcon icon={icon} />
+            <IonLabel>{label}</IonLabel>
+          </IonTabButton>
+        ))}
+      </IonTabBar>
+    </IonTabs>
+  );
+}

@@ -1,0 +1,24 @@
+.tabBar {
+  --border: 1px solid var(--qp-border);
+  --background: var(--qp-surface);
+}
+
+.tabButton {
+  position: relative;
+  --color: var(--qp-muted);
+  --color-selected: var(--qp-primary);
+  font-size: var(--font-size-xs);
+  font-weight: var(--font-weight-semibold);
+}
+
+.tabButton:global(.tab-selected)::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 50%;
+  width: 24px;
+  height: 3px;
+  transform: translateX(-50%);
+  border-radius: 2px;
+  background: var(--qp-primary);
+}
