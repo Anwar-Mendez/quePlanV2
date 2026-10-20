@@ -1,0 +1,165 @@
+/* Tema global QuePlan! — fuente de verdad: queplan-color-palette.md */
+
+:root {
+  /* Tokens QuePlan! — Light */
+  --qp-primary: #087F5B;
+  --qp-on-primary: #FFFFFF;
+  --qp-bg: #F7FAF8;
+  --qp-surface: #FFFFFF;
+  --qp-text: #182923;
+  --qp-muted: #64776E;
+  --qp-border: #DEEAE3;
+  --qp-soft: #E8F6EF;
+  --qp-orange: #F4A346;
+
+  /* Ilustración (solo placeholders de imagen) */
+  --qp-illus-warm-1: #F0D4AD;
+  --qp-illus-warm-2: #FFF0C7;
+  --qp-illus-warm-3: #CB9260;
+  --qp-illus-warm-4: #8D6047;
+  --qp-illus-cool-1: #C4DEE6;
+  --qp-illus-cool-2: #F8E0B7;
+  --qp-illus-cool-3: #699EAA;
+  --qp-illus-cool-4: #286C7A;
+  --qp-illus-green-1: #B8DBD2;
+  --qp-illus-green-2: #FDE2AA;
+  --qp-illus-green-3: #6EA892;
+  --qp-illus-green-4: #2C725F;
+
+  /* Ionic */
+  --ion-color-primary: #087F5B;
+  --ion-color-primary-rgb: 8, 127, 91;
+  --ion-color-primary-contrast: #FFFFFF;
+  --ion-color-primary-contrast-rgb: 255, 255, 255;
+  --ion-color-primary-shade: #077050;
+  --ion-color-primary-tint: #218C6B;
+
+  --ion-color-warning: #F4A346;
+  --ion-color-warning-rgb: 244, 163, 70;
+  --ion-color-warning-contrast: #182923;
+  --ion-color-warning-contrast-rgb: 24, 41, 35;
+  --ion-color-warning-shade: #D78F3E;
+  --ion-color-warning-tint: #F5AC58;
+
+  --ion-background-color: #F7FAF8;
+  --ion-background-color-rgb: 247, 250, 248;
+  --ion-text-color: #182923;
+  --ion-text-color-rgb: 24, 41, 35;
+  --ion-color-medium: #64776E;
+  --ion-border-color: #DEEAE3;
+  --ion-item-background: #FFFFFF;
+  --ion-card-background: #FFFFFF;
+  --ion-toolbar-background: #FFFFFF;
+  --ion-tab-bar-background: #FFFFFF;
+  --ion-tab-bar-color: #64776E;
+  --ion-tab-bar-color-selected: #087F5B;
+
+  /* Espaciados */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+
+  /* Radios */
+  --radius-button: 12px;
+  --radius-chip: 17px;
+  --radius-card: 17px;
+  --radius-card-compact: 13px;
+  --radius-searchbar: 13px;
+  --radius-locate: 11px;
+  --radius-location: 18px;
+
+  /* Tipografía */
+  --font-size-xs: 12px;
+  --font-size-sm: 13px;
+  --font-size-md: 15px;
+  --font-size-lg: 18px;
+  --font-size-title: 30px;
+  --font-size-logo: 26px;
+  --font-weight-regular: 400;
+  --font-weight-semibold: 600;
+  --font-weight-bold: 700;
+}
+
+/* Dark */
+.ion-palette-dark {
+  --qp-primary: #39CFA2;
+  --qp-on-primary: #0C1715;
+  --qp-bg: #0C1715;
+  --qp-surface: #152722;
+  --qp-text: #F4FBF8;
+  --qp-muted: #B1C8BE;
+  --qp-border: #2A4138;
+  --qp-soft: #20483B;
+  --qp-orange: #F7B763;
+
+  --ion-color-primary: #39CFA2;
+  --ion-color-primary-rgb: 57, 207, 162;
+  --ion-color-primary-contrast: #0C1715;
+  --ion-color-primary-contrast-rgb: 12, 23, 21;
+  --ion-color-primary-shade: #32B68F;
+  --ion-color-primary-tint: #4DD4AB;
+
+  --ion-color-warning: #F7B763;
+  --ion-color-warning-rgb: 247, 183, 99;
+  --ion-color-warning-contrast: #0C1715;
+  --ion-color-warning-contrast-rgb: 12, 23, 21;
+  --ion-color-warning-shade: #D9A157;
+  --ion-color-warning-tint: #F8BE73;
+
+  --ion-background-color: #0C1715;
+  --ion-background-color-rgb: 12, 23, 21;
+  --ion-text-color: #F4FBF8;
+  --ion-text-color-rgb: 244, 251, 248;
+  --ion-color-medium: #B1C8BE;
+  --ion-border-color: #2A4138;
+  --ion-item-background: #152722;
+  --ion-card-background: #152722;
+  --ion-toolbar-background: #152722;
+  --ion-tab-bar-background: #152722;
+  --ion-tab-bar-color: #B1C8BE;
+  --ion-tab-bar-color-selected: #39CFA2;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not(.ion-palette-light) {
+    --qp-primary: #39CFA2;
+    --qp-on-primary: #0C1715;
+    --qp-bg: #0C1715;
+    --qp-surface: #152722;
+    --qp-text: #F4FBF8;
+    --qp-muted: #B1C8BE;
+    --qp-border: #2A4138;
+    --qp-soft: #20483B;
+    --qp-orange: #F7B763;
+
+    --ion-color-primary: #39CFA2;
+    --ion-color-primary-rgb: 57, 207, 162;
+    --ion-color-primary-contrast: #0C1715;
+    --ion-color-primary-contrast-rgb: 12, 23, 21;
+    --ion-color-primary-shade: #32B68F;
+    --ion-color-primary-tint: #4DD4AB;
+
+    --ion-color-warning: #F7B763;
+    --ion-color-warning-rgb: 247, 183, 99;
+    --ion-color-warning-contrast: #0C1715;
+    --ion-color-warning-contrast-rgb: 12, 23, 21;
+    --ion-color-warning-shade: #D9A157;
+    --ion-color-warning-tint: #F8BE73;
+
+    --ion-background-color: #0C1715;
+    --ion-background-color-rgb: 12, 23, 21;
+    --ion-text-color: #F4FBF8;
+    --ion-text-color-rgb: 244, 251, 248;
+    --ion-color-medium: #B1C8BE;
+    --ion-border-color: #2A4138;
+    --ion-item-background: #152722;
+    --ion-card-background: #152722;
+    --ion-toolbar-background: #152722;
+    --ion-tab-bar-background: #152722;
+    --ion-tab-bar-color: #B1C8BE;
+    --ion-tab-bar-color-selected: #39CFA2;
+  }
+}
