@@ -1,0 +1,45 @@
+name: Catalogo Ionic - integracion ANDY
+
+on:
+  push:
+    branches: [catalogo-filtros-supabase2]
+  pull_request:
+    branches: [main]
+
+jobs:
+  catalogo-web:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - name: Instalar
+        run: npm ci
+      - name: Tipos
+        run: npm run typecheck
+      - name: Compilar
+        run: npm run build
+        env:
+          VITE_SUPABASE_URL: https://trwzekuhympmhtqejwui.supabase.co
+          VITE_SUPABASE_PUBLISHABLE_KEY: sb_publishable_cG-Ym4wEwQ_sZbPlax0dNw_4Pngdhi_
+      - name: Navegador para pruebas
+        run: |
+          npm install --no-save --package-lock=false playwright@1.56.1
+          npx playwright install --with-deps chromium
+      - name: Prueba funcional Supabase
+        env:
+          VITE_SUPABASE_URL: https://trwzekuhympmhtqejwui.supabase.co
+          VITE_SUPABASE_PUBLISHABLE_KEY: sb_publishable_cG-Ym4wEwQ_sZbPlax0dNw_4Pngdhi_
+        run: |
+          npm run preview -- --host 127.0.0.1 --port 4173 &
+          for i in $(seq 1 40); do curl -sf http://127.0.0.1:4173/ >/dev/null && break; sleep 2; done
+          node scripts/catalog-smoke.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: catalogo-andy-capturas
+          path: artifacts/
+          if-no-files-found: ignore
