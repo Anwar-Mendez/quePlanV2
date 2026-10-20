@@ -51,3 +51,17 @@ No copies el proyecto anterior completo de golpe: avanzaremos un commit funciona
 Diseño: https://www.figma.com/design/b4VVrQDqhQn1QNu2IM7cPf
 
 Próximo paso: configurar la identidad visual (tokens de color y tipografía) de QuePlan! en un segundo commit.
+
+## Entorno Android (Capacitor 8)
+
+El entorno Android se genera de forma reproducible desde las dependencias del
+repositorio. Consulta [la guía de Capacitor y Android](docs/CAPACITOR_ANDROID.md).
+
+```bash
+npm ci
+npm run android:init   # primera vez: crea android/ y sincroniza plugins
+npm run android:open   # abre Android Studio
+```
+
+Tras cambios en Ionic o plugins, utiliza `npm run android:sync`.
+La compilación de APK debug también se verifica en el workflow de GitHub Actions.
