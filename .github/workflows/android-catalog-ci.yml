@@ -1,0 +1,43 @@
+name: Android - catalogo ANDY
+
+on:
+  push:
+    branches: [catalogo-filtros-supabase2]
+  pull_request:
+    branches: [main]
+
+jobs:
+  android-debug:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Preparar web y Capacitor Android
+        env:
+          VITE_SUPABASE_URL: https://trwzekuhympmhtqejwui.supabase.co
+          VITE_SUPABASE_PUBLISHABLE_KEY: sb_publishable_cG-Ym4wEwQ_sZbPlax0dNw_4Pngdhi_
+        run: |
+          npm ci
+          npm install --no-save --package-lock=false @capacitor/android@8.0.0
+          npm run build
+          npx cap add android
+          npx cap sync android
+          grep -q android.permission.INTERNET android/app/src/main/AndroidManifest.xml
+      - name: Compilar APK debug
+        working-directory: android
+        run: |
+          chmod +x gradlew
+          ./gradlew --no-daemon assembleDebug
+      - name: Guardar APK como evidencia
+        uses: actions/upload-artifact@v4
+        with:
+          name: queplan-andy-debug-apk
+          path: android/app/build/outputs/apk/debug/app-debug.apk
