@@ -148,6 +148,24 @@
   font-weight: var(--font-weight-bold);
 }
 
+/* Móvil: el mapa ocupa el alto libre y la sección inferior queda junto a la barra de tabs */
+@media (max-width: 767px) {
+  .page {
+    display: flex;
+    flex-direction: column;
+    min-height: 100%;
+  }
+
+  .map {
+    flex: 1;
+    min-height: 260px;
+  }
+
+  .section {
+    padding-bottom: var(--space-4);
+  }
+}
+
 @media (min-width: 768px) {
   .map {
     height: 360px;
