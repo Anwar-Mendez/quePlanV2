@@ -1,14 +1,26 @@
 import { IonIcon } from '@ionic/react';
-import { star } from 'ionicons/icons';
+import { star, starOutline } from 'ionicons/icons';
 import styles from './rating-display.module.css';
 
 interface RatingDisplayProps {
   rating: number;
   reviews?: number;
+  /** Versión grande para la pantalla de detalle: "☆ 4.9 (128 opiniones)". */
+  large?: boolean;
 }
 
-/** En viewport ancho las reseñas se muestran como "128 reseñas"; en móvil como "(128)". */
-export default function RatingDisplay({ rating, reviews }: RatingDisplayProps) {
+/** En tarjetas las reseñas son "(128)" en móvil y "128 reseñas" en viewport ancho. */
+export default function RatingDisplay({ rating, reviews, large = false }: RatingDisplayProps) {
+  if (large) {
+    return (
+      <span className={`${styles.rating} ${styles.large}`}>
+        <IonIcon icon={starOutline} className={styles.star} aria-hidden="true" />
+        <span className={styles.value}>{rating.toFixed(1)}</span>
+        {reviews !== undefined && <span className={styles.reviewsShort}>({reviews} opiniones)</span>}
+      </span>
+    );
+  }
+
   return (
     <span className={styles.rating}>
       <IonIcon icon={star} className={styles.star} aria-hidden="true" />

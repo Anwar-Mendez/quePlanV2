@@ -66,3 +66,9 @@
   font-size: var(--font-size-xs);
   color: var(--qp-muted);
 }
+
+.themeRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}

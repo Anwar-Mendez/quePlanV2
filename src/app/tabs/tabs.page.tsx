@@ -1,17 +1,8 @@
-import {
-  IonIcon,
-  IonLabel,
-  IonMenu,
-  IonRouterOutlet,
-  IonSplitPane,
-  IonTabBar,
-  IonTabButton,
-  IonTabs,
-} from '@ionic/react';
+import { IonIcon, IonLabel, IonRouterOutlet, IonTabBar, IonTabButton, IonTabs } from '@ionic/react';
 import { heartOutline, homeOutline, mapOutline, personOutline } from 'ionicons/icons';
 import { Route } from 'react-router-dom';
-import Sidebar from '../components/sidebar/sidebar';
 import HomePage from '../pages/home/home.page';
+import MapPage from '../pages/map/map.page';
 import styles from './tabs.module.css';
 
 const tabs = [
@@ -21,7 +12,7 @@ const tabs = [
   { tab: 'profile', href: '/profile', label: 'Perfil', icon: personOutline },
 ];
 
-/** Móvil: barra de tabs inferior. Viewport ancho (md): sidebar lateral. */
+/** Barra de tabs inferior (móvil). En viewport ancho la oculta y navega el sidebar de AppShell. */
 export default function TabsPage() {
   return (
     <IonSplitPane contentId="main" when="md" className={styles.split}>
@@ -32,6 +23,7 @@ export default function TabsPage() {
         <IonTabs>
           <IonRouterOutlet>
             <Route path="/home" element={<HomePage />} />
+        <Route path="/map" element={<MapPage />} />
           </IonRouterOutlet>
           <IonTabBar slot="bottom" className={styles.tabBar}>
             {tabs.map(({ tab, href, label, icon }) => (

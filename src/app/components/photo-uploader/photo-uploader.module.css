@@ -1,0 +1,40 @@
+.uploader {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  width: 100%;
+  padding: var(--space-3) var(--space-4);
+  border: 1px solid var(--qp-border);
+  border-radius: var(--radius-fab);
+  background: var(--qp-soft);
+  color: var(--qp-primary);
+  text-align: left;
+  cursor: pointer;
+}
+
+.icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--size-control);
+  height: var(--size-control);
+  border-radius: 50%;
+  background: var(--qp-surface);
+  font-size: var(--font-size-lg);
+}
+
+.texts {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.title {
+  font-size: var(--font-size-md);
+  font-weight: var(--font-weight-bold);
+}
+
+.hint {
+  font-size: var(--font-size-xs);
+  color: var(--qp-muted);
+}

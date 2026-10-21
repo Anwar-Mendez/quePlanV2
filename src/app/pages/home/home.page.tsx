@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { describeLocationError, getDeviceLocation, type DeviceLocation } from '../../services/geolocation.service';
 import { IonButton, IonContent, IonInput, IonItem, IonList, IonPage, IonSelect, IonSelectOption, IonSpinner } from '@ionic/react';
+import ThemeToggle from '../../components/theme-toggle/theme-toggle';
 import LocationSelector from '../../components/location-selector/location-selector';
 import SearchField from '../../components/search-field/search-field';
 import SectionHeader from '../../components/section-header/section-header';
@@ -70,7 +71,10 @@ export default function HomePage() {
       <IonContent fullscreen>
         <header className={`${styles.topbar} ${styles.mobileOnly}`}>
           <span className={styles.logo}>queplan.</span>
-          <LocationSelector label={location ? "Ubicación obtenida" : "Activar ubicación"} onClick={() => { void requestDeviceLocation(); }} />
+          <div className={styles.actions}>
+            <LocationSelector label={location ? "Ubicación obtenida" : "Activar ubicación"} onClick={() => { void requestDeviceLocation(); }} />
+            <ThemeToggle />
+          </div>
         </header>
         <header className={`${styles.desktopHeader} ${styles.desktopOnly}`}>
           <div>

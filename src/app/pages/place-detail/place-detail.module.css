@@ -1,0 +1,247 @@
+.hero {
+  position: relative;
+}
+
+.circle {
+  position: absolute;
+  top: calc(var(--space-4) + env(safe-area-inset-top));
+  width: var(--size-control);
+  height: var(--size-control);
+  margin: 0;
+  --padding-start: 0;
+  --padding-end: 0;
+  --border-radius: 50%;
+  --background: var(--qp-surface);
+  --color: var(--qp-text);
+  --ripple-color: var(--qp-primary);
+}
+
+.back {
+  left: var(--space-4);
+}
+
+.share {
+  right: var(--space-4);
+}
+
+.sheet {
+  position: relative;
+  margin-top: calc(var(--space-6) * -1);
+  padding: var(--space-4);
+  border-radius: var(--radius-sheet) var(--radius-sheet) 0 0;
+  background: var(--qp-bg);
+}
+
+.titleRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.title {
+  margin: 0;
+  font-size: var(--font-size-title);
+  font-weight: var(--font-weight-bold);
+  letter-spacing: -0.5px;
+  color: var(--qp-text);
+}
+
+.favorite {
+  flex: none;
+  width: var(--size-control);
+  height: var(--size-control);
+  margin: 0;
+  --padding-start: 0;
+  --padding-end: 0;
+  --border-radius: 50%;
+  --background: var(--qp-surface);
+  --color: var(--qp-primary);
+}
+
+.chips {
+  margin: var(--space-3) calc(var(--space-4) * -1) 0;
+}
+
+.ratingRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-top: var(--space-3);
+  padding: var(--space-3) 0;
+  border-bottom: 1px solid var(--qp-border);
+}
+
+.reviewsLink {
+  --padding-end: 0;
+  margin: 0;
+  text-transform: none;
+  font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-semibold);
+}
+
+.sectionTitle {
+  margin: var(--space-4) 0 var(--space-2);
+  font-size: var(--font-size-lg);
+  font-weight: var(--font-weight-bold);
+  color: var(--qp-text);
+}
+
+.paragraph {
+  margin: 0 0 var(--space-4);
+  font-size: var(--font-size-sm);
+  line-height: 1.5;
+  color: var(--qp-muted);
+}
+
+.reviews {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.footer {
+  padding: var(--space-3) var(--space-4) calc(var(--space-3) + env(safe-area-inset-bottom));
+  border-top: 1px solid var(--qp-border);
+  background: var(--qp-surface);
+}
+
+.actions {
+  display: flex;
+  gap: var(--space-3);
+}
+
+.call,
+.directions {
+  margin: 0;
+  height: 44px;
+  --border-radius: var(--radius-button);
+  text-transform: none;
+  font-weight: var(--font-weight-bold);
+}
+
+.call {
+  --background: var(--qp-soft);
+  --color: var(--qp-primary);
+}
+
+.directions {
+  flex: 1;
+}
+
+.notFound {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: var(--space-6);
+  text-align: center;
+}
+
+.notFoundTitle {
+  margin: var(--space-6) 0 var(--space-2);
+  font-size: var(--font-size-heading);
+  color: var(--qp-text);
+}
+
+.desktopOnly {
+  display: none;
+}
+
+.backLink {
+  --padding-start: 0;
+  margin: 0 0 var(--space-3);
+  text-transform: none;
+  font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-semibold);
+}
+
+.gallery {
+  grid-template-columns: 2fr 1fr;
+  grid-template-rows: repeat(2, 1fr);
+  gap: var(--space-3);
+  height: 300px;
+}
+
+.galleryImage {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border-radius: var(--radius-card);
+}
+
+.galleryCarousel {
+  --carousel-height: 100%;
+  grid-row: span 2;
+  border-radius: var(--radius-card);
+  overflow: hidden;
+}
+
+.chipsText {
+  margin: var(--space-2) 0 0;
+  font-size: var(--font-size-xs);
+  font-weight: var(--font-weight-semibold);
+  color: var(--qp-primary);
+}
+
+.meta {
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  margin: var(--space-3) 0 var(--space-4);
+  font-size: var(--font-size-xs);
+  color: var(--qp-text);
+}
+
+.actionsPanel {
+  gap: var(--space-3);
+  margin-bottom: var(--space-6);
+  padding: var(--space-3);
+  border-radius: var(--radius-card-compact);
+  background: var(--qp-surface);
+}
+
+/* Tablet y desktop (md): galería en rejilla, acciones en línea, sin barra inferior */
+@media (min-width: 768px) {
+  .mobileOnly {
+    display: none;
+  }
+
+  .desktopOnly {
+    display: block;
+  }
+
+  .gallery {
+    display: grid;
+  }
+
+  .actionsPanel,
+  .meta {
+    display: flex;
+    flex-wrap: wrap;
+  }
+
+  .page {
+    max-width: 1100px;
+    margin: 0 auto;
+    padding: var(--space-6);
+  }
+
+  .sheet {
+    margin-top: var(--space-4);
+    padding: 0;
+    border-radius: 0;
+    background: transparent;
+  }
+
+  .title {
+    font-size: var(--font-size-heading);
+  }
+
+  .reviews {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .directions {
+    flex: none;
+  }
+}
