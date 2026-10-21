@@ -12,6 +12,11 @@ const links = [
   { href: '/profile', label: 'Perfil', icon: personOutline },
 ];
 
+/** El detalle de un lugar pertenece a Inicio. */
+function isActive(pathname: string, href: string) {
+  return pathname.startsWith(href) || (href === '/home' && pathname.startsWith('/places/'));
+}
+
 /** Navegación lateral para viewports anchos (reemplaza la barra de tabs). */
 export default function Sidebar() {
   const { pathname } = useLocation();
@@ -28,7 +33,7 @@ export default function Sidebar() {
             routerLink={href}
             routerDirection="none"
             detail={false}
-            className={`${styles.item} ${pathname.startsWith(href) ? styles.active : ''}`}
+            className={`${styles.item} ${isActive(pathname, href) ? styles.active : ''}`}
           >
             <IonIcon icon={icon} slot="start" aria-hidden="true" />
             <IonLabel>{label}</IonLabel>

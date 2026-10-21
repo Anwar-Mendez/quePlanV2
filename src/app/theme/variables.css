@@ -72,6 +72,13 @@
   --radius-searchbar: 13px;
   --radius-locate: 11px;
   --radius-location: 18px;
+  --radius-sheet: 24px;
+  --radius-fab: 14px;
+  --radius-badge: 15px;
+
+  /* Controles */
+  --size-control: 36px;
+  --hero-height: 36vh;
 
   /* Tipografía */
   --font-size-xs: 12px;
