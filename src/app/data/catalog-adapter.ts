@@ -19,6 +19,11 @@ export function toCatalogCardPlace(place: CatalogPlace): CatalogCardPlace {
     reviews: 0,
     distanceKm: 0,
     illustration: 'green',
+    headline: place.nombre,
+    longDescription: place.descripcion || 'Sin descripción',
+    chips: place.categorias.length > 0 ? place.categorias : ['Lugar'],
+    gallery: ['green'],
+    reviewsList: [],
     isDemo: place.es_demostracion,
     priceLabel: minimum !== null && maximum !== null
       ? `$${minimum}–$${maximum} MXN (estimado)` : 'Precio no disponible',
