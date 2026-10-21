@@ -1,9 +1,9 @@
-import { IonIcon, IonLabel, IonRouterOutlet, IonTabBar, IonTabButton, IonTabs, IonSplitPane, IonMenu } from '@ionic/react';
+import { IonIcon, IonLabel, IonRouterOutlet, IonTabBar, IonTabButton, IonTabs, IonSplitPane } from '@ionic/react';
 import { heartOutline, homeOutline, mapOutline, personOutline } from 'ionicons/icons';
 import { Route } from 'react-router-dom';
-import Sidebar from '../components/sidebar/sidebar';
 import HomePage from '../pages/home/home.page';
 import MapPage from '../pages/map/map.page';
+import TestPage from '../pages/test/test.page';
 import styles from './tabs.module.css';
 
 const tabs = [
@@ -17,14 +17,12 @@ const tabs = [
 export default function TabsPage() {
   return (
     <IonSplitPane contentId="main" when="md" className={styles.split}>
-      <IonMenu contentId="main" className={styles.menu}>
-        <Sidebar />
-      </IonMenu>
       <div className="ion-page" id="main">
         <IonTabs>
           <IonRouterOutlet>
             <Route path="/home" element={<HomePage />} />
-        <Route path="/map" element={<MapPage />} />
+            <Route path="/map" element={<MapPage />} />
+            <Route path="/test" element={<TestPage />} />
           </IonRouterOutlet>
           <IonTabBar slot="bottom" className={styles.tabBar}>
             {tabs.map(({ tab, href, label, icon }) => (
