@@ -12,6 +12,7 @@ import { heartOutline, homeOutline, mapOutline, personOutline } from 'ionicons/i
 import { Route } from 'react-router-dom';
 import Sidebar from '../components/sidebar/sidebar';
 import HomePage from '../pages/home/home.page';
+import MapPage from '../pages/map/map.page';
 import styles from './tabs.module.css';
 
 const tabs = [
@@ -32,6 +33,7 @@ export default function TabsPage() {
         <IonTabs>
           <IonRouterOutlet>
             <Route path="/home" element={<HomePage />} />
+        <Route path="/map" element={<MapPage />} />
           </IonRouterOutlet>
           <IonTabBar slot="bottom" className={styles.tabBar}>
             {tabs.map(({ tab, href, label, icon }) => (

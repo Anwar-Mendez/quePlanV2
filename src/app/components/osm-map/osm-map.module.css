@@ -1,0 +1,65 @@
+.map {
+  position: relative;
+  z-index: 0;
+  overflow: hidden;
+  border: 1px solid var(--qp-border);
+  border-radius: var(--radius-card);
+  background: var(--qp-bg);
+  font-family: inherit;
+}
+
+.marker {
+  border: 2px solid var(--qp-surface);
+  border-radius: 50%;
+  background: var(--qp-orange);
+}
+
+/* Controles de Leaflet con tokens del tema (light/dark) */
+.map :global(.leaflet-bar) {
+  border: 1px solid var(--qp-border);
+  border-radius: var(--radius-card-compact);
+  overflow: hidden;
+}
+
+.map :global(.leaflet-bar a) {
+  border-bottom-color: var(--qp-border);
+  background: var(--qp-surface);
+  color: var(--qp-text);
+}
+
+.map :global(.leaflet-bar a.leaflet-disabled) {
+  color: var(--qp-muted);
+}
+
+.map :global(.leaflet-control-attribution) {
+  background: var(--qp-surface);
+  color: var(--qp-muted);
+}
+
+.map :global(.leaflet-control-attribution a) {
+  color: var(--qp-primary);
+}
+
+.map :global(.leaflet-tooltip) {
+  border-color: var(--qp-border);
+  background: var(--qp-surface);
+  color: var(--qp-text);
+  font-size: var(--font-size-xs);
+  font-weight: var(--font-weight-semibold);
+}
+
+.map :global(.leaflet-tooltip-top)::before {
+  border-top-color: var(--qp-surface);
+}
+
+.map :global(.leaflet-tooltip-bottom)::before {
+  border-bottom-color: var(--qp-surface);
+}
+
+.map :global(.leaflet-tooltip-left)::before {
+  border-left-color: var(--qp-surface);
+}
+
+.map :global(.leaflet-tooltip-right)::before {
+  border-right-color: var(--qp-surface);
+}
