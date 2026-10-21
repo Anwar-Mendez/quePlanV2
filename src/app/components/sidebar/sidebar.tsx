@@ -1,6 +1,8 @@
 import { IonIcon, IonItem, IonLabel, IonList } from '@ionic/react';
 import { heartOutline, homeOutline, mapOutline, personOutline } from 'ionicons/icons';
 import { useLocation } from 'react-router-dom';
+import ThemeToggle from '../theme-toggle/theme-toggle';
+import { useTheme } from '../../hooks/use-theme';
 import styles from './sidebar.module.css';
 
 const links = [
@@ -13,6 +15,7 @@ const links = [
 /** Navegación lateral para viewports anchos (reemplaza la barra de tabs). */
 export default function Sidebar() {
   const { pathname } = useLocation();
+  const { isDark } = useTheme();
 
   return (
     <nav className={styles.sidebar}>
@@ -38,6 +41,10 @@ export default function Sidebar() {
           Explorador
         </span>
         <span className={styles.accountHint}>Preferencias y perfil</span>
+        <div className={styles.themeRow}>
+          <span className={styles.accountHint}>{isDark ? 'Modo oscuro' : 'Modo claro'}</span>
+          <ThemeToggle />
+        </div>
       </div>
     </nav>
   );

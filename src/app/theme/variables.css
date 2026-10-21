@@ -1,6 +1,8 @@
 /* Tema global QuePlan! — fuente de verdad: queplan-color-palette.md */
 
 :root {
+  color-scheme: light;
+
   /* Tokens QuePlan! — Light */
   --qp-primary: #087F5B;
   --qp-on-primary: #FFFFFF;
@@ -84,8 +86,10 @@
   --font-weight-bold: 700;
 }
 
-/* Dark */
+/* Dark: se activa con la clase .ion-palette-dark (ver theme.service.ts); por defecto la app es clara */
 .ion-palette-dark {
+  color-scheme: dark;
+
   --qp-primary: #39CFA2;
   --qp-on-primary: #0C1715;
   --qp-bg: #0C1715;
@@ -122,45 +126,4 @@
   --ion-tab-bar-background: #152722;
   --ion-tab-bar-color: #B1C8BE;
   --ion-tab-bar-color-selected: #39CFA2;
-}
-
-@media (prefers-color-scheme: dark) {
-  :root:not(.ion-palette-light) {
-    --qp-primary: #39CFA2;
-    --qp-on-primary: #0C1715;
-    --qp-bg: #0C1715;
-    --qp-surface: #152722;
-    --qp-text: #F4FBF8;
-    --qp-muted: #B1C8BE;
-    --qp-border: #2A4138;
-    --qp-soft: #20483B;
-    --qp-orange: #F7B763;
-
-    --ion-color-primary: #39CFA2;
-    --ion-color-primary-rgb: 57, 207, 162;
-    --ion-color-primary-contrast: #0C1715;
-    --ion-color-primary-contrast-rgb: 12, 23, 21;
-    --ion-color-primary-shade: #32B68F;
-    --ion-color-primary-tint: #4DD4AB;
-
-    --ion-color-warning: #F7B763;
-    --ion-color-warning-rgb: 247, 183, 99;
-    --ion-color-warning-contrast: #0C1715;
-    --ion-color-warning-contrast-rgb: 12, 23, 21;
-    --ion-color-warning-shade: #D9A157;
-    --ion-color-warning-tint: #F8BE73;
-
-    --ion-background-color: #0C1715;
-    --ion-background-color-rgb: 12, 23, 21;
-    --ion-text-color: #F4FBF8;
-    --ion-text-color-rgb: 244, 251, 248;
-    --ion-color-medium: #B1C8BE;
-    --ion-border-color: #2A4138;
-    --ion-item-background: #152722;
-    --ion-card-background: #152722;
-    --ion-toolbar-background: #152722;
-    --ion-tab-bar-background: #152722;
-    --ion-tab-bar-color: #B1C8BE;
-    --ion-tab-bar-color-selected: #39CFA2;
-  }
 }

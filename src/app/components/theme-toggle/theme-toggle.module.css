@@ -1,0 +1,15 @@
+.toggle {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: var(--size-control);
+  height: var(--size-control);
+  padding: 0;
+  border: none;
+  border-radius: var(--radius-locate);
+  background: var(--qp-soft);
+  color: var(--qp-primary);
+  font-size: var(--font-size-lg);
+  cursor: pointer;
+}
