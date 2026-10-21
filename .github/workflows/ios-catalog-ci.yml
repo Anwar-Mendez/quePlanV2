@@ -1,0 +1,71 @@
+name: iOS - compilacion simulador ANDY
+
+on:
+  push:
+    branches: [catalogo-filtros-supabase2]
+    paths:
+      - 'package.json'
+      - 'package-lock.json'
+      - 'capacitor.config.ts'
+      - 'src/**'
+      - 'scripts/configure-ios-location.mjs'
+      - '.github/workflows/ios-catalog-ci.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ios-build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  ios-simulator-build:
+    runs-on: macos-26
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - name: Verificar Xcode y SDK simulador
+        run: |
+          xcodebuild -version
+          xcrun --sdk iphonesimulator --show-sdk-version
+      - name: Instalar dependencias y generar iOS
+        env:
+          VITE_SUPABASE_URL: https://trwzekuhympmhtqejwui.supabase.co
+          VITE_SUPABASE_PUBLISHABLE_KEY: sb_publishable_cG-Ym4wEwQ_sZbPlax0dNw_4Pngdhi_
+        run: |
+          npm ci
+          npm run ios:init
+          test -f ios/App/App.xcodeproj/project.pbxproj
+          test -f ios/App/App/Info.plist
+          plutil -lint ios/App/App/Info.plist
+          plutil -extract NSLocationWhenInUseUsageDescription raw -o - ios/App/App/Info.plist
+          plutil -extract NSLocationAlwaysAndWhenInUseUsageDescription raw -o - ios/App/App/Info.plist
+      - name: Compilar app para simulador (sin firma)
+        run: |
+          set -o pipefail
+          xcodebuild \
+            -project ios/App/App.xcodeproj \
+            -scheme App \
+            -configuration Debug \
+            -sdk iphonesimulator \
+            -destination 'generic/platform=iOS Simulator' \
+            -derivedDataPath "$RUNNER_TEMP/queplan-ios-derived" \
+            CODE_SIGNING_ALLOWED=NO \
+            build
+      - name: Empaquetar app del simulador
+        run: |
+          APP="$RUNNER_TEMP/queplan-ios-derived/Build/Products/Debug-iphonesimulator/App.app"
+          test -d "$APP"
+          ditto -c -k --keepParent "$APP" queplan-ios-simulator.zip
+      - name: Guardar evidencia de compilación iOS
+        uses: actions/upload-artifact@v4
+        with:
+          name: queplan-ios-simulator-app
+          path: queplan-ios-simulator.zip
+          if-no-files-found: error
+          retention-days: 14

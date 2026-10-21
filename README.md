@@ -71,4 +71,37 @@ Después se crea un Pull Request de esa rama hacia `main`, se adjuntan evidencia
 
 ## Historial inicial
 
+Diseño: https://www.figma.com/design/b4VVrQDqhQn1QNu2IM7cPf
+
+Próximo paso: configurar la identidad visual (tokens de color y tipografía) de QuePlan! en un segundo commit.
+
 El proyecto comenzó como un prototipo incremental de bienvenida, con commits sucesivos para registrar las aportaciones reales. Consulta [el plan original de commits](docs/PLAN_DE_COMMITS.md) como referencia histórica, no como instrucciones para reinicializar este repositorio existente. No se reescribe la autoría ni se renombran las ramas históricas.
+
+## Entorno Android (Capacitor 8)
+
+El entorno Android se genera de forma reproducible desde las dependencias del
+repositorio. Consulta [la guía de Capacitor y Android](docs/CAPACITOR_ANDROID.md).
+
+```bash
+npm ci
+npm run android:init   # primera vez: crea android/ y sincroniza plugins
+npm run android:open   # abre Android Studio
+```
+
+Tras cambios en Ionic o plugins, utiliza `npm run android:sync`.
+La compilación de APK debug también se verifica en el workflow de GitHub Actions.
+
+## Entorno iOS (Capacitor 8)
+
+La misma app Ionic puede compilarse para iOS. En una Mac con Xcode 26+:
+
+```bash
+npm ci
+npm run ios:init     # primera vez: genera ios/ y prepara permisos
+npm run ios:open
+```
+
+Después de cambios en plugins o código web, usa `npm run ios:sync`.
+Consulta [configuración y pruebas iOS](docs/CAPACITOR_IOS.md). GitHub Actions
+compila la app para el simulador en macOS sin certificados de firma;
+no genera IPA para instalar en un iPhone físico.

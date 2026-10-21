@@ -1,0 +1,57 @@
+name: Android - catalogo ANDY
+
+on:
+  push:
+    branches: [catalogo-filtros-supabase2]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  android-debug:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Preparar SDK Android 36
+        shell: bash
+        run: |
+          set -euo pipefail
+          SDK_ROOT="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
+          SDKMANAGER="$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager"
+          if [ ! -x "$SDKMANAGER" ]; then
+            SDKMANAGER="$SDK_ROOT/cmdline-tools/16.0/bin/sdkmanager"
+          fi
+          test -x "$SDKMANAGER" || { echo "::error::No se encontro sdkmanager en $SDK_ROOT"; exit 1; }
+          "$SDKMANAGER" --sdk_root="$SDK_ROOT" --install "platforms;android-36" "build-tools;36.0.0"
+      - name: Preparar web y plataforma Android
+        env:
+          VITE_SUPABASE_URL: https://trwzekuhympmhtqejwui.supabase.co
+          VITE_SUPABASE_PUBLISHABLE_KEY: sb_publishable_cG-Ym4wEwQ_sZbPlax0dNw_4Pngdhi_
+        run: |
+          npm ci
+          npm run android:init
+          test -f android/gradlew
+          grep -q android.permission.ACCESS_COARSE_LOCATION android/app/src/main/AndroidManifest.xml
+          grep -q android.permission.ACCESS_FINE_LOCATION android/app/src/main/AndroidManifest.xml
+          grep -q android.permission.INTERNET android/app/src/main/AndroidManifest.xml
+      - name: Compilar APK debug
+        working-directory: android
+        run: |
+          chmod +x gradlew
+          ./gradlew --no-daemon assembleDebug
+      - name: Guardar APK como evidencia
+        uses: actions/upload-artifact@v4
+        with:
+          name: queplan-andy-debug-apk
+          path: android/app/build/outputs/apk/debug/app-debug.apk

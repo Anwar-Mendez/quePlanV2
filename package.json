@@ -7,10 +7,19 @@
     "dev": "vite --host 0.0.0.0",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview --host 0.0.0.0",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "android:init": "npm run build && cap add android && cap sync android && node scripts/configure-android-location.mjs",
+    "android:sync": "npm run build && cap sync android && node scripts/configure-android-location.mjs",
+    "android:open": "cap open android",
+    "ios:init": "npm run build && cap add ios && cap sync ios && node scripts/configure-ios-location.mjs",
+    "ios:sync": "npm run build && cap sync ios && node scripts/configure-ios-location.mjs",
+    "ios:open": "cap open ios"
   },
   "dependencies": {
+    "@capacitor/android": "8.5.3",
     "@capacitor/core": "^8.0.0",
+    "@capacitor/geolocation": "^8.2.4",
+    "@capacitor/ios": "8.5.3",
     "@ionic/react": "^9.0.0",
     "@ionic/react-router": "^9.0.8",
     "ionicons": "^8.0.0",
