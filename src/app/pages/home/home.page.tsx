@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { IonContent, IonPage } from '@ionic/react';
+import ThemeToggle from '../../components/theme-toggle/theme-toggle';
 import LocationSelector from '../../components/location-selector/location-selector';
 import SearchField from '../../components/search-field/search-field';
 import FilterChips from '../../components/filter-chips/filter-chips';
@@ -18,7 +19,10 @@ export default function HomePage() {
         {/* Móvil */}
         <header className={`${styles.topbar} ${styles.mobileOnly}`}>
           <span className={styles.logo}>queplan.</span>
-          <LocationSelector />
+          <div className={styles.actions}>
+            <LocationSelector />
+            <ThemeToggle />
+          </div>
         </header>
 
         {/* Viewport ancho */}
@@ -27,12 +31,15 @@ export default function HomePage() {
             <h1 className={styles.desktopTitle}>Explora lugares increíbles</h1>
             <p className={styles.desktopLocation}>Cancún, Quintana Roo • Ubicación activa</p>
           </div>
-          <SearchField
-            className={styles.desktopSearch}
-            value={query}
-            placeholder="Buscar lugares..."
-            onChange={setQuery}
-          />
+          <div className={styles.actions}>
+            <SearchField
+              className={styles.desktopSearch}
+              value={query}
+              placeholder="Buscar lugares..."
+              onChange={setQuery}
+            />
+            <ThemeToggle />
+          </div>
         </header>
 
         <div className={styles.body}>
