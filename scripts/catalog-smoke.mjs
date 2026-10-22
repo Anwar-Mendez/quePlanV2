@@ -7,7 +7,7 @@ try {
   const page = await browser.newPage({ viewport: { width: 393, height: 852 } });
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));
-  await page.goto('http://127.0.0.1:4173/', { waitUntil: 'networkidle' });
+  await page.goto('http://127.0.0.1:4173/test', { waitUntil: 'networkidle' });
   await page.getByText('Café Brisa (DEMO)', { exact: true }).waitFor({ timeout: 20000 });
   await page.getByText('Mesa Coral (DEMO)', { exact: true }).waitFor({ timeout: 20000 });
   await mkdir('artifacts', { recursive: true });
