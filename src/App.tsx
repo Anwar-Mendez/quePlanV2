@@ -11,7 +11,7 @@ export default function App() {
       <IonReactRouter>
         <AppShell>
           <IonRouterOutlet id="main">
-            <Route path="/" element={<Navigate to="/home" replace />} />
+            <Route path="/" element={<Navigate to="/explore" replace />} />
             <Route path="/places/:placeId" element={<PlaceDetailPage />} />
             <Route path="/*" element={<TabsPage />} />
           </IonRouterOutlet>

@@ -1,0 +1,208 @@
+.content {
+  --background: var(--qp-bg-app);
+}
+
+.page {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-5);
+  padding: calc(var(--space-4) + env(safe-area-inset-top)) var(--space-4) var(--space-6);
+}
+
+/* Decoración */
+.leaves {
+  position: absolute;
+  top: 0;
+  right: 0;
+  width: calc(var(--size-control) * 4);
+  pointer-events: none;
+}
+
+.leafDark { fill: var(--qp-illus-leaf-2); }
+.leafMid { fill: var(--qp-illus-green-3); }
+.leafLight { fill: var(--qp-illus-green-2); }
+.leafPale { fill: var(--qp-illus-green-1); }
+
+/* Header */
+.brand {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.logoMark {
+  width: var(--size-control);
+  height: var(--size-control);
+}
+
+.brandName {
+  font-size: var(--font-size-heading);
+  font-weight: var(--font-weight-bold);
+  letter-spacing: -0.3px;
+  color: var(--qp-text-heading);
+}
+
+/* Título */
+.intro {
+  position: relative;
+  margin-top: var(--space-4);
+}
+
+.title {
+  display: flex;
+  flex-direction: column;
+  margin: 0 0 var(--space-2);
+  font-size: calc(var(--font-size-title) + var(--space-1));
+  font-weight: var(--font-weight-bold);
+  line-height: 1.15;
+  letter-spacing: -0.5px;
+  color: var(--qp-text-heading);
+}
+
+.titleAccent {
+  color: var(--qp-text-link);
+}
+
+.subtitle {
+  margin: 0;
+  font-size: var(--font-size-sm);
+  color: var(--qp-text-muted);
+}
+
+/* Grupos */
+.group {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.groupLabel {
+  margin: 0;
+  font-size: var(--font-size-md);
+  font-weight: var(--font-weight-semibold);
+  color: var(--qp-text-primary);
+}
+
+.pills {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-3);
+}
+
+.companions {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: var(--space-2);
+}
+
+.intentions {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--space-3);
+}
+
+/* Pastillas (perfil y presupuesto) */
+.pill {
+  height: var(--size-control);
+  padding: 0 var(--space-3);
+  border: 1px solid var(--qp-border-default);
+  border-radius: var(--radius-button);
+  background: var(--qp-surface-raised);
+  color: var(--qp-text-primary);
+  font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-semibold);
+  cursor: pointer;
+}
+
+.pillSelected {
+  border-color: var(--qp-brand-turquoise);
+  background: var(--qp-brand-turquoise);
+  color: var(--qp-text-on-accent);
+}
+
+/* Tarjetas (compañía e intención) */
+.choice {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+  min-height: calc(var(--size-control) * 2);
+  padding: var(--space-3) var(--space-1);
+  border: 2px solid var(--qp-border-default);
+  border-radius: var(--radius-button);
+  background: var(--qp-surface-card);
+  color: var(--qp-text-secondary);
+  font-size: var(--font-size-xs);
+  font-weight: var(--font-weight-semibold);
+  line-height: 1.2;
+  text-align: center;
+  cursor: pointer;
+}
+
+.choiceIcon {
+  font-size: var(--font-size-lg);
+  color: var(--qp-icon-default);
+}
+
+.choiceSelected {
+  border-color: var(--qp-border-selected);
+  background: var(--qp-surface-raised);
+  color: var(--qp-text-primary);
+}
+
+.choiceSelected .choiceIcon {
+  color: var(--qp-icon-active);
+}
+
+.intention {
+  min-height: calc(var(--size-control) * 2 + var(--space-3));
+  font-size: var(--font-size-sm);
+}
+
+.intention .choiceIcon {
+  font-size: var(--font-size-heading);
+}
+
+.intentionSelected {
+  border-color: var(--qp-border-highlight);
+  background: var(--qp-surface-base);
+  color: var(--qp-text-primary);
+}
+
+.intentionSelected .choiceIcon {
+  color: var(--qp-brand-orange);
+}
+
+/* CTA */
+.cta {
+  height: calc(var(--size-control) + var(--space-4));
+  margin: var(--space-4) 0 0;
+  --background: var(--qp-brand-green);
+  --background-activated: var(--qp-brand-green);
+  --background-hover: var(--qp-brand-green);
+  --color: var(--qp-text-on-accent);
+  --border-radius: var(--radius-button);
+  --box-shadow: none;
+  text-transform: none;
+  font-size: var(--font-size-md);
+  font-weight: var(--font-weight-bold);
+}
+
+.note {
+  margin: calc(var(--space-2) * -1) 0 0;
+  text-align: center;
+  font-size: var(--font-size-xs);
+  color: var(--qp-text-muted);
+}
+
+/* Viewport ancho */
+@media (min-width: 768px) {
+  .page {
+    max-width: 560px;
+    margin: 0 auto;
+    padding: var(--space-6);
+  }
+}
