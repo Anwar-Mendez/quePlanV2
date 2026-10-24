@@ -3,6 +3,7 @@ import { IonButton, IonChip, IonContent, IonPage, useIonRouter } from '@ionic/re
 import OsmMap from '../../components/osm-map/osm-map';
 import { MAP_INITIAL_ZOOM, featuredBusiness, mapCategories, mapDestinations } from '../../data/map';
 import styles from './map.module.css';
+import BrandLogo from '../../components/brand-logo/brand-logo';
 
 export default function MapPage() {
   const [selected, setSelected] = useState(mapDestinations[0]);
@@ -15,6 +16,11 @@ export default function MapPage() {
       <IonContent fullscreen>
         <div className={styles.page}>
 
+          <header className={styles.brand}>
+            <BrandLogo className={styles.logoMark} />
+            <span className={styles.brandName}>QuePlan!</span>
+          </header>
+          
           <section className={styles.hero}>
             <h1 className={styles.title}>Explora el mapa.</h1>
             <p className={styles.subtitle}>Quintana Roo - selecciona un destino</p>
