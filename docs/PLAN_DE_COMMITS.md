@@ -6,7 +6,7 @@ Los números son una propuesta de hitos, **no** un historial preexistente. Crear
 |---|---|---|
 | 01 | chore: inicializar Ionic React y Capacitor | La pantalla de bienvenida compila y se muestra. |
 | 02 | style: agregar tema y tokens de QuePlan | Colores, tipografía y layout base visibles. |
-| 03 | feat: crear navegación por pestañas | Funcionan Inicio, Mapa, Guardados y Perfil. |
+| 03 | feat: crear navegación por pestañas | Funcionan Explorar, ¿Qué plan? y Mapa. |
 | 04 | feat: definir datos y modelos de lugares | Datos de prueba tipados; sin backend inventado. |
 | 05 | feat: mostrar tarjetas de lugares en Inicio | Tarjetas responsive con datos de prueba. |
 | 06 | feat: agregar detalle del lugar | Ruta y detalle visibles al tocar una tarjeta. |

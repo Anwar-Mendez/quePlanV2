@@ -33,8 +33,7 @@ src/
     │   ├── home/
     │   ├── place-detail/
     │   ├── map/
-    │   ├── saved/
-    │   └── profile/
+    │   └── what-plan/
     ├── theme/
     │   ├── variables.css
     │   └── queplan-color-palette.md   # paleta oficial (fuente de verdad de colores)
