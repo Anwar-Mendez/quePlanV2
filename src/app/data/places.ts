@@ -118,6 +118,10 @@ export const filterOptions = ['Abierto ahora', 'Mejor valorados', 'Cafeterías',
 
 const allPlaces = [...trendingPlaces, ...recommendedPlaces];
 
+export function getAllPlaces(): Place[] {
+  return allPlaces;
+}
+
 export function getPlaceById(id: string): Place | undefined {
   return allPlaces.find((place) => place.id === id);
 }

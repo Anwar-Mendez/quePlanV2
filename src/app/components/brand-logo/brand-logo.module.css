@@ -1,0 +1,6 @@
+/* Colores de marca: el logo se ve igual en claro y oscuro */
+.orange { fill: var(--qp-brand-orange); }
+.turquoise { fill: var(--qp-brand-turquoise); }
+.coral { fill: var(--qp-brand-coral); }
+.green { fill: var(--qp-brand-green); }
+.pinHole { fill: var(--qp-surface-input); }
