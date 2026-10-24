@@ -1,8 +1,8 @@
 .card {
   padding: var(--space-3);
-  border: 1px solid var(--qp-border);
+  border: 1px solid var(--qp-border-default);
   border-radius: var(--radius-card-compact);
-  background: var(--qp-surface);
+  background: var(--qp-surface-card);
 }
 
 .header {
@@ -18,8 +18,8 @@
   width: 28px;
   height: 28px;
   border-radius: 50%;
-  background: var(--qp-soft);
-  color: var(--qp-primary);
+  background: var(--qp-surface-raised);
+  color: var(--qp-text-accent);
   font-size: var(--font-size-sm);
   font-weight: var(--font-weight-bold);
 }
@@ -28,12 +28,12 @@
   flex: 1;
   font-size: var(--font-size-sm);
   font-weight: var(--font-weight-bold);
-  color: var(--qp-text);
+  color: var(--qp-text-primary);
 }
 
 .stars {
   display: inline-flex;
-  color: var(--qp-orange);
+  color: var(--qp-brand-orange);
   font-size: var(--font-size-xs);
 }
 
@@ -41,5 +41,5 @@
   margin: var(--space-2) 0 0;
   font-size: var(--font-size-xs);
   line-height: 1.5;
-  color: var(--qp-muted);
+  color: var(--qp-text-secondary);
 }

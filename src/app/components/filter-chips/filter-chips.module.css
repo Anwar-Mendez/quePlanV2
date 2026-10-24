@@ -15,14 +15,16 @@
   margin: 0;
   height: 34px;
   padding: 0 var(--space-4);
+  border: 1px solid var(--qp-border-default);
   border-radius: var(--radius-chip);
-  background: var(--qp-soft);
-  color: var(--qp-primary);
+  background: var(--qp-surface-raised);
+  color: var(--qp-text-primary);
   font-size: var(--font-size-sm);
   font-weight: var(--font-weight-semibold);
 }
 
 .selected {
-  background: var(--qp-primary);
-  color: var(--qp-on-primary);
+  border-color: var(--qp-brand-turquoise);
+  background: var(--qp-brand-turquoise);
+  color: var(--qp-text-on-accent);
 }

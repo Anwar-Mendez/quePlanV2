@@ -4,6 +4,6 @@
 }
 
 .menu {
-  --background: var(--qp-surface);
-  --border: 1px solid var(--qp-border);
+  --background: var(--qp-surface-base);
+  --border: 1px solid var(--qp-border-default);
 }

@@ -28,8 +28,10 @@
   bottom: calc(var(--space-6) + var(--space-2));
   padding: var(--space-1) var(--space-3);
   border-radius: var(--radius-badge);
-  background: var(--qp-surface);
-  color: var(--qp-text);
+  --background: var(--qp-surface-base);
+  --color: var(--qp-text-heading);
+  background: var(--qp-surface-base);
+  color: var(--qp-text-heading);
   font-size: var(--font-size-xs);
   font-weight: var(--font-weight-semibold);
 }
@@ -49,8 +51,8 @@
   padding: 0;
   border: 0;
   border-radius: 50%;
-  background: var(--qp-surface);
-  color: var(--qp-text);
+  background: var(--qp-surface-base);
+  color: var(--qp-text-heading);
   font-size: var(--font-size-lg);
   transform: translateY(-50%);
   cursor: pointer;

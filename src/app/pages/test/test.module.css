@@ -19,7 +19,7 @@
   font-size: var(--font-size-logo);
   font-weight: var(--font-weight-bold);
   letter-spacing: -0.5px;
-  color: var(--qp-primary);
+  color: var(--qp-text-accent);
 }
 
 .hero {
@@ -32,20 +32,20 @@
   font-weight: var(--font-weight-bold);
   line-height: 1.12;
   letter-spacing: -0.5px;
-  color: var(--qp-text);
+  color: var(--qp-text-heading);
 }
 
 .heroTitle {
   margin: 0 0 var(--space-2);
   font-size: var(--font-size-heading);
   font-weight: var(--font-weight-bold);
-  color: var(--qp-text);
+  color: var(--qp-text-heading);
 }
 
 .subtitle {
   margin: 0;
   font-size: var(--font-size-sm);
-  color: var(--qp-muted);
+  color: var(--qp-text-muted);
 }
 
 .mobileSearch {
@@ -72,21 +72,21 @@
     justify-content: space-between;
     gap: var(--space-4);
     padding: var(--space-6) var(--space-6) var(--space-5);
-    background: var(--qp-surface);
+    background: var(--qp-surface-base);
   }
 
   .desktopTitle {
     margin: 0 0 var(--space-1);
     font-size: var(--font-size-heading);
     font-weight: var(--font-weight-bold);
-    color: var(--qp-text);
+    color: var(--qp-text-heading);
   }
 
   .desktopLocation {
     margin: 0;
     font-size: var(--font-size-xs);
     font-weight: var(--font-weight-semibold);
-    color: var(--qp-primary);
+    color: var(--qp-text-accent);
   }
 
   .desktopSearch {
@@ -106,9 +106,9 @@
 /* El catálogo comparte tokens de la UI responsiva existente. */
 .catalogFilters {
   margin: var(--space-3) var(--space-4);
-  border: 1px solid var(--qp-border);
+  border: 1px solid var(--qp-border-default);
   border-radius: var(--radius-card);
-  background: var(--qp-surface);
+  background: var(--qp-surface-card);
   overflow: hidden;
 }
 
@@ -121,7 +121,7 @@
 
 .catalogFeedback {
   margin: var(--space-3) var(--space-4);
-  color: var(--qp-muted);
+  color: var(--qp-text-secondary);
 }
 
 .catalogGrid {
@@ -133,10 +133,10 @@
 
 .catalogCard {
   padding: var(--space-4);
-  border: 1px solid var(--qp-border);
+  border: 1px solid var(--qp-border-default);
   border-radius: var(--radius-card);
-  background: var(--qp-surface);
-  color: var(--qp-text);
+  background: var(--qp-surface-card);
+  color: var(--qp-text-primary);
 }
 
 .catalogCard h3 {
@@ -147,7 +147,7 @@
 .catalogCard p {
   margin: var(--space-2) 0;
   font-size: var(--font-size-sm);
-  color: var(--qp-muted);
+  color: var(--qp-text-secondary);
 }
 
 @media (min-width: 768px) {

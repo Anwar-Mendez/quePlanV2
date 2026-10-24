@@ -11,9 +11,9 @@
   --padding-start: 0;
   --padding-end: 0;
   --border-radius: 50%;
-  --background: var(--qp-surface);
-  --color: var(--qp-text);
-  --ripple-color: var(--qp-primary);
+  --background: var(--qp-surface-base);
+  --color: var(--qp-text-heading);
+  --ripple-color: var(--qp-text-accent);
 }
 
 .back {
@@ -29,7 +29,7 @@
   margin-top: calc(var(--space-6) * -1);
   padding: var(--space-4);
   border-radius: var(--radius-sheet) var(--radius-sheet) 0 0;
-  background: var(--qp-bg);
+  background: var(--qp-bg-app);
 }
 
 .titleRow {
@@ -43,7 +43,7 @@
   font-size: var(--font-size-title);
   font-weight: var(--font-weight-bold);
   letter-spacing: -0.5px;
-  color: var(--qp-text);
+  color: var(--qp-text-heading);
 }
 
 .favorite {
@@ -54,8 +54,8 @@
   --padding-start: 0;
   --padding-end: 0;
   --border-radius: 50%;
-  --background: var(--qp-surface);
-  --color: var(--qp-primary);
+  --background: var(--qp-surface-raised);
+  --color: var(--qp-text-accent);
 }
 
 .chips {
@@ -68,11 +68,12 @@
   justify-content: space-between;
   margin-top: var(--space-3);
   padding: var(--space-3) 0;
-  border-bottom: 1px solid var(--qp-border);
+  border-bottom: 1px solid var(--qp-border-default);
 }
 
 .reviewsLink {
   --padding-end: 0;
+  --color: var(--qp-text-link);
   margin: 0;
   text-transform: none;
   font-size: var(--font-size-sm);
@@ -83,14 +84,14 @@
   margin: var(--space-4) 0 var(--space-2);
   font-size: var(--font-size-lg);
   font-weight: var(--font-weight-bold);
-  color: var(--qp-text);
+  color: var(--qp-text-heading);
 }
 
 .paragraph {
   margin: 0 0 var(--space-4);
   font-size: var(--font-size-sm);
   line-height: 1.5;
-  color: var(--qp-muted);
+  color: var(--qp-text-secondary);
 }
 
 .reviews {
@@ -101,8 +102,9 @@
 
 .footer {
   padding: var(--space-3) var(--space-4) calc(var(--space-3) + env(safe-area-inset-bottom));
-  border-top: 1px solid var(--qp-border);
-  background: var(--qp-surface);
+  border-top: 1px solid var(--qp-border-divider);
+  background: var(--qp-surface-base);
+  box-shadow: none;
 }
 
 .actions {
@@ -120,12 +122,26 @@
 }
 
 .call {
-  --background: var(--qp-soft);
-  --color: var(--qp-primary);
+  --background: var(--qp-surface-raised);
+  --background-activated: var(--qp-surface-raised);
+  --color: var(--qp-text-primary);
+  --border-width: 1px;
+  --border-style: solid;
+  --border-color: var(--qp-border-default);
+  --box-shadow: none;
 }
 
 .directions {
   flex: 1;
+  --box-shadow: none;
+}
+
+/* Botón primario de marca: con color="primary" Ionic ignora --background, se cambia el color base */
+.directions:global(.ion-color) {
+  --ion-color-base: var(--qp-brand-green);
+  --ion-color-contrast: var(--qp-text-on-accent);
+  --ion-color-shade: var(--qp-brand-green);
+  --ion-color-tint: var(--qp-brand-green);
 }
 
 .notFound {
@@ -139,7 +155,7 @@
 .notFoundTitle {
   margin: var(--space-6) 0 var(--space-2);
   font-size: var(--font-size-heading);
-  color: var(--qp-text);
+  color: var(--qp-text-heading);
 }
 
 .desktopOnly {
@@ -148,6 +164,7 @@
 
 .backLink {
   --padding-start: 0;
+  --color: var(--qp-text-link);
   margin: 0 0 var(--space-3);
   text-transform: none;
   font-size: var(--font-size-sm);
@@ -179,7 +196,7 @@
   margin: var(--space-2) 0 0;
   font-size: var(--font-size-xs);
   font-weight: var(--font-weight-semibold);
-  color: var(--qp-primary);
+  color: var(--qp-text-accent);
 }
 
 .meta {
@@ -188,15 +205,16 @@
   gap: var(--space-2);
   margin: var(--space-3) 0 var(--space-4);
   font-size: var(--font-size-xs);
-  color: var(--qp-text);
+  color: var(--qp-text-primary);
 }
 
 .actionsPanel {
   gap: var(--space-3);
   margin-bottom: var(--space-6);
   padding: var(--space-3);
+  border: 1px solid var(--qp-border-default);
   border-radius: var(--radius-card-compact);
-  background: var(--qp-surface);
+  background: var(--qp-surface-card);
 }
 
 /* Tablet y desktop (md): galería en rejilla, acciones en línea, sin barra inferior */

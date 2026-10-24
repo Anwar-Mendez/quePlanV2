@@ -3,7 +3,7 @@
   flex-direction: column;
   height: 100%;
   padding: var(--space-6) var(--space-2) var(--space-4);
-  background: var(--qp-surface);
+  background: var(--qp-surface-base);
 }
 
 .logo {
@@ -11,7 +11,7 @@
   font-size: var(--font-size-logo);
   font-weight: var(--font-weight-bold);
   letter-spacing: -0.5px;
-  color: var(--qp-primary);
+  color: var(--qp-text-accent);
 }
 
 .section {
@@ -19,7 +19,7 @@
   padding: 0 var(--space-2);
   font-size: var(--font-size-xs);
   font-weight: var(--font-weight-semibold);
-  color: var(--qp-muted);
+  color: var(--qp-text-secondary);
 }
 
 .list {
@@ -30,7 +30,7 @@
 
 .item {
   --background: transparent;
-  --color: var(--qp-muted);
+  --color: var(--qp-text-secondary);
   --border-radius: var(--radius-button);
   --min-height: 38px;
   margin-bottom: var(--space-2);
@@ -40,8 +40,8 @@
 }
 
 .active {
-  --background: var(--qp-soft);
-  --color: var(--qp-primary);
+  --background: var(--qp-surface-raised);
+  --color: var(--qp-icon-active);
 }
 
 .account {
@@ -50,7 +50,7 @@
   gap: var(--space-2);
   padding: var(--space-3);
   border-radius: var(--radius-button);
-  background: var(--qp-bg);
+  background: var(--qp-surface-card);
 }
 
 .accountName {
@@ -59,12 +59,12 @@
   gap: var(--space-2);
   font-size: var(--font-size-sm);
   font-weight: var(--font-weight-bold);
-  color: var(--qp-text);
+  color: var(--qp-text-primary);
 }
 
 .accountHint {
   font-size: var(--font-size-xs);
-  color: var(--qp-muted);
+  color: var(--qp-text-secondary);
 }
 
 .themeRow {

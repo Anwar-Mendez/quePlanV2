@@ -3,11 +3,11 @@
   align-items: center;
   gap: var(--space-1);
   font-size: var(--font-size-sm);
-  color: var(--qp-text);
+  color: var(--qp-text-primary);
 }
 
 .star {
-  color: var(--qp-orange);
+  color: var(--qp-brand-orange);
   font-size: var(--font-size-md);
 }
 
@@ -16,12 +16,12 @@
 }
 
 .reviewsShort {
-  color: var(--qp-muted);
+  color: var(--qp-text-secondary);
 }
 
 .reviewsLong {
   display: none;
-  color: var(--qp-primary);
+  color: var(--qp-text-accent);
 }
 
 @media (min-width: 768px) {

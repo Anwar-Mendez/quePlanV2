@@ -4,10 +4,10 @@
   gap: var(--space-3);
   width: 100%;
   padding: var(--space-3) var(--space-4);
-  border: 1px solid var(--qp-border);
+  border: 1px dashed var(--qp-border-default);
   border-radius: var(--radius-fab);
-  background: var(--qp-soft);
-  color: var(--qp-primary);
+  background: var(--qp-surface-card);
+  color: var(--qp-text-accent);
   text-align: left;
   cursor: pointer;
 }
@@ -19,7 +19,7 @@
   width: var(--size-control);
   height: var(--size-control);
   border-radius: 50%;
-  background: var(--qp-surface);
+  background: var(--qp-surface-raised);
   font-size: var(--font-size-lg);
 }
 
@@ -32,9 +32,10 @@
 .title {
   font-size: var(--font-size-md);
   font-weight: var(--font-weight-bold);
+  color: var(--qp-text-primary);
 }
 
 .hint {
   font-size: var(--font-size-xs);
-  color: var(--qp-muted);
+  color: var(--qp-text-secondary);
 }

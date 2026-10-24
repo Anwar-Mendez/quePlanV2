@@ -2,64 +2,64 @@
   position: relative;
   z-index: 0;
   overflow: hidden;
-  border: 1px solid var(--qp-border);
+  border: 1px solid var(--qp-border-default);
   border-radius: var(--radius-card);
-  background: var(--qp-bg);
+  background: var(--qp-surface-map);
   font-family: inherit;
 }
 
 .marker {
-  border: 2px solid var(--qp-surface);
+  border: 2px solid var(--qp-surface-base);
   border-radius: 50%;
-  background: var(--qp-orange);
+  background: var(--qp-brand-orange);
 }
 
 /* Controles de Leaflet con tokens del tema (light/dark) */
 .map :global(.leaflet-bar) {
-  border: 1px solid var(--qp-border);
+  border: 1px solid var(--qp-border-default);
   border-radius: var(--radius-card-compact);
   overflow: hidden;
 }
 
 .map :global(.leaflet-bar a) {
-  border-bottom-color: var(--qp-border);
-  background: var(--qp-surface);
-  color: var(--qp-text);
+  border-bottom-color: var(--qp-border-default);
+  background: var(--qp-surface-card);
+  color: var(--qp-text-primary);
 }
 
 .map :global(.leaflet-bar a.leaflet-disabled) {
-  color: var(--qp-muted);
+  color: var(--qp-text-secondary);
 }
 
 .map :global(.leaflet-control-attribution) {
-  background: var(--qp-surface);
-  color: var(--qp-muted);
+  background: var(--qp-surface-card);
+  color: var(--qp-text-secondary);
 }
 
 .map :global(.leaflet-control-attribution a) {
-  color: var(--qp-primary);
+  color: var(--qp-text-accent);
 }
 
 .map :global(.leaflet-tooltip) {
-  border-color: var(--qp-border);
-  background: var(--qp-surface);
-  color: var(--qp-text);
+  border-color: var(--qp-border-default);
+  background: var(--qp-surface-card);
+  color: var(--qp-text-primary);
   font-size: var(--font-size-xs);
   font-weight: var(--font-weight-semibold);
 }
 
 .map :global(.leaflet-tooltip-top)::before {
-  border-top-color: var(--qp-surface);
+  border-top-color: var(--qp-surface-card);
 }
 
 .map :global(.leaflet-tooltip-bottom)::before {
-  border-bottom-color: var(--qp-surface);
+  border-bottom-color: var(--qp-surface-card);
 }
 
 .map :global(.leaflet-tooltip-left)::before {
-  border-left-color: var(--qp-surface);
+  border-left-color: var(--qp-surface-card);
 }
 
 .map :global(.leaflet-tooltip-right)::before {
-  border-right-color: var(--qp-surface);
+  border-right-color: var(--qp-surface-card);
 }
