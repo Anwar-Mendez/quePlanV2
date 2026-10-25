@@ -1,20 +1,19 @@
 import { IonIcon, IonItem, IonLabel, IonList } from '@ionic/react';
-import { heartOutline, homeOutline, mapOutline, personOutline } from 'ionicons/icons';
+import { compassOutline, mapOutline, personOutline, sparklesOutline } from 'ionicons/icons';
 import { useLocation } from 'react-router-dom';
 import ThemeToggle from '../theme-toggle/theme-toggle';
 import { useTheme } from '../../hooks/use-theme';
 import styles from './sidebar.module.css';
 
 const links = [
-  { href: '/home', label: 'Inicio', icon: homeOutline },
+  { href: '/explore', label: 'Explorar', icon: compassOutline },
+  { href: '/plan', label: '¿Qué plan?', icon: sparklesOutline },
   { href: '/map', label: 'Mapa', icon: mapOutline },
-  { href: '/saved', label: 'Guardados', icon: heartOutline },
-  { href: '/profile', label: 'Perfil', icon: personOutline },
 ];
 
-/** El detalle de un lugar pertenece a Inicio. */
+/** El detalle de un lugar pertenece a Explorar. */
 function isActive(pathname: string, href: string) {
-  return pathname.startsWith(href) || (href === '/home' && pathname.startsWith('/places/'));
+  return pathname.startsWith(href) || (href === '/explore' && pathname.startsWith('/places/'));
 }
 
 /** Navegación lateral para viewports anchos (reemplaza la barra de tabs). */

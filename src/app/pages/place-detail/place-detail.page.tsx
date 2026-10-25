@@ -39,8 +39,8 @@ export default function PlaceDetailPage() {
           <div className={styles.notFound}>
             <h1 className={styles.notFoundTitle}>Lugar no encontrado</h1>
             <p className={styles.paragraph}>Es posible que el lugar ya no exista.</p>
-            <IonButton routerLink="/home" routerDirection="back">
-              Volver al inicio
+            <IonButton routerLink="/explore" routerDirection="back">
+              Volver a explorar
             </IonButton>
           </div>
         </IonContent>
@@ -58,7 +58,7 @@ export default function PlaceDetailPage() {
         <IonButton
           fill="clear"
           size="small"
-          routerLink="/home"
+          routerLink="/explore"
           routerDirection="back"
           className={`${styles.backLink} ${styles.desktopOnly}`}
         >
@@ -76,7 +76,7 @@ export default function PlaceDetailPage() {
         <div className={`${styles.hero} ${styles.mobileOnly}`}>
           <PhotoCarousel slides={place.gallery} />
           <IonBackButton
-            defaultHref="/home"
+            defaultHref="/explore"
             text=""
             icon={arrowBack}
             className={`${styles.circle} ${styles.back}`}

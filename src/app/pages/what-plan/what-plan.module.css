@@ -1,0 +1,204 @@
+.content {
+  --background: var(--qp-bg-app);
+}
+
+.page {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  padding: calc(var(--space-4) + env(safe-area-inset-top)) var(--space-4) var(--space-6);
+}
+
+/* Header */
+.brand {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.logoMark {
+  width: var(--size-control);
+  height: var(--size-control);
+}
+
+.brandName {
+  font-size: var(--font-size-heading);
+  font-weight: var(--font-weight-bold);
+  letter-spacing: -0.3px;
+  color: var(--qp-text-heading);
+}
+
+/* Título */
+.intro {
+  margin-top: var(--space-6);
+}
+
+.title {
+  margin: 0 0 var(--space-1);
+  font-size: var(--font-size-title);
+  font-weight: var(--font-weight-bold);
+  letter-spacing: -0.5px;
+  color: var(--qp-text-heading);
+}
+
+.subtitle {
+  margin: 0;
+  font-size: var(--font-size-xs);
+  color: var(--qp-text-muted);
+}
+
+/* Resumen del plan */
+.summary {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  padding: var(--space-3) var(--space-3);
+  border: 1px solid var(--qp-border-default);
+  border-radius: var(--radius-card-compact);
+  background: var(--qp-surface-card);
+}
+
+.summaryHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
+.edit {
+  flex: none;
+  height: auto;
+  margin: 0;
+  --padding-start: var(--space-2);
+  --padding-end: 0;
+  --padding-top: 0;
+  --padding-bottom: 0;
+  --color: var(--qp-text-link);
+  text-transform: none;
+  font-size: var(--font-size-xs);
+  font-weight: var(--font-weight-semibold);
+}
+
+.summaryContext {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1);
+  min-width: 0;
+  margin: 0;
+  font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-semibold);
+  color: var(--qp-text-primary);
+}
+
+.summaryIcon {
+  color: var(--qp-brand-coral);
+}
+
+.separator {
+  margin: 0 var(--space-2);
+  color: var(--qp-text-secondary);
+}
+
+.summaryBudget {
+  margin: 0;
+  font-size: var(--font-size-xs);
+  font-weight: var(--font-weight-semibold);
+  color: var(--qp-text-accent);
+}
+
+/* Tarjetas de recomendación */
+.list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+.card {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+  gap: var(--space-3);
+  padding: var(--space-3);
+  border: 1px solid var(--qp-border-default);
+  border-radius: var(--radius-card);
+  background: var(--qp-surface-card);
+  cursor: pointer;
+}
+
+.card:focus-visible {
+  outline: 2px solid var(--qp-border-selected);
+  outline-offset: 2px;
+}
+
+.media {
+  position: relative;
+  align-self: center;
+  padding-top: var(--space-3);
+}
+
+.image {
+  display: block;
+  width: 100%;
+  aspect-ratio: 4 / 3;
+  border-radius: var(--radius-card-compact);
+}
+
+.rank {
+  position: absolute;
+  top: 0;
+  left: var(--space-2);
+  padding: var(--space-1) var(--space-3);
+  border-radius: var(--radius-button);
+  background: var(--qp-brand-green);
+  color: var(--qp-text-on-accent);
+  font-size: var(--font-size-xs);
+  font-weight: var(--font-weight-bold);
+}
+
+.rankFirst {
+  background: var(--qp-brand-orange);
+}
+
+.body {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  padding-top: var(--space-1);
+}
+
+.cardTitle {
+  margin: 0 0 var(--space-3);
+  font-size: var(--font-size-lg);
+  font-weight: var(--font-weight-bold);
+  line-height: 1.2;
+  color: var(--qp-text-primary);
+}
+
+.whyLabel {
+  margin: 0 0 var(--space-1);
+  font-size: var(--font-size-xs);
+  font-weight: var(--font-weight-bold);
+  color: var(--qp-text-accent);
+}
+
+.reason {
+  margin: 0 0 var(--space-4);
+  font-size: var(--font-size-sm);
+  color: var(--qp-text-secondary);
+}
+
+.link {
+  margin-top: auto;
+  font-size: var(--font-size-xs);
+  font-weight: var(--font-weight-semibold);
+  color: var(--qp-text-success-link);
+}
+
+/* Viewport ancho */
+@media (min-width: 768px) {
+  .page {
+    max-width: 720px;
+    margin: 0 auto;
+    padding: var(--space-6);
+  }
+}
