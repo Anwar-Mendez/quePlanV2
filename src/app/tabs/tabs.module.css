@@ -5,26 +5,27 @@
 }
 
 .tabBar {
-  --border: 1px solid var(--qp-border);
-  --background: var(--qp-surface);
+  --background: var(--qp-surface-base);
+  --border: 1px solid var(--qp-border-divider);
+  /* Altura explícita: el host tiene contain: strict y con height: auto colapsa */
+  height: calc(var(--size-control) + var(--space-4));
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-2) calc(var(--space-2) + var(--ion-safe-area-bottom, 0px));
 }
 
 .tabButton {
-  position: relative;
-  --color: var(--qp-muted);
-  --color-selected: var(--qp-primary);
+  --background: transparent;
+  --color: var(--qp-icon-default);
+  --color-selected: var(--qp-icon-active);
+  --padding-top: var(--space-1);
+  --padding-bottom: var(--space-1);
+  height: 100%;
+  overflow: hidden;
+  border-radius: var(--radius-button);
   font-size: var(--font-size-xs);
   font-weight: var(--font-weight-semibold);
 }
 
-.tabButton:global(.tab-selected)::before {
-  content: '';
-  position: absolute;
-  top: 0;
-  left: 50%;
-  width: 24px;
-  height: 3px;
-  transform: translateX(-50%);
-  border-radius: 2px;
-  background: var(--qp-primary);
+.tabButton:global(.tab-selected) {
+  --background: var(--qp-surface-raised);
 }

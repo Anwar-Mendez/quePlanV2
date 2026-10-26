@@ -7,9 +7,9 @@
   flex: none;
   width: var(--place-card-width, 200px);
   overflow: hidden;
-  border: 1px solid var(--qp-border);
+  border: 1px solid var(--qp-border-default);
   border-radius: var(--radius-card);
-  background: var(--qp-surface);
+  background: var(--qp-surface-card);
 }
 
 .imageWrap {
@@ -34,9 +34,9 @@
   --padding-start: 0;
   --padding-end: 0;
   --border-radius: 50%;
-  --background: var(--qp-surface);
-  --color: var(--qp-primary);
-  --ripple-color: var(--qp-primary);
+  --background: var(--qp-surface-base);
+  --color: var(--qp-icon-active);
+  --ripple-color: var(--qp-text-accent);
 }
 
 .body {
@@ -47,13 +47,13 @@
   margin: 0;
   font-size: var(--font-size-md);
   font-weight: var(--font-weight-bold);
-  color: var(--qp-text);
+  color: var(--qp-text-primary);
 }
 
 .description {
   margin: var(--space-1) 0 var(--space-3);
   font-size: var(--font-size-xs);
-  color: var(--qp-muted);
+  color: var(--qp-text-secondary);
 }
 
 .footer {
@@ -64,7 +64,7 @@
 
 .distance {
   font-size: var(--font-size-xs);
-  color: var(--qp-muted);
+  color: var(--qp-text-secondary);
 }
 
 .compact {
@@ -73,7 +73,7 @@
   gap: var(--space-3);
   padding: var(--space-2);
   border-radius: var(--radius-card-compact);
-  background: var(--qp-surface);
+  background: var(--qp-surface-card);
 }
 
 .thumb {
@@ -91,7 +91,7 @@
   margin: 0 0 var(--space-1);
   font-size: var(--font-size-md);
   font-weight: var(--font-weight-bold);
-  color: var(--qp-text);
+  color: var(--qp-text-primary);
 }
 
 .compactMeta {
@@ -100,7 +100,7 @@
   gap: var(--space-1);
   margin: 0;
   font-size: var(--font-size-xs);
-  color: var(--qp-muted);
+  color: var(--qp-text-secondary);
 }
 
 .desktopOnly {

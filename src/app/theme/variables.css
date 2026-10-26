@@ -1,60 +1,106 @@
-/* Tema global QuePlan! — fuente de verdad: queplan-color-palette.md */
+/* Tema global QuePlan! — fuente de verdad: queplan-v4-paletas.md (V4 claro + V4 Caribe nocturno) */
 
 :root {
   color-scheme: light;
 
-  /* Tokens QuePlan! — Light */
-  --qp-primary: #087F5B;
-  --qp-on-primary: #FFFFFF;
-  --qp-bg: #F7FAF8;
-  --qp-surface: #FFFFFF;
-  --qp-text: #182923;
-  --qp-muted: #64776E;
-  --qp-border: #DEEAE3;
-  --qp-soft: #E8F6EF;
-  --qp-orange: #F4A346;
+  /* Tokens QuePlan! V4 — Claro (blanco + verde salvia) */
+  --qp-bg-app: #FFFFFF;
+  --qp-surface-base: #FFFFFF;
+  --qp-surface-card: #EFF7F4;
+  --qp-surface-raised: #DCEFE9;
+  --qp-border-default: #CDDFD9;
+  --qp-border-input: #D9E5EB;
+  --qp-text-heading: #092D45;
+  --qp-text-primary: #153B3A;
+  --qp-text-secondary: #52716F;
+  --qp-text-muted: #526C78;
+  --qp-text-accent: #08747C;
+  --qp-text-link: #076E93;
+  --qp-text-success-link: #0B7956;
+  --qp-icon-default: #52716F;
+  --qp-icon-active: #08747C;
+
+  /* Compartidos por ambos modos */
+  --qp-surface-input: #FFFFFF;
+  --qp-surface-hero: #10354C;
+  --qp-surface-map: #092D45;
+  --qp-overlay-tint: #092D4559;
+  --qp-border-divider: #295269;
+  --qp-border-selected: #24C6D6;
+  --qp-border-highlight: #FFAE51;
+  --qp-text-on-accent: #071F33;
+  --qp-text-on-dark: #F5FCFE;
+  --qp-text-accent-light: #63E2E8;
+  --qp-text-input: #092D45;
+
+  /* Acentos de marca */
+  --qp-brand-green: #29CD91;
+  --qp-brand-turquoise: #24C6D6;
+  --qp-brand-orange: #FFAE51;
+  --qp-brand-coral: #F76D51;
+  --qp-brand-yellow: #FFD46D;
 
   /* Ilustración (solo placeholders de imagen) */
-  --qp-illus-warm-1: #F0D4AD;
-  --qp-illus-warm-2: #FFF0C7;
-  --qp-illus-warm-3: #CB9260;
-  --qp-illus-warm-4: #8D6047;
-  --qp-illus-cool-1: #C4DEE6;
-  --qp-illus-cool-2: #F8E0B7;
-  --qp-illus-cool-3: #699EAA;
-  --qp-illus-cool-4: #286C7A;
-  --qp-illus-green-1: #B8DBD2;
-  --qp-illus-green-2: #FDE2AA;
-  --qp-illus-green-3: #6EA892;
-  --qp-illus-green-4: #2C725F;
+  --qp-illus-sky: linear-gradient(180deg, #07547C 0%, #0A83B1 56%, #FFAB5D 100%);
+  --qp-illus-sea: linear-gradient(180deg, #169FB2 0%, #043D63 100%);
+  --qp-illus-water: linear-gradient(180deg, #0E719D 0%, #23C3CB 100%);
+  --qp-illus-sun: linear-gradient(180deg, #FFDA72 0%, #FFAD5100 100%);
+  --qp-illus-blue-1: #10334D;
+  --qp-illus-blue-2: #07567E;
+  --qp-illus-blue-3: #047A9B;
+  --qp-illus-green-1: #A6D6BB;
+  --qp-illus-green-2: #6AB88C;
+  --qp-illus-green-3: #157C56;
+  --qp-illus-leaf-1: #2DD9A4;
+  --qp-illus-leaf-2: #073B46;
+  --qp-illus-warm-1: #FFF0BC;
+  --qp-illus-warm-2: #FFD46D;
+  --qp-illus-warm-3: #FFA844;
+  --qp-illus-sand-1: #FFE0AE;
+  --qp-illus-sand-2: #F3B978;
+  --qp-illus-sand-3: #AE6346;
 
   /* Ionic */
-  --ion-color-primary: #087F5B;
-  --ion-color-primary-rgb: 8, 127, 91;
+  --ion-color-primary: #08747C;
+  --ion-color-primary-rgb: 8, 116, 124;
   --ion-color-primary-contrast: #FFFFFF;
   --ion-color-primary-contrast-rgb: 255, 255, 255;
-  --ion-color-primary-shade: #077050;
-  --ion-color-primary-tint: #218C6B;
+  --ion-color-primary-shade: #07666D;
+  --ion-color-primary-tint: #218289;
 
-  --ion-color-warning: #F4A346;
-  --ion-color-warning-rgb: 244, 163, 70;
-  --ion-color-warning-contrast: #182923;
-  --ion-color-warning-contrast-rgb: 24, 41, 35;
-  --ion-color-warning-shade: #D78F3E;
-  --ion-color-warning-tint: #F5AC58;
+  --ion-color-secondary: #24C6D6;
+  --ion-color-secondary-rgb: 36, 198, 214;
+  --ion-color-secondary-contrast: #071F33;
+  --ion-color-secondary-contrast-rgb: 7, 31, 51;
+  --ion-color-secondary-shade: #20AEBC;
+  --ion-color-secondary-tint: #3ACCDA;
 
-  --ion-background-color: #F7FAF8;
-  --ion-background-color-rgb: 247, 250, 248;
-  --ion-text-color: #182923;
-  --ion-text-color-rgb: 24, 41, 35;
-  --ion-color-medium: #64776E;
-  --ion-border-color: #DEEAE3;
-  --ion-item-background: #FFFFFF;
-  --ion-card-background: #FFFFFF;
+  --ion-color-success: #29CD91;
+  --ion-color-success-rgb: 41, 205, 145;
+  --ion-color-success-contrast: #071F33;
+  --ion-color-success-contrast-rgb: 7, 31, 51;
+  --ion-color-success-shade: #24B480;
+  --ion-color-success-tint: #3ED29C;
+
+  --ion-color-warning: #FFAE51;
+  --ion-color-warning-rgb: 255, 174, 81;
+  --ion-color-warning-contrast: #071F33;
+  --ion-color-warning-contrast-rgb: 7, 31, 51;
+  --ion-color-warning-shade: #E09947;
+  --ion-color-warning-tint: #FFB662;
+
+  --ion-background-color: #FFFFFF;
+  --ion-background-color-rgb: 255, 255, 255;
+  --ion-text-color: #153B3A;
+  --ion-text-color-rgb: 21, 59, 58;
+  --ion-color-medium: #52716F;
+  --ion-border-color: #CDDFD9;
+  --ion-item-background: #EFF7F4;
+  --ion-card-background: #EFF7F4;
   --ion-toolbar-background: #FFFFFF;
   --ion-tab-bar-background: #FFFFFF;
-  --ion-tab-bar-color: #64776E;
-  --ion-tab-bar-color-selected: #087F5B;
+  --ion-tab-bar-color: #52716F;
+  --ion-tab-bar-color-selected: #08747C;
 
   /* Espaciados */
   --space-1: 4px;
@@ -93,44 +139,43 @@
   --font-weight-bold: 700;
 }
 
-/* Dark: se activa con la clase .ion-palette-dark (ver theme.service.ts); por defecto la app es clara */
+/* Dark (V4 Caribe nocturno): se activa con la clase .ion-palette-dark (ver theme.service.ts); por defecto la app es clara */
 .ion-palette-dark {
   color-scheme: dark;
 
-  --qp-primary: #39CFA2;
-  --qp-on-primary: #0C1715;
-  --qp-bg: #0C1715;
-  --qp-surface: #152722;
-  --qp-text: #F4FBF8;
-  --qp-muted: #B1C8BE;
-  --qp-border: #2A4138;
-  --qp-soft: #20483B;
-  --qp-orange: #F7B763;
+  --qp-bg-app: #071F33;
+  --qp-surface-base: #092D45;
+  --qp-surface-card: #10354C;
+  --qp-surface-raised: #143D54;
+  --qp-border-default: #295269;
+  --qp-border-input: #295269;
+  --qp-text-heading: #F5FCFE;
+  --qp-text-primary: #F5FCFE;
+  --qp-text-secondary: #B9D4DB;
+  --qp-text-muted: #B9D4DB;
+  --qp-text-accent: #24C6D6;
+  --qp-text-link: #24C6D6;
+  --qp-text-success-link: #29CD91;
+  --qp-icon-default: #B9D4DB;
+  --qp-icon-active: #24C6D6;
 
-  --ion-color-primary: #39CFA2;
-  --ion-color-primary-rgb: 57, 207, 162;
-  --ion-color-primary-contrast: #0C1715;
-  --ion-color-primary-contrast-rgb: 12, 23, 21;
-  --ion-color-primary-shade: #32B68F;
-  --ion-color-primary-tint: #4DD4AB;
+  --ion-color-primary: #24C6D6;
+  --ion-color-primary-rgb: 36, 198, 214;
+  --ion-color-primary-contrast: #071F33;
+  --ion-color-primary-contrast-rgb: 7, 31, 51;
+  --ion-color-primary-shade: #20AEBC;
+  --ion-color-primary-tint: #3ACCDA;
 
-  --ion-color-warning: #F7B763;
-  --ion-color-warning-rgb: 247, 183, 99;
-  --ion-color-warning-contrast: #0C1715;
-  --ion-color-warning-contrast-rgb: 12, 23, 21;
-  --ion-color-warning-shade: #D9A157;
-  --ion-color-warning-tint: #F8BE73;
-
-  --ion-background-color: #0C1715;
-  --ion-background-color-rgb: 12, 23, 21;
-  --ion-text-color: #F4FBF8;
-  --ion-text-color-rgb: 244, 251, 248;
-  --ion-color-medium: #B1C8BE;
-  --ion-border-color: #2A4138;
-  --ion-item-background: #152722;
-  --ion-card-background: #152722;
-  --ion-toolbar-background: #152722;
-  --ion-tab-bar-background: #152722;
-  --ion-tab-bar-color: #B1C8BE;
-  --ion-tab-bar-color-selected: #39CFA2;
+  --ion-background-color: #071F33;
+  --ion-background-color-rgb: 7, 31, 51;
+  --ion-text-color: #F5FCFE;
+  --ion-text-color-rgb: 245, 252, 254;
+  --ion-color-medium: #B9D4DB;
+  --ion-border-color: #295269;
+  --ion-item-background: #10354C;
+  --ion-card-background: #10354C;
+  --ion-toolbar-background: #092D45;
+  --ion-tab-bar-background: #092D45;
+  --ion-tab-bar-color: #B9D4DB;
+  --ion-tab-bar-color-selected: #24C6D6;
 }

@@ -5,8 +5,8 @@
   padding: var(--space-3) var(--space-4);
   border: 0;
   border-radius: var(--radius-location);
-  background: var(--qp-soft);
-  color: var(--qp-primary);
+  background: var(--qp-surface-raised);
+  color: var(--qp-text-accent);
   font-size: var(--font-size-sm);
   font-weight: var(--font-weight-semibold);
   cursor: pointer;
