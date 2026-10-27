@@ -8,9 +8,13 @@ export default class PlacesService {
     constructor() {}
 
     async searchPlaces(): Promise<PlaceSummary[]> {
-    const res = await fetch(`${API_URL}/rest/v1/lugares?select=nombre,ubicacion,categorias(nombre)`, {
+    const res = await fetch(`${API_URL}/rest/v1/lugares?select=id,nombre,ubicacion,precio_min_mxn,categorias(nombre)`, {
         headers: { apikey: PUBLISHABLE_KEY },
     });
+
+    if (!res.ok) {
+        throw new Error(`No fue posible consultar los lugares (HTTP ${res.status}).`);
+    }
 
     const places: PlaceSummary[] = await res.json();
     return places;

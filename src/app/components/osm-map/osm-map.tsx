@@ -1,7 +1,8 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
-import type { MapDestination } from '../../types/destination';
+import type { MapDestination, PlaceMarker } from '../../types/destination';
+import { getPlaceMarkers } from '../../services/map.service';
 import styles from './osm-map.module.css';
 
 const TILE_URL = 'https://tile.openstreetmap.org/{z}/{x}/{y}.png';
@@ -12,14 +13,25 @@ interface OsmMapProps {
   zoom: number;
   markers: MapDestination[];
   className?: string;
+  /** Se llama cuando llegan los lugares del catálogo. */
+  onPlacesLoad?: (places: PlaceMarker[]) => void;
+  /** Se llama al tocar el pin de un lugar. */
+  onPlaceSelect?: (place: PlaceMarker) => void;
 }
 
-/** Mapa de OpenStreetMap (capa estándar) con marcadores decorativos. */
-export default function OsmMap({ center, zoom, markers, className }: OsmMapProps) {
+/**
+ * Mapa de OpenStreetMap (capa estándar) con marcadores decorativos de destinos
+ * y pines de los lugares del catálogo que tienen `ubicacion`.
+ */
+export default function OsmMap({ center, zoom, markers, className, onPlacesLoad, onPlaceSelect }: OsmMapProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<L.Map | null>(null);
   const viewRef = useRef({ center, zoom });
   viewRef.current = { center, zoom };
+  // Callbacks del padre en un ref para no recrear los pines cuando cambian.
+  const callbacksRef = useRef({ onPlacesLoad, onPlaceSelect });
+  callbacksRef.current = { onPlacesLoad, onPlaceSelect };
+  const [places, setPlaces] = useState<PlaceMarker[]>([]);
 
   useEffect(() => {
     const container = containerRef.current;
@@ -44,6 +56,43 @@ export default function OsmMap({ center, zoom, markers, className }: OsmMapProps
       mapRef.current = null;
     };
   }, [markers]);
+
+  useEffect(() => {
+    let active = true;
+    getPlaceMarkers()
+      .then((loaded) => {
+        if (!active) return;
+        setPlaces(loaded);
+        callbacksRef.current.onPlacesLoad?.(loaded);
+      })
+      .catch((error: unknown) => console.error('No se pudieron cargar los lugares del mapa:', error));
+    return () => { active = false; };
+  }, []);
+
+  // Va después del efecto que crea el mapa para volver a pintarse si este se recrea.
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || places.length === 0) return;
+
+    const icon = L.divIcon({
+      className: styles.placeMarker,
+      html: `<span class="${styles.placePin}"></span>`,
+      iconSize: [28, 28],
+      // Punta de la gota girada: 14 + 14·√2 ≈ 34 px desde arriba.
+      iconAnchor: [14, 34],
+      tooltipAnchor: [0, -40],
+    });
+    const layer = L.layerGroup(places.map((place) => {
+      // Texto de la base de datos: se asigna como texto, nunca como HTML.
+      const label = document.createElement('span');
+      label.textContent = `${place.name} · ${place.category}`;
+      return L.marker([place.lat, place.lng], { icon, title: place.name })
+        .bindTooltip(label, { direction: 'top' })
+        .on('click', () => callbacksRef.current.onPlaceSelect?.(place));
+    })).addTo(map);
+
+    return () => { layer.remove(); };
+  }, [places, markers]);
 
   const [lat, lng] = center;
   useEffect(() => {
