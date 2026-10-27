@@ -1,8 +1,8 @@
-import type { Place } from '../types/place';
+import type { PlaceCatalog } from '../types/place';
 import type { CatalogPlace } from '../services/catalog.service';
 
 /** Adapta únicamente datos verificables: sin inventar rating o distancia GPS. */
-export interface CatalogCardPlace extends Place {
+export interface CatalogCardPlace extends PlaceCatalog {
   isDemo: boolean;
   priceLabel: string;
 }

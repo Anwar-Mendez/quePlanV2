@@ -4,7 +4,7 @@ import { IonButton, IonContent, IonIcon, IonPage, IonSearchbar, useIonRouter } f
 import { chevronDown, heart, heartOutline, locationOutline, moonOutline, sunnyOutline } from 'ionicons/icons';
 import { useTheme } from '../../hooks/use-theme';
 import { recommendedPlaces, trendingPlaces } from '../../data/places';
-import type { Place } from '../../types/place';
+import type { PlaceCatalog } from '../../types/place';
 import BrandLogo from '../../components/brand-logo/brand-logo';
 import { HeroArt, PlaceArt } from '../../components/scene-illustrations/scene-illustrations';
 import styles from './home.module.css';
@@ -17,7 +17,7 @@ function normalize(value: string) {
   return value.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
 }
 
-function HomePlaceCard({ place }: { place: Place }) {
+function HomePlaceCard({ place }: { place: PlaceCatalog }) {
   const [isFavorite, setIsFavorite] = useState(false);
   const router = useIonRouter();
 

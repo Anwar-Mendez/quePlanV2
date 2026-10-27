@@ -1,15 +1,15 @@
 import type { KeyboardEvent } from 'react';
 import { IonButton, IonIcon } from '@ionic/react';
 import { arrowForward, refreshOutline } from 'ionicons/icons';
-import type { Place } from '../../types/place';
+import type { PlaceCatalog } from '../../types/place';
 import { sceneByIllustration, TreasureArt } from '../scene-illustrations/scene-illustrations';
 import styles from './surprise-card.module.css';
 
 interface SurpriseCardProps {
-  place: Place;
+  place: PlaceCatalog;
   /** Por qué se eligió el lugar (p. ej. "Coincide con tu perfil…"). */
   reason: string;
-  onViewPlace: (place: Place) => void;
+  onViewPlace: (place: PlaceCatalog) => void;
   onShuffle: () => void;
   className?: string;
 }

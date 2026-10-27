@@ -1,4 +1,4 @@
-import type { Place, PlaceIllustration } from '../types/place';
+import type { PlaceCatalog, PlaceIllustration } from '../types/place';
 import type { Review } from '../types/review';
 
 const MAX_GALLERY = 8;
@@ -27,7 +27,7 @@ function buildReviews(placeId: string): Review[] {
   ];
 }
 
-export const trendingPlaces: Place[] = [
+export const trendingPlaces: PlaceCatalog[] = [
   {
     id: 'cafe-nomada',
     name: 'Café Nómada',
@@ -63,7 +63,7 @@ export const trendingPlaces: Place[] = [
   },
 ];
 
-export const recommendedPlaces: Place[] = [
+export const recommendedPlaces: PlaceCatalog[] = [
   {
     id: 'mirador-de-los-suenos',
     name: 'Mirador de los sueños',
@@ -118,10 +118,10 @@ export const filterOptions = ['Abierto ahora', 'Mejor valorados', 'Cafeterías',
 
 const allPlaces = [...trendingPlaces, ...recommendedPlaces];
 
-export function getAllPlaces(): Place[] {
+export function getAllPlaces(): PlaceCatalog[] {
   return allPlaces;
 }
 
-export function getPlaceById(id: string): Place | undefined {
+export function getPlaceById(id: string): PlaceCatalog | undefined {
   return allPlaces.find((place) => place.id === id);
 }
