@@ -2,13 +2,13 @@ import { useState } from 'react';
 import type { KeyboardEvent, MouseEvent } from 'react';
 import { IonButton, IonIcon, useIonRouter } from '@ionic/react';
 import { heart, heartOutline } from 'ionicons/icons';
-import type { Place } from '../../types/place';
+import type { PlaceCatalog } from '../../types/place';
 import PlaceIllustrationImage from '../place-illustration/place-illustration';
 import RatingDisplay from '../rating-display/rating-display';
 import styles from './place-card.module.css';
 
 interface PlaceCardProps {
-  place: Place;
+  place: PlaceCatalog;
   variant?: 'featured' | 'compact';
 }
 

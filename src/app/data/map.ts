@@ -1,6 +1,6 @@
 import type { FeaturedBusiness, MapDestination } from '../types/destination';
 
-export const MAP_INITIAL_ZOOM = 15;
+export const MAP_INITIAL_ZOOM = 13;
 
 export const mapDestinations: MapDestination[] = [
   { id: 'cancun', name: 'Cancún', lat: 21.13384, lng: -86.8513 },

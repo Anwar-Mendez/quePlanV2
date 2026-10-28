@@ -14,6 +14,24 @@
   background: var(--qp-brand-orange);
 }
 
+/* Leaflet posiciona el contenedor con transform; el giro va en el pin interno */
+.placeMarker {
+  border: 0;
+  background: none;
+}
+
+/* Pin de lugar: gota girada con la punta sobre la coordenada */
+.placePin {
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  height: 100%;
+  border: 3px solid var(--qp-surface-base);
+  border-radius: 50% 50% 50% 0;
+  background: var(--qp-brand-turquoise);
+  transform: rotate(-45deg);
+}
+
 /* Controles de Leaflet con tokens del tema (light/dark) */
 .map :global(.leaflet-bar) {
   border: 1px solid var(--qp-border-default);

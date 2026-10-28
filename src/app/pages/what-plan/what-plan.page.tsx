@@ -8,13 +8,13 @@ import { companionPhrase, companions, intentionPlaces } from '../../data/plan-op
 import { getPlaceById } from '../../data/places';
 import { loadPlanPreferences, type PlanPreferences } from '../../services/plan-preferences.service';
 import { buildSurpriseReason, pickSurprisePlace } from '../../services/surprise.service';
-import type { Place } from '../../types/place';
+import type { PlaceCatalog } from '../../types/place';
 import styles from './what-plan.module.css';
 
 interface Recommendation {
   rank: number;
   reason: string;
-  place: Place;
+  place: PlaceCatalog;
 }
 
 function buildRecommendations({ companion, intention, budget }: PlanPreferences): Recommendation[] {
@@ -25,7 +25,7 @@ function buildRecommendations({ companion, intention, budget }: PlanPreferences)
   ];
   return (intentionPlaces[intention] ?? [])
     .map(getPlaceById)
-    .filter((place): place is Place => place !== undefined)
+    .filter((place): place is PlaceCatalog => place !== undefined)
     .map((place, index) => ({ rank: index + 1, reason: reasons[index], place }));
 }
 
@@ -62,7 +62,7 @@ function RecommendationCard({ rank, reason, place }: Recommendation) {
 export default function WhatPlanPage() {
   const router = useIonRouter();
   const [preferences, setPreferences] = useState<PlanPreferences | null>(null);
-  const [surprise, setSurprise] = useState<Place | null>(null);
+  const [surprise, setSurprise] = useState<PlaceCatalog | null>(null);
 
   // Sin preferencias guardadas se pide primero el contexto en /profile.
   useIonViewWillEnter(() => {
@@ -75,7 +75,7 @@ export default function WhatPlanPage() {
     setSurprise(pickSurprisePlace(saved));
   });
 
-  const openPlace = (place: Place) => router.push(`/places/${place.id}`, 'forward');
+  const openPlace = (place: PlaceCatalog) => router.push(`/places/${place.id}`, 'forward');
 
   const companionIcon = companions.find((option) => option.label === preferences?.companion)?.icon;
 
