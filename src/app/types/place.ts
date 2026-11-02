@@ -17,7 +17,6 @@ export interface Place {
   horarios_texto: string | null;
   publico_objetivo: 'residente' | 'turista' | 'ambos';
   activo: boolean;
-  es_demostracion: boolean;
   creado_en: string;
   actualizado_en: string;
 }

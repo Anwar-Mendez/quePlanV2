@@ -13,7 +13,6 @@ export interface CatalogPlace {
   duracion_minutos: number | null;
   horarios_texto: string | null;
   publico_objetivo: string;
-  es_demostracion: boolean;
   categorias: string[];
   etiquetas: string[];
 }
