@@ -1,4 +1,4 @@
-import type { FeaturedBusiness, MapDestination } from '../types/destination';
+import type { MapDestination } from '../types/destination';
 
 export const MAP_INITIAL_ZOOM = 13;
 
@@ -11,10 +11,3 @@ export const mapDestinations: MapDestination[] = [
 
 export const mapCategories = ['Comercios', 'Actividades', 'Restaurantes'];
 
-export const featuredBusiness: FeaturedBusiness = {
-  name: 'Café local',
-  thumbLabel: 'Café',
-  meta: 'Gastronomía · Centro',
-  price: 'Desde $120 MXN',
-  placeId: 'cafe-nomada',
-};
