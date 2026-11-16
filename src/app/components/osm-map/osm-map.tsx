@@ -15,6 +15,8 @@ interface OsmMapProps {
   className?: string;
   /** Se llama cuando llegan los lugares del catálogo. */
   onPlacesLoad?: (places: PlaceMarker[]) => void;
+  /** Se llama cuando no es posible consultar los pines. */
+  onPlacesError?: () => void;
   /** Se llama al tocar el pin de un lugar. */
   onPlaceSelect?: (place: PlaceMarker) => void;
 }
@@ -23,14 +25,14 @@ interface OsmMapProps {
  * Mapa de OpenStreetMap (capa estándar) con marcadores decorativos de destinos
  * y pines de los lugares del catálogo que tienen `ubicacion`.
  */
-export default function OsmMap({ center, zoom, markers, className, onPlacesLoad, onPlaceSelect }: OsmMapProps) {
+export default function OsmMap({ center, zoom, markers, className, onPlacesLoad, onPlacesError, onPlaceSelect }: OsmMapProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<L.Map | null>(null);
   const viewRef = useRef({ center, zoom });
   viewRef.current = { center, zoom };
   // Callbacks del padre en un ref para no recrear los pines cuando cambian.
-  const callbacksRef = useRef({ onPlacesLoad, onPlaceSelect });
-  callbacksRef.current = { onPlacesLoad, onPlaceSelect };
+  const callbacksRef = useRef({ onPlacesLoad, onPlacesError, onPlaceSelect });
+  callbacksRef.current = { onPlacesLoad, onPlacesError, onPlaceSelect };
   const [places, setPlaces] = useState<PlaceMarker[]>([]);
 
   useEffect(() => {
@@ -65,7 +67,11 @@ export default function OsmMap({ center, zoom, markers, className, onPlacesLoad,
         setPlaces(loaded);
         callbacksRef.current.onPlacesLoad?.(loaded);
       })
-      .catch((error: unknown) => console.error('No se pudieron cargar los lugares del mapa:', error));
+      .catch((error: unknown) => {
+        if (!active) return;
+        console.error('No se pudieron cargar los lugares del mapa:', error);
+        callbacksRef.current.onPlacesError?.();
+      });
     return () => { active = false; };
   }, []);
 
