@@ -4,7 +4,7 @@ import Sidebar from '../sidebar/sidebar';
 import styles from './app-shell.module.css';
 
 interface AppShellProps {
-  /** Contenido principal; debe tener id="main" (IonRouterOutlet). */
+  /** Contenido principal; debe tener id="main". */
   children: ReactNode;
 }
 
