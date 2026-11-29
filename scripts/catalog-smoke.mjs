@@ -34,26 +34,43 @@ try {
     bytes.writeDoubleLE(lat, 17);
     return bytes.toString('hex');
   }
+  const places = [
+    {
+      id: '11111111-1111-4111-8111-111111111111',
+      nombre: 'Lugar Alfa',
+      descripcion: 'Un lugar alfa de prueba.',
+      direccion: 'Avenida Alfa 1',
+      ubicacion: wkbPoint(-86.855, 21.132),
+      precio_min_mxn: 100,
+      precio_max_mxn: 200,
+      duracion_minutos: 60,
+      horarios_texto: 'Lun-Vie 09:00-18:00',
+      publico_objetivo: 'ambos',
+      categorias: [{ nombre: 'Cafetería' }],
+    },
+    {
+      id: selectedId,
+      nombre: 'Lugar Beta',
+      descripcion: 'Un lugar beta de prueba.',
+      direccion: 'Calle Beta 123',
+      ubicacion: wkbPoint(-86.847, 21.138),
+      precio_min_mxn: 180,
+      precio_max_mxn: 320,
+      duracion_minutos: 90,
+      horarios_texto: 'Mar-Dom 12:00-22:00',
+      publico_objetivo: 'residente',
+      categorias: [{ nombre: 'Restaurante' }],
+    },
+  ];
   await page.route('**/rest/v1/lugares?**', async (route) => {
+    const idFilter = new URL(route.request().url()).searchParams.get('id');
+    const matching = idFilter?.startsWith('eq.')
+      ? places.filter((place) => place.id === decodeURIComponent(idFilter.slice(3)))
+      : places;
     await route.fulfill({
       status: 200,
       contentType: 'application/json',
-      body: JSON.stringify([
-        {
-          id: '11111111-1111-4111-8111-111111111111',
-          nombre: 'Lugar Alfa',
-          ubicacion: wkbPoint(-86.855, 21.132),
-          precio_min_mxn: 100,
-          categorias: [{ nombre: 'Cafetería' }],
-        },
-        {
-          id: selectedId,
-          nombre: 'Lugar Beta',
-          ubicacion: wkbPoint(-86.847, 21.138),
-          precio_min_mxn: 180,
-          categorias: [{ nombre: 'Restaurante' }],
-        },
-      ]),
+      body: JSON.stringify(matching),
     });
   });
   await page.goto('http://127.0.0.1:4173/map', { waitUntil: 'domcontentloaded' });
@@ -62,8 +79,10 @@ try {
   await page.getByRole('button', { name: 'Ver ficha del comercio' }).click();
   await page.waitForURL(`**/places/${selectedId}`);
   assert.equal(new URL(page.url()).pathname, `/places/${selectedId}`);
+  await page.getByRole('heading', { name: 'Lugar Beta', level: 1 }).waitFor();
+  await page.getByText('Un lugar beta de prueba.', { exact: true }).waitFor();
   assert.deepEqual(errors, []);
-  console.log('Éxito: el pin seleccionado navega por su ID real.');
+  console.log('Éxito: el pin seleccionado navega y abre su ficha remota.');
 
 } finally {
   await browser.close();
