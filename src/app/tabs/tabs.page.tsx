@@ -1,6 +1,7 @@
-import { IonIcon, IonLabel, IonRouterOutlet, IonTabBar, IonTabButton, IonTabs, IonSplitPane } from '@ionic/react';
+import { IonIcon, IonLabel, IonRouterOutlet, IonTabBar, IonTabButton, IonTabs } from '@ionic/react';
 import { compassOutline, mapOutline, sparklesOutline } from 'ionicons/icons';
-import { Route } from 'react-router-dom';
+import { Redirect, Route, useLocation } from 'react-router-dom';
+import PlaceDetailPage from '../pages/place-detail/place-detail.page';
 import HomePage from '../pages/home/home.page';
 import MapPage from '../pages/map/map.page';
 import MyProfilePage from '../pages/my-profile/my-profile.page';
@@ -16,27 +17,28 @@ const tabs = [
 
 /** Barra de tabs inferior (móvil). En viewport ancho la oculta y navega el sidebar de AppShell. */
 export default function TabsPage() {
+  const { pathname } = useLocation();
   return (
-    <IonSplitPane contentId="main" when="md" className={styles.split}>
-      <div className="ion-page" id="main">
-        <IonTabs>
-          <IonRouterOutlet>
-            <Route path="/explore" element={<HomePage />} />
-            <Route path="/plan" element={<WhatPlanPage />} />
-            <Route path="/map" element={<MapPage />} />
-            <Route path="/test" element={<TestPage />} />
-            <Route path="/profile" element={<MyProfilePage />} />
-          </IonRouterOutlet>
-          <IonTabBar slot="bottom" className={styles.tabBar}>
-            {tabs.map(({ tab, href, label, icon }) => (
-              <IonTabButton key={tab} tab={tab} href={href} className={styles.tabButton}>
-                <IonIcon icon={icon} />
-                <IonLabel>{label}</IonLabel>
-              </IonTabButton>
-            ))}
-          </IonTabBar>
-        </IonTabs>
-      </div>
-    </IonSplitPane>
+    <div className="ion-page" id="main">
+      <IonTabs>
+        <IonRouterOutlet>
+          <Route exact path="/" render={() => <Redirect to="/explore" />} />
+          <Route exact path="/places/:placeId" component={PlaceDetailPage} />
+          <Route exact path="/explore" component={HomePage} />
+          <Route exact path="/plan" component={WhatPlanPage} />
+          <Route exact path="/map" component={MapPage} />
+          <Route exact path="/test" component={TestPage} />
+          <Route exact path="/profile" component={MyProfilePage} />
+        </IonRouterOutlet>
+        <IonTabBar slot="bottom" className={pathname.startsWith('/places/') ? styles.hidden : styles.tabBar}>
+          {tabs.map(({ tab, href, label, icon }) => (
+            <IonTabButton key={tab} tab={tab} href={href} className={styles.tabButton}>
+              <IonIcon icon={icon} />
+              <IonLabel>{label}</IonLabel>
+            </IonTabButton>
+          ))}
+        </IonTabBar>
+      </IonTabs>
+    </div>
   );
 }
