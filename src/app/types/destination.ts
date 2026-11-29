@@ -11,12 +11,3 @@ export interface PlaceMarker extends MapDestination {
   minPrice: number | null;
 }
 
-/** Comercio destacado en la página de mapa. */
-export interface FeaturedBusiness {
-  name: string;
-  thumbLabel: string;
-  meta: string;
-  price: string;
-  /** Lugar cuyo detalle se abre desde la ficha. */
-  placeId: string;
-}

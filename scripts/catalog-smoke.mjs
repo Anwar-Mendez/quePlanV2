@@ -22,6 +22,68 @@ try {
   await page.getByText('Divino Pinto - Art & Wine Experiences', { exact: true }).waitFor({ timeout: 20000 });
   assert.deepEqual(errors, []);
   console.log('Éxito: catálogo, presupuesto, estado vacío y restablecimiento.');
+
+  // Regresión de mapa: un marcador real debe navegar por su propio ID, no por un slug fijo.
+  const selectedId = '22222222-2222-4222-8222-222222222222';
+  function wkbPoint(lng, lat) {
+    const bytes = Buffer.alloc(25);
+    bytes.writeUInt8(1, 0); // little-endian EWKB
+    bytes.writeUInt32LE(0x20000001, 1); // Point + SRID
+    bytes.writeUInt32LE(4326, 5);
+    bytes.writeDoubleLE(lng, 9);
+    bytes.writeDoubleLE(lat, 17);
+    return bytes.toString('hex');
+  }
+  const places = [
+    {
+      id: '11111111-1111-4111-8111-111111111111',
+      nombre: 'Lugar Alfa',
+      descripcion: 'Un lugar alfa de prueba.',
+      direccion: 'Avenida Alfa 1',
+      ubicacion: wkbPoint(-86.855, 21.132),
+      precio_min_mxn: 100,
+      precio_max_mxn: 200,
+      duracion_minutos: 60,
+      horarios_texto: 'Lun-Vie 09:00-18:00',
+      publico_objetivo: 'ambos',
+      categorias: [{ nombre: 'Cafetería' }],
+    },
+    {
+      id: selectedId,
+      nombre: 'Lugar Beta',
+      descripcion: 'Un lugar beta de prueba.',
+      direccion: 'Calle Beta 123',
+      ubicacion: wkbPoint(-86.847, 21.138),
+      precio_min_mxn: 180,
+      precio_max_mxn: 320,
+      duracion_minutos: 90,
+      horarios_texto: 'Mar-Dom 12:00-22:00',
+      publico_objetivo: 'residente',
+      categorias: [{ nombre: 'Restaurante' }],
+    },
+  ];
+  await page.route('**/rest/v1/lugares?**', async (route) => {
+    const idFilter = new URL(route.request().url()).searchParams.get('id');
+    const matching = idFilter?.startsWith('eq.')
+      ? places.filter((place) => place.id === decodeURIComponent(idFilter.slice(3)))
+      : places;
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify(matching),
+    });
+  });
+  await page.goto('http://127.0.0.1:4173/map', { waitUntil: 'domcontentloaded' });
+  await page.locator('.leaflet-marker-icon[title="Lugar Beta"]').click({ timeout: 20000 });
+  await page.getByRole('heading', { name: 'Lugar Beta' }).waitFor();
+  await page.getByRole('button', { name: 'Ver ficha del comercio' }).click();
+  await page.waitForURL(`**/places/${selectedId}`);
+  assert.equal(new URL(page.url()).pathname, `/places/${selectedId}`);
+  await page.getByRole('heading', { name: 'Lugar Beta', level: 1 }).waitFor();
+  await page.getByText('Un lugar beta de prueba.', { exact: true }).waitFor();
+  assert.deepEqual(errors, []);
+  console.log('Éxito: el pin seleccionado navega y abre su ficha remota.');
+
 } finally {
   await browser.close();
 }

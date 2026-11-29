@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { IonButton, IonChip, IonContent, IonPage, useIonRouter } from '@ionic/react';
 import OsmMap from '../../components/osm-map/osm-map';
-import { MAP_INITIAL_ZOOM, featuredBusiness, mapCategories, mapDestinations } from '../../data/map';
+import { MAP_INITIAL_ZOOM, mapCategories, mapDestinations } from '../../data/map';
 import type { PlaceMarker } from '../../types/destination';
 import styles from './map.module.css';
 import BrandLogo from '../../components/brand-logo/brand-logo';
@@ -12,14 +12,18 @@ function formatMinPrice(minPrice: number | null) {
 
 export default function MapPage() {
   const [selected, setSelected] = useState(mapDestinations[0]);
-  // Lugar del pin tocado; hasta que carguen los lugares se muestra el comercio de ejemplo.
   const [place, setPlace] = useState<PlaceMarker | null>(null);
+  const [loadingPlaces, setLoadingPlaces] = useState(true);
+  const [placesError, setPlacesError] = useState(false);
   const router = useIonRouter();
 
-  const openBusiness = () => router.push(`/places/${featuredBusiness.placeId}`, 'forward');
+  const openBusiness = () => {
+    if (!place?.id) return;
+    router.push(`/places/${encodeURIComponent(place.id)}`, 'forward');
+  };
   const business = place
     ? { thumbLabel: place.name.charAt(0), name: place.name, meta: place.category, price: formatMinPrice(place.minPrice) }
-    : featuredBusiness;
+    : null;
 
   return (
     <IonPage>
@@ -49,7 +53,16 @@ export default function MapPage() {
             center={[selected.lat, selected.lng]}
             zoom={MAP_INITIAL_ZOOM}
             markers={mapDestinations}
-            onPlacesLoad={(loaded) => setPlace((current) => current ?? loaded[0] ?? null)}
+            onPlacesLoad={(loaded) => {
+              setPlace((current) => loaded.find(({ id }) => id === current?.id) ?? loaded[0] ?? null);
+              setLoadingPlaces(false);
+              setPlacesError(false);
+            }}
+            onPlacesError={() => {
+              setPlace(null);
+              setLoadingPlaces(false);
+              setPlacesError(true);
+            }}
             onPlaceSelect={setPlace}
           />
 
@@ -71,17 +84,25 @@ export default function MapPage() {
 
           <section className={styles.section}>
             <h2 className={styles.sectionTitle}>Explora comercios y experiencias</h2>
-            <article className={styles.business}>
-              <span className={styles.thumb} aria-hidden="true">
-                {business.thumbLabel}
-              </span>
-              <div>
-                <h3 className={styles.businessName}>{business.name}</h3>
-                <p className={styles.businessMeta}>{business.meta}</p>
-                <p className={styles.businessPrice}>{business.price}</p>
-              </div>
-            </article>
-            <IonButton expand="block" color="primary" className={styles.cta} onClick={openBusiness}>
+            {business ? (
+              <article className={styles.business}>
+                <span className={styles.thumb} aria-hidden="true">
+                  {business.thumbLabel}
+                </span>
+                <div>
+                  <h3 className={styles.businessName}>{business.name}</h3>
+                  <p className={styles.businessMeta}>{business.meta}</p>
+                  <p className={styles.businessPrice}>{business.price}</p>
+                </div>
+              </article>
+            ) : (
+              <p className={styles.businessMeta} role={placesError ? 'alert' : 'status'}>
+                {loadingPlaces ? 'Cargando lugares del catálogo…'
+                  : placesError ? 'No se pudieron cargar los lugares. Revisa tu conexión.'
+                  : 'No hay lugares disponibles para explorar en el mapa.'}
+              </p>
+            )}
+            <IonButton expand="block" color="primary" className={styles.cta} onClick={openBusiness} disabled={!place}>
               Ver ficha del comercio
             </IonButton>
           </section>
