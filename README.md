@@ -98,6 +98,17 @@ git push -u origin fix/mapa-centrado-cancun
 
 Después se crea un Pull Request de esa rama hacia `main`, se adjuntan evidencias, otro integrante lo revisa y, con las verificaciones requeridas aprobadas, se fusiona. **La guía completa (pasos, revisión, merge y limpieza) está en [CONTRIBUTING.md](CONTRIBUTING.md).**
 
+### Verificaciones de PR hacia main
+
+Los PR hacia `main` ejecutan dos checks de GitHub Actions:
+
+- [`catalogo-web`](.github/workflows/catalog-ci.yml) ejecuta `npm ci`, `npm run typecheck`, `npm run build` y `node scripts/catalog-smoke.mjs` contra la compilación servida por `npm run preview`. Usa Ubuntu 24.04 por compatibilidad con Playwright 1.56.1.
+- [`android-debug`](.github/workflows/android-catalog-ci.yml) ejecuta `npm ci`, `npm run android:init`, comprueba los permisos del manifiesto y ejecuta `./gradlew --no-daemon assembleDebug` desde `android/`. El APK se guarda en los artefactos de la ejecución.
+
+Puedes ver el estado con `gh pr checks <número-del-PR>` y abrir las ejecuciones desde la pestaña **Checks** del PR.
+
+Cuando el plan de GitHub permita configurar la protección de `main`, la propuesta es exigir un PR con al menos una aprobación de otro integrante y los checks `catalogo-web` y `android-debug` de GitHub Actions. Mientras tanto, el equipo debe comprobar esa revisión y ambos resultados antes de fusionar. Los cambios se integran por PR.
+
 ## Diseño
 
 [Figma del proyecto](https://www.figma.com/design/b4VVrQDqhQn1QNu2IM7cPf).
