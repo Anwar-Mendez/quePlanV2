@@ -186,6 +186,8 @@ export default function TestPage() {
                 <h3>{place.nombre}</h3>
                 <p>{toCatalogCardPlace(place).priceLabel}</p>
                 <p>{place.similitud === null ? 'Sin puntuación vectorial' : `Similitud coseno: ${place.similitud.toFixed(4)}`}</p>
+                {typeof place.score === 'number' && <p>Score híbrido: {place.score.toFixed(4)}</p>}
+                {place.razones?.length ? <ul>{place.razones.map((reason) => <li key={reason}>{reason}</li>)}</ul> : null}
               </article>)}
             </div>}
           </section>

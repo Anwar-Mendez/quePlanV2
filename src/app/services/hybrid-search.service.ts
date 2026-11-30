@@ -2,12 +2,16 @@ import type { CatalogFilters, CatalogPlace } from './catalog.service';
 
 export interface HybridPlace extends CatalogPlace {
   similitud: number | null;
+  score?: number | null;
+  coincidencia_textual?: number | null;
+  razones?: string[];
 }
 
 export interface HybridResult {
   modo: 'hibrido' | 'catalogo' | 'vacio';
   motivo_fallback: string | null;
   resultados: HybridPlace[];
+  version_ranking?: 2;
 }
 
 export async function searchHybrid(filters: CatalogFilters, limit = 3, signal?: AbortSignal): Promise<HybridResult> {
@@ -17,7 +21,7 @@ export async function searchHybrid(filters: CatalogFilters, limit = 3, signal?: 
   const response = await fetch(`${url.replace(/\/$/, '')}/functions/v1/buscar-lugares-hibrido`, {
     method: 'POST',
     headers: { apikey: key, 'Content-Type': 'application/json' },
-    body: JSON.stringify({ ...filters, limit }),
+    body: JSON.stringify({ ...filters, limit, rankingVersion: 2 }),
     signal,
   });
   if (response.status === 429) throw new Error('Límite temporal de búsqueda alcanzado. Intenta más tarde.');
