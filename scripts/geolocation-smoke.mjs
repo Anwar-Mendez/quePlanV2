@@ -1,0 +1,133 @@
+import assert from 'node:assert/strict';
+import { mkdir } from 'node:fs/promises';
+import { chromium } from 'playwright';
+
+const baseUrl = 'http://127.0.0.1:4173';
+const place = {
+  id: '11111111-1111-4111-8111-111111111111',
+  nombre: 'Cafetería de prueba',
+  descripcion: 'Un lugar del catálogo',
+  direccion: 'Cancún',
+  categorias: ['Cafetería'],
+  etiquetas: [],
+  imagenes_rutas: [],
+  portada_ruta: null,
+  precio_min_mxn: 150,
+  precio_max_mxn: 200,
+};
+const executablePath = process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE;
+const browser = await chromium.launch(executablePath ? { executablePath } : {});
+
+try {
+  await mkdir('artifacts', { recursive: true });
+  for (const scenario of ['web', 'android-granted', 'android-denied', 'android-timeout']) {
+    const page = await browser.newPage({ viewport: { width: 393, height: 852 } });
+    const errors = [];
+    page.on('pageerror', error => errors.push(error.message));
+    await page.route('**/rest/v1/rpc/buscar_lugares_v2', route => route.fulfill({ json: [place] }));
+    await page.route('**/rest/v1/lugares?**', route => route.fulfill({ json: [] }));
+    await page.route('https://tile.openstreetmap.org/**', route => route.abort());
+    await page.addInitScript((scenario) => {
+      const position = {
+        coords: { latitude: 21.1338, longitude: -86.8513, accuracy: 120 },
+        timestamp: Date.now(),
+      };
+      window.locationCalls = [];
+      if (scenario === 'web') {
+        navigator.permissions.query = async () => ({ state: 'prompt' });
+        navigator.geolocation.getCurrentPosition = (success, _error, options) => {
+          window.locationCalls.push(['getCurrentPosition', options]);
+          window.finishLocation = () => success(position);
+        };
+        return;
+      }
+
+      // Simula las respuestas del puente Capacitor, sin depender del GPS del runner.
+      window.androidBridge = {};
+      window.Capacitor = {
+        PluginHeaders: [{
+          name: 'Geolocation',
+          methods: ['checkPermissions', 'requestPermissions', 'getCurrentPosition']
+            .map(name => ({ name, rtype: 'promise' })),
+        }],
+        nativePromise: async (plugin, method, options) => {
+          window.locationCalls.push([method, options]);
+          if (method === 'checkPermissions') {
+            return { coarseLocation: 'prompt', location: 'prompt' };
+          }
+          if (method === 'requestPermissions') {
+            return {
+              coarseLocation: scenario === 'android-denied' ? 'denied' : 'granted',
+              location: 'denied',
+            };
+          }
+          if (method === 'getCurrentPosition') {
+            return new Promise((resolve, reject) => {
+              window.finishLocation = () => scenario === 'android-timeout'
+                ? reject({ code: 'OS-PLUG-GLOC-0010' })
+                : resolve(position);
+            });
+          }
+          throw new Error(`Método inesperado: ${plugin}.${method}`);
+        },
+      };
+    }, scenario);
+
+    try {
+      await page.goto(baseUrl + '/map');
+      await page.getByText('Catálogo y ubicación', { exact: true }).click();
+      await page.waitForURL(baseUrl + '/test');
+      const card = page.getByRole('heading', { name: place.nombre });
+      await card.waitFor();
+      assert.deepEqual(await page.evaluate(() => window.locationCalls), []);
+      await page.getByRole('button', { name: 'Usar mi ubicación (GPS)' }).click();
+
+      if (scenario === 'android-denied') {
+        await page.getByRole('alert').filter({ hasText: /permiso de ubicación denegado/i }).waitFor();
+      } else {
+        await page.locator('ion-button', { hasText: 'Obteniendo ubicación…' })
+          .locator('button:disabled').waitFor();
+        assert.equal(await page.getByRole('button', { name: 'Activar ubicación' }).isDisabled(), true);
+        await page.waitForFunction(() => typeof window.finishLocation === 'function');
+        await page.evaluate(() => window.finishLocation());
+        if (scenario === 'android-timeout') {
+          await page.getByRole('alert').filter({ hasText: /no se obtuvo la ubicación a tiempo/i }).waitFor();
+        } else {
+          await page.getByRole('status').filter({ hasText: /21\.1338, -86\.8513.*120 m/ }).waitFor();
+        }
+      }
+
+      const methods = scenario === 'web' ? [] : ['checkPermissions', 'requestPermissions'];
+      if (scenario !== 'android-denied') methods.push('getCurrentPosition');
+      const calls = await page.evaluate(() => window.locationCalls);
+      assert.deepEqual(calls.map(([method]) => method), methods);
+      if (scenario !== 'web') assert.deepEqual(calls[1][1].permissions, ['coarseLocation']);
+      if (scenario !== 'android-denied') {
+        const options = calls.at(-1)[1];
+        assert.equal(options.enableHighAccuracy, false);
+        assert.equal(options.timeout, 15000);
+      }
+
+      const catalogRequest = page.waitForResponse(response => response.url().endsWith('/buscar_lugares_v2'));
+      await page.getByRole('button', { name: 'Buscar lugares' }).click();
+      assert.equal((await catalogRequest).status(), 200);
+      await card.waitFor();
+      await page.getByRole('region', { name: 'Ubicación opcional' })
+        .screenshot({ path: `artifacts/gps-${scenario}.png` });
+
+      await page.getByText('Elegir zona en el mapa', { exact: true }).click();
+      await page.waitForURL(baseUrl + '/map');
+      const zone = page.getByRole('button', { name: 'Playa del Carmen', exact: true })
+        .and(page.locator('button[aria-pressed]'));
+      await zone.click();
+      assert.equal(await zone.getAttribute('aria-pressed'), 'true');
+      assert.deepEqual(await page.evaluate(() => window.locationCalls), calls);
+      assert.deepEqual(errors, []);
+      console.log(`GPS opcional: ${scenario} correcto, catálogo disponible y selección manual de zona.`);
+    } finally {
+      await page.close();
+    }
+  }
+} finally {
+  await browser.close();
+}

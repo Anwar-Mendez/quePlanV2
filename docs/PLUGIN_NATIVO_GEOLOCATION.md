@@ -3,17 +3,20 @@
 ## Propósito
 La actividad académica exige al menos una funcionalidad del dispositivo. QuéPlan!
 usa `@capacitor/geolocation` para obtener una posición **puntual y opcional**,
-solo cuando el usuario pulsa «Usar mi ubicación (GPS)».
+solo cuando el usuario pulsa un control de ubicación.
 
 ## Implementación
-- `src/app/services/geolocation.service.ts`: comprueba/solicita permiso de
-  ubicación aproximada y llama `getCurrentPosition` con timeout.
-- `src/app/pages/home/home.page.tsx`: botón, indicador, coordenadas aproximadas
-  y mensaje claro si el usuario rechaza el permiso o no hay señal.
-- No hacemos seguimiento continuo, no se guarda el resultado en Supabase,
-  y el catálogo puede consultarse sin GPS.
-- La ubicación **no** modifica todavía el orden de resultados: no se
-  inventan distancias para lugares sin coordenadas.
+- Desde **Mapa → Catálogo y ubicación** se abre la pantalla `/test`.
+  «Usar mi ubicación (GPS)» muestra el progreso, las coordenadas aproximadas
+  y la precisión, o un mensaje si se deniega el permiso o se agota el tiempo.
+- En Android, Capacitor solicita ubicación aproximada. En web, el navegador
+  gestiona el permiso al pedir la posición. La consulta de posición tiene
+  un límite de 15 segundos.
+- El catálogo funciona con o sin permiso y mantiene sus filtros disponibles.
+  «Elegir zona en el mapa» permite centrar el mapa en Cancún, Playa del Carmen,
+  Tulum o Chetumal. Esta elección cambia el área visible del mapa.
+- Las coordenadas se muestran durante la sesión. No se guardan ni se envían
+  a Supabase, y no se usan para ordenar o filtrar los resultados.
 
 ## Android
 Instala dependencias con `npm ci` después de que el lockfile del plugin
@@ -25,16 +28,24 @@ En un proyecto Android generado con `npx cap add android`, verifica que
 `android.permission.ACCESS_FINE_LOCATION`; Capacitor Geolocation
 requiere permisos nativos Android en la plataforma.
 
-## Demostración para el profesor
-1. Abrir la aplicación en un dispositivo/emulador Android.
-2. Pulsar «Usar mi ubicación (GPS)», conceder permiso aproximado.
-3. Comprobar coordenadas y precisión visibles.
-4. Revocar permiso en Ajustes de Android y repetir: debe mostrar mensaje,
-   sin cerrar la aplicación ni bloquear las consultas a Supabase.
-5. Conservar capturas y la evidencia de compilación Gradle/CI.
+## Verificación
 
-Este procedimiento requiere una **prueba real en Android**; que npm/TypeScript
-compile no prueba por sí solo que el permiso nativo funcione.
+`scripts/geolocation-smoke.mjs` corre en el check `catalogo-web` y simula las
+respuestas del navegador y del puente de Capacitor. Comprueba el permiso
+concedido, el denegado, la espera agotada, la consulta del catálogo y la
+selección manual de una zona. GitHub Actions conserva las capturas de la prueba.
+
+Queda pendiente comprobar el diálogo y la posición en un Android físico:
+
+1. Instalar la APK del check `android-debug` del PR y abrir **Mapa → Catálogo y ubicación**.
+2. Pulsar «Usar mi ubicación (GPS)» y conceder permiso aproximado.
+   Comprobar que aparecen coordenadas y precisión.
+3. Revocar el permiso desde Ajustes de Android, volver a solicitar la ubicación
+   y denegarla. Comprobar que aparece el mensaje y que «Buscar lugares» sigue funcionando.
+4. Pulsar «Elegir zona en el mapa», elegir otro destino y comprobar que el mapa
+   se centra en la zona elegida.
+5. Registrar versión de Android, resultado y capturas. Ocultar coordenadas
+   personales antes de compartir una captura.
 
 ## iOS
 
