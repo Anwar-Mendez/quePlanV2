@@ -130,6 +130,57 @@ try {
   assert.deepEqual(errors, []);
   console.log('Éxito: catálogo, presupuesto, estado vacío y restablecimiento.');
 
+  // UI de recomendaciones: usar respuestas controladas, sin llamadas adicionales al motor.
+  const recommendationPage = await browser.newPage({ viewport: { width: 360, height: 800 } });
+  const recommendationErrors = [];
+  recommendationPage.on('pageerror', error => recommendationErrors.push(error.message));
+  try {
+    const ranked = allPlaces.slice(0, 4).map((place, index) => ({
+      ...place,
+      similitud: 0.8 - index * 0.1,
+      score: 0.9 - index * 0.1,
+      razones: index === 1 ? [] : ['Intención registrada en el lugar.', 'Intención registrada en el lugar.', '  '],
+    }));
+    let payload = { modo: 'hibrido', motivo_fallback: null, resultados: [ranked[0], ranked[0], ...ranked.slice(1)] };
+    await recommendationPage.route('**/rest/v1/rpc/buscar_lugares_v2', route => route.fulfill({
+      status: 200, contentType: 'application/json', body: JSON.stringify(initialPlaces),
+    }));
+    await recommendationPage.route('**/functions/v1/buscar-lugares-hibrido', route => route.fulfill({
+      status: 200, contentType: 'application/json', body: JSON.stringify(payload),
+    }));
+    await recommendationPage.goto('http://127.0.0.1:4173/test');
+    const run = recommendationPage.getByRole('button', { name: 'Probar búsqueda híbrida' });
+    const results = recommendationPage.getByRole('region', { name: 'Resultados de recomendaciones' });
+    await run.click();
+    await results.getByText('3 recomendación(es) según tu contexto', { exact: true }).waitFor();
+    const cards = results.getByRole('article');
+    assert.equal(await cards.count(), 3);
+    assert.deepEqual(await cards.locator('h3').allTextContents(), ranked.slice(0, 3).map(place => place.nombre));
+    assert.equal(await cards.first().getByText('Intención registrada en el lugar.', { exact: true }).count(), 1);
+    await cards.nth(1).getByText('No hay una explicación disponible para este lugar.', { exact: true }).waitFor();
+    assert.equal(await cards.first().getByRole('link').getAttribute('href'), `/places/${ranked[0].id}`);
+    assert.ok(await cards.evaluateAll(elements => elements.every(el => el.scrollWidth <= el.clientWidth + 1)));
+    await results.screenshot({ path: 'artifacts/recomendaciones-tovar-movil.png' });
+    await recommendationPage.setViewportSize({ width: 1280, height: 900 });
+    await results.screenshot({ path: 'artifacts/recomendaciones-tovar-escritorio.png' });
+
+    payload = { modo: 'catalogo', motivo_fallback: 'sin_vector_consulta', resultados: ranked.map(place => ({ ...place, similitud: null, score: null })) };
+    await run.click();
+    await results.getByText('3 opción(es) del catálogo, sin similitud vectorial', { exact: true }).waitFor();
+    assert.equal(await results.getByRole('article').count(), 3);
+    assert.equal(await results.getByText('Por qué coincide', { exact: true }).count(), 0);
+    await results.getByText('Motivos del filtro', { exact: true }).first().waitFor();
+
+    payload = { modo: 'vacio', motivo_fallback: null, resultados: [] };
+    await run.click();
+    await results.getByText('No encontramos lugares para este contexto.', { exact: true }).waitFor();
+    assert.equal(await results.getByRole('article').count(), 0);
+    assert.deepEqual(recommendationErrors, []);
+    console.log('Éxito: tarjetas de recomendaciones, orden, límite, motivos, fallback y vacío.');
+  } finally {
+    await recommendationPage.close();
+  }
+
   // Regresión de mapa: un marcador real debe navegar por su propio ID, no por un slug fijo.
   const selectedId = '22222222-2222-4222-8222-222222222222';
   function wkbPoint(lng, lat) {
