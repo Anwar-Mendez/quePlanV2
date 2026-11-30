@@ -39,6 +39,11 @@ jobs:
           for i in $(seq 1 40); do curl -sf http://127.0.0.1:4173/ >/dev/null && break; sleep 2; done
           node scripts/catalog-smoke.mjs
           node scripts/geolocation-smoke.mjs
+      - name: Prueba funcional búsqueda híbrida
+        env:
+          VITE_SUPABASE_URL: https://trwzekuhympmhtqejwui.supabase.co
+          VITE_SUPABASE_PUBLISHABLE_KEY: sb_publishable_cG-Ym4wEwQ_sZbPlax0dNw_4Pngdhi_
+        run: node scripts/hybrid-smoke.mjs
       - uses: actions/upload-artifact@v4
         if: always()
         with:

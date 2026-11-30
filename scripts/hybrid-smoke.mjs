@@ -1,0 +1,37 @@
+import assert from 'node:assert/strict';
+const url = process.env.VITE_SUPABASE_URL;
+const key = process.env.VITE_SUPABASE_PUBLISHABLE_KEY;
+assert.ok(url && key, 'Configurar URL y publishable key');
+async function request(body, status = 200) {
+  const response = await fetch(url.replace(/\/$/, '') + '/functions/v1/buscar-lugares-hibrido', {
+    method: 'POST', headers: { apikey: key, 'Content-Type': 'application/json' },
+    body: JSON.stringify(body), signal: AbortSignal.timeout(60000),
+  });
+  assert.equal(response.status, status);
+  return response.json();
+}
+const context = await request({audience:'residente',company:'pareja',intention:'comer-conversar',minBudget:150,maxBudget:400,query:'cafetería tranquila para conversar',limit:3});
+assert.equal(context.modo,'hibrido');
+assert.ok(context.resultados.length > 0 && context.resultados.length <= 3);
+for (const [i,p] of context.resultados.entries()) {
+  assert.ok(Number.isFinite(p.similitud) && p.similitud >= -1 && p.similitud <= 1);
+  assert.ok(p.precio_max_mxn <= 400 && p.precio_max_mxn >= 150);
+  assert.ok(p.etiquetas_slugs.includes('pareja') && p.etiquetas_slugs.includes('comer-conversar'));
+  if (i) assert.ok(context.resultados[i-1].similitud >= p.similitud);
+}
+const creative = await request({company:'amigos',intention:'crear-aprender',query:'pintar y crear arte'});
+assert.equal(creative.modo,'hibrido');
+assert.ok(creative.resultados.some(p=>p.nombre.includes('Divino Pinto')));
+const cheap = await request({maxBudget:200,query:'café'});
+assert.equal(cheap.modo,'hibrido');
+assert.ok(cheap.resultados.length && cheap.resultados.every(p=>p.precio_max_mxn !== null && p.precio_max_mxn <= 200));
+const empty = await request({maxBudget:50,query:'café'});
+assert.equal(empty.modo,'vacio');
+assert.deepEqual(empty.resultados,[]);
+const fallback = await request({});
+assert.equal(fallback.modo,'catalogo');
+assert.equal(fallback.motivo_fallback,'sin_vector_consulta');
+assert.ok(fallback.resultados.every(p=>p.similitud===null));
+await request({minBudget:400,maxBudget:150},400);
+await request({embedding:[1,2]},400);
+console.log('Búsqueda híbrida real: contexto, orden, presupuesto, vacío, fallback y validación aprobados.');
