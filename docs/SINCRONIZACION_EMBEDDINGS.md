@@ -1,0 +1,16 @@
+# Sincronización automática de embeddings — QuéPlan!
+Actividad #27: https://trello.com/c/pp1noyg2.
+
+## Despliegue
+Migración remota 20261130030101 aplicada en FK; Edge Function generar-embedding-lugar v5 desplegada. Para otro entorno: aplicar migración, desplegar worker con verify_jwt=false (autenticación propia mediante token de trabajo), ejecutar supabase/scripts/programar_embeddings.sql con URL del entorno. No repetir migraciones ya aplicadas; revisar discrepancias del historial histórico. Cron activo cada minuto. La programación es específica del entorno y se versiona como script operativo.
+
+## Funcionamiento
+Triggers de lugares, relaciones categoría/etiqueta y cambios de nombres/slugs/tipo de taxonomía encolan revisión nueva e invalidan fuente_hash; precio, horario y coordenadas no forman parte del texto semántico. Desactivar elimina vector y cola; borrar aplica cascada. La búsqueda híbrida excluye la puntuación obsoleta gracias al hash nulo. Puede mostrar candidatos sin score como catálogo.
+Despachador procesa hasta 6 por ejecución, token aleatorio temporal de un uso, hasta 5 intentos por revisión, backoff 1/2/4/8/16 minutos, caducidad de trabajo 10 minutos; una vez agotado requiere revisión administrativa y nueva invalidación. Cron serializado con advisory lock; publicación atómica valida revisión, estado, caducidad, actividad y dimensión. El worker v5 ya no acepta trabajos manuales sin revisión; usar el nuevo script encolar_embeddings.sql. No exponer tokens, claves ni encabezados de pg_net.
+RLS y revocación explícita de permisos para clientes. Escrituras administrativas o service_role; las funciones son invoker, no permiten que clientes modifiquen el catálogo. El aviso RLS sin política de cola es intencional. No se modifica UI.
+
+## Evidencias
+QA SQL con rollback: alta, precio sin invalidación, categoría, etiqueta, revisión obsoleta rechazada, publicación de revisión actual, edición, desactivación, reactivación y borrado: OK. El vector reutilizado en esta prueba es solo fixture transaccional; no se presenta como inferencia real. Prueba HTTP real: invalidación administrativa de Macchinetta, despacho de un trabajo, worker v5 completado, hash restaurado, 384 dimensiones. Tres ejecuciones cron sin errores antes del despacho; no se verificó aún un alta real persistida disparada exclusivamente por cron. Cobertura final 6 activos/6 válidos/0 pendientes. QA no dejó lugares ficticios. Asesor: cuatro avisos informativos de tablas privadas sin políticas. No se probó agotamiento real de los cinco intentos ni carga concurrente; revisar en entorno de staging antes de producción. La dependencia de 24 lugares de Trello sigue pendiente (hay seis); verificar nuevamente cobertura al ampliar catálogo.
+
+## Operación
+Ejecutar probar_sincronizacion_embeddings.sql en SQL Editor administrativo para QA transaccional, verificar_sincronizacion_embeddings.sql para cobertura y cola, encolar_embeddings.sql para adelantar un despacho. Para regenerar un lugar sin alterar datos: SELECT public.invalidar_embedding('UUID'::uuid); cron lo procesará. Pausar cron si se necesita mantenimiento. No usar el script de prueba en frontend. Modelo gte-small mantiene compatibilidad; evaluar su disponibilidad y calidad multilingüe.
