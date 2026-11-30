@@ -1,6 +1,6 @@
 # Catálogo de QuéPlan! — contrato V2
 
-Rama `catalogo-filtros-supabase2`, integración hecha con la conexión GitHub `ANDY-TONDERSON` a partir del `main` actualizado. Conserva navegación, componentes, paleta y estilos de Cristian.
+Integración actual del catálogo en `main`, hecha con la conexión GitHub `ANDY-TONDERSON`. Conserva navegación, componentes, paleta y estilos de Cristian.
 
 ## Preparación
 
@@ -9,7 +9,9 @@ La clave `sb_secret_*` **nunca** se incluye en Ionic ni en archivos versionados.
 
 ## Modelo
 
-La aplicación en `fix/contrato-catalogo` utiliza la RPC `public.buscar_lugares_v2`, que filtra por perfil, categoría, compañía, intención y rango de presupuesto. La RPC anterior se conserva para clientes publicados, pero mantiene su comportamiento histórico. La búsqueda por texto se realiza localmente sobre los primeros 50 resultados del MVP y NO es una búsqueda exhaustiva de un catálogo más grande.
+La aplicación actual utiliza la RPC `public.buscar_lugares_v2`, que filtra por perfil, categoría, compañía, intención y rango de presupuesto. La RPC anterior se conserva para clientes publicados, pero mantiene su comportamiento histórico.
+
+**Estado al 30 de noviembre de 2026:** el catálogo tiene 30 lugares activos (31 registros; el Planetario Ka’Yok’ permanece inactivo por remodelación). Los 24 lugares de los lotes 1–4 se publicaron con scripts operativos de `supabase/scripts/`; no forman parte de las migraciones ni de un seed automático. La verificación de producción se hizo con la publishable key y devolvió 30 activos. La búsqueda por texto se realiza localmente sobre los primeros 50 resultados del MVP y NO es una búsqueda exhaustiva de un catálogo más grande.
 
 El presupuesto se expresa en MXN enteros **por persona**, como estimación. Si existe máximo solicitado, `precio_max_mxn` debe ser menor o igual al máximo; el mínimo solicitado descarta lugares cuyo máximo esté por debajo del mínimo. Un lugar más barato en su límite inferior puede coincidir. Cualquier filtro presupuestario excluye rangos con alguno de sus extremos desconocido. Sin presupuesto, esos lugares sí aparecen. La aplicación rechaza valores negativos, decimales, fuera de rango e intervalos invertidos; la RPC devuelve cero filas para rangos negativos o invertidos. Se muestran precios estimados, sin calificaciones ni distancias ficticias. El catálogo de producción contiene únicamente lugares reales; no existe la bandera `es_demostracion`. La ubicación de Cancún no representa una lectura GPS.
 
@@ -41,11 +43,13 @@ La respuesta conserva id (UUID real), nombre, descripcion, direccion, precio_min
 
 Ejemplo de petición: `{"p_publico_objetivo":"residente","p_compania_slug":"pareja","p_intencion_slug":"comer-conversar","p_presupuesto_min":150,"p_presupuesto_max":400,"p_limite":50}`. Con los datos al 29 de noviembre se obtuvieron cinco coincidencias, todas con máximo <= 400. Con máximo 200 solo coincidió Macchinetta Art & Coffee. Son filtros estructurados, no ranking vectorial.
 
-La función es SECURITY INVOKER, con EXECUTE limitado a anon/authenticated y RLS de las tablas de catálogo. La lectura bajo rol anon devolvió seis lugares y seis portadas; el almacenamiento contiene los seis objetos. La tabla de embeddings permanece privada.
+La función es SECURITY INVOKER, con EXECUTE limitado a anon/authenticated y RLS de las tablas de catálogo. La lectura bajo rol anon devolvió seis lugares y seis portadas **en la validación del 29 de noviembre**; al 30 de noviembre el catálogo activo es de 30 lugares. La tabla de embeddings permanece privada.
 
 ## Reproducción de base de datos
 
 La migración original del PR #1 ya se aplicó a Supabase FK. Se incluye aquí como fuente reproducible, no debe ejecutarse de nuevo sobre la BD en producción sin revisión. La migración incremental `supabase/migrations/20261102000000_eliminar_lugares_demostracion.sql` elimina los tres registros DEMO identificados por UUID y la columna `es_demostracion`, y recrea la función RPC sin dicho campo. Se elimina el seed ficticio para evitar repoblar datos irreales. **Estado de despliegue:** la eliminación ya se aplicó en Supabase FK (historial remoto `20261129234917_eliminar_lugares_demostracion`), y V2 se desplegó como migración aditiva `20261129234928_contrato_catalogo_v2.sql`. La V1 permanece disponible. En otros entornos aplicar las migraciones pendientes en orden antes de desplegar el cliente V2. No repetir las migraciones ya aplicadas. Los identificadores históricos del repositorio y del remoto no coinciden; revisar el historial y reconciliarlo explícitamente antes de usar un db push automático; no reescribir migraciones históricas ni modificar el historial remoto como parte de esta tarea.
+
+Los 24 lugares de los lotes 1–4 se publicaron con `supabase/scripts/preparar_catalogo_lote_*`, `completar_datos_lote_*` y `publicar_catalogo_lote_*`; son scripts operativos, no migraciones. Un `db reset` desde cero no reconstruye las nueve tablas base ni el catálogo: hace falta un volcado de esquema autorizado del entorno. No inventes ese esquema ni publiques lotes sin las guardas de portada, coordenadas, categoría y etiqueta.
 
 ## Procedencia y colaboración
 

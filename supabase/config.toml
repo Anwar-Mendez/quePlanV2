@@ -1,0 +1,16 @@
+# Configuración versionada de Supabase CLI.
+# El project_id identifica el stack local; el proyecto remoto se enlaza con
+# `supabase link --project-ref ...` y no se guarda aquí.
+project_id = "queplan"
+
+# Búsqueda pública del MVP: el cliente envía solo la publishable key. La
+# función valida cuerpo, filtros, presupuesto y cuota antes de llamar a la RPC.
+# No se debe convertir en un endpoint autenticado sin actualizar el cliente.
+[functions.buscar-lugares-hibrido]
+verify_jwt = false
+
+# Worker de embeddings: lo invoca pg_cron mediante pg_net, sin JWT. La
+# autenticación es un token aleatorio de un solo uso, almacenado como SHA-256
+# y validado por reclamar_trabajo_embedding_v2.
+[functions.generar-embedding-lugar]
+verify_jwt = false

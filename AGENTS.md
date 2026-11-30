@@ -2,19 +2,38 @@
 
 ## Project Overview
 
-QuePlan! es un prototipo de app híbrida para descubrir lugares en Cancún, construido con Ionic React, React, TypeScript, Vite y Capacitor. El código está parcialmente integrado: Inicio, Plan y Detalle usan datos locales; `/test` consulta el catálogo Supabase y Mapa consulta pines desde Supabase. Perfil guarda preferencias localmente. No hay cuentas, favoritos persistentes ni recomendador vectorial implementado.
+QuePlan! es un prototipo de app híbrida para descubrir lugares en Cancún, construido con Ionic React, React, TypeScript, Vite y Capacitor. El frontend está parcialmente integrado: Inicio y Plan usan datos locales; Mapa y `/test` consultan Supabase; Detalle resuelve primero los datos locales y, si el ID es un UUID, consulta el catálogo remoto. Perfil guarda preferencias en `localStorage`.
 
-Trata `docs/MVP_QUEPLAN.md` como alcance objetivo, no como evidencia de funcionalidades entregadas. La sección de avances de `README.md` está desactualizada; confirma el comportamiento en `src/`. `docs/PLAN_DE_COMMITS.md` es una propuesta histórica, no el flujo vigente.
+Estado actual del backend (30 de noviembre de 2026):
+
+- Supabase tiene **30 lugares activos** (31 registros; el Planetario Ka’Yok’ está inactivo por remodelación) y cinco categorías.
+- El catálogo público usa la RPC `public.buscar_lugares_v2`; la RPC `public.buscar_lugares` se conserva para clientes publicados.
+- `/test` ofrece búsqueda híbrida con pgvector y ranking V2 explicable. Inicio y Plan **no** están conectados a ese recomendador todavía.
+- Los embeddings se generan con la Edge Function `generar-embedding-lugar`, una cola en PostgreSQL y un cron cada minuto. La sincronización ante ediciones ya está implementada.
+- No hay cuentas, favoritos persistentes ni recomendaciones del flujo principal calculadas con el backend.
+
+Trata `docs/MVP_QUEPLAN.md` como alcance objetivo, no como evidencia de funcionalidades entregadas. La sección de avances de `README.md` está desactualizada; confirma el comportamiento en `src/` y `supabase/`. `docs/PLAN_DE_COMMITS.md` es una propuesta histórica, no el flujo vigente.
 
 ## Architecture & Data Flow
 
 - `src/main.tsx` carga Ionic, el tema y React; `src/App.tsx` define el router y `AppShell`; `src/app/tabs/tabs.page.tsx` contiene Explorar, ¿Qué plan? y Mapa.
 - Rutas principales: `/` redirige a `/explore`; `/places/:placeId` muestra la ficha local o, si el ID es un UUID, la remota; `TabsPage` sirve `/explore`, `/plan`, `/map`, `/profile` y `/test`. Perfil y `/test` no tienen tab ni enlace en el sidebar; `/test` se abre por URL.
-- Inicio lee `src/app/data/places.ts`; Detalle resuelve primero ahí y, si el ID parece UUID, consulta Supabase. Plan usa preferencias de Perfil y opciones locales de `plan-options.ts`; “Sorpréndeme” también selecciona datos locales. No conectes Inicio o Plan al catálogo remoto por suposición.
-- `/test` llama `catalog.service.ts`, que consulta la RPC `public.buscar_lugares` mediante `fetch` y limita la respuesta a 50; la búsqueda textual se aplica localmente sobre esos resultados. Mapa usa `map.service.ts` y `places.service.ts` para consultar lugares con ubicación en Supabase y dibujarlos con Leaflet/OpenStreetMap.
+- Inicio lee `src/app/data/places.ts`. Detalle resuelve primero ahí y, si el ID parece UUID, consulta Supabase. Plan usa preferencias de Perfil y opciones locales de `plan-options.ts`; “Sorpréndeme” también selecciona datos locales. No conectes Inicio, Plan o Sorpréndeme al catálogo remoto por suposición.
+- `/test` llama `catalog.service.ts`, que consulta `public.buscar_lugares_v2` mediante `fetch` y limita la respuesta a 50; la búsqueda textual se aplica localmente sobre esos resultados. El botón de búsqueda híbrida llama `hybrid-search.service.ts` y envía `rankingVersion: 2` a la Edge Function. La pantalla muestra similitud, score y razones.
+- Mapa usa `map.service.ts` y `places.service.ts` para consultar lugares con `ubicacion` en Supabase y dibujarlos con Leaflet/OpenStreetMap. La ficha remota también usa `places.service.ts`.
 - `catalog-adapter.ts` traduce el DTO remoto al modelo de UI; no inventa rating, reseñas ni distancia. El detalle busca primero en `src/app/data/places.ts` y, si el ID parece UUID, consulta el lugar en Supabase; si no aparece en ninguno, muestra “Lugar no encontrado”.
 - Preferencias y tema persisten en `localStorage`; el tema compartido usa `useSyncExternalStore`. GPS es una lectura puntual tras acción explícita, solo en `/test`; no persiste ni envía coordenadas.
 - Los controles visibles no siempre tienen comportamiento implementado. Revisa handlers antes de ampliar o describir filtros, enlaces, favoritos, compartir, llamadas o carga de fotos como funcionales. `PhotoUploader` es UI sin servicio de cámara.
+
+### Backend
+
+- `public.buscar_lugares_v2` filtra por categoría, compañía, intención, público y presupuesto estricto. Devuelve nombres y slugs de categorías/etiquetas, coordenadas, portada y rutas de imágenes. Está limitada a 1–50 filas.
+- `public.buscar_lugares_hibrido` toma hasta 50 candidatos de V2, calcula similitud coseno con `gte-small` (384 dimensiones) y devuelve `modo`, `motivo_fallback`, `similitud` y los campos de V2. Solo `service_role` puede ejecutarla.
+- La Edge Function `buscar-lugares-hibrido` es pública (`verify_jwt = false` en `supabase/config.toml`), valida tamaño/campos/slugs/presupuestos, aplica el ranking V2 opcional y consume una cuota global de 30 solicitudes/minuto y 500/día. No acepta vectores del cliente.
+- La Edge Function `generar-embedding-lugar` también usa `verify_jwt = false`, pero exige un token de trabajo de un solo uso. Solo `service_role` puede reclamar y publicar trabajos.
+- Triggers de `lugares`, `lugar_categoria`, `lugar_etiqueta`, `categorias` y `etiquetas` invalidan el hash del embedding y encolan una revisión. `despachar_embeddings` procesa hasta 6 trabajos por minuto, con hasta 5 intentos, backoff exponencial y vencimiento de 10 minutos.
+- `public.reclamar_trabajo_embedding` es legacy y solo reclama trabajos sin `revision_sync`; los trabajos nuevos usan `public.reclamar_trabajo_embedding_v2`.
+- Los 24 lugares de los lotes 1–4 se cargaron con scripts operativos `supabase/scripts/preparar_catalogo_lote_*`, `completar_datos_lote_*` y `publicar_catalogo_lote_*`; los otros 6 son el seed base existente. No son migraciones ni se ejecutan en `db reset`.
 
 ## Key Directories
 
@@ -23,7 +42,11 @@ Trata `docs/MVP_QUEPLAN.md` como alcance objetivo, no como evidencia de funciona
 - `src/app/services/`: acceso a Supabase, `localStorage`, tema, geolocalización y recomendaciones locales.
 - `src/app/data/`, `types/`, `hooks/`: datos/adaptadores, modelos y hooks compartidos.
 - `src/app/theme/`: `variables.css` y la paleta V4.
-- `supabase/migrations/`: cambios SQL versionados; `scripts/`: utilidades de permisos nativos y smoke test.
+- `supabase/migrations/`: cambios SQL versionados; no reescribas migraciones históricas.
+- `supabase/functions/`: Edge Functions (`buscar-lugares-hibrido`, `generar-embedding-lugar`).
+- `supabase/scripts/`: scripts operativos de catálogo, cola, cron y QA SQL.
+- `supabase/config.toml`: configuración versionada de Supabase CLI y `verify_jwt` por función.
+- `scripts/`: utilidades de permisos nativos y smoke tests desde la raíz.
 - `docs/` y `.github/workflows/`: alcance/guías y automatización CI.
 
 ## Development Commands
@@ -38,6 +61,8 @@ npm run preview        # Vite Preview, host 0.0.0.0:4173 por defecto
 
 Comandos nativos: `npm run android:init` / `npm run ios:init` crean la plataforma; ejecútalos solo si el directorio correspondiente no existe. Para cambios posteriores usa `npm run android:sync` / `npm run ios:sync`; `android:open` / `ios:open` abre el proyecto. Android requiere JDK 21 y Android SDK 36; iOS requiere macOS y Xcode 26+. Las carpetas generadas `android/` e `ios/` no están ignoradas por `.gitignore`; confirma antes de generarlas. Consulta `docs/CAPACITOR_ANDROID.md` y `docs/CAPACITOR_IOS.md`.
 
+Backend: no hay una CLI de Supabase declarada como dependencia ni un esquema base versionado en el repositorio; `supabase/config.toml` sí versiona la configuración de funciones. Para QA SQL usa el proyecto enlazado o un PostgreSQL desechable; no ejecutes scripts de publicación ni migraciones sobre producción sin revisar el historial. Las migraciones se aplican en orden y no se repiten; la migración de extensiones (`20261130205900`) debe ir antes que la de endurecimiento (`20261130210000`). Las Edge Functions requieren desplegar también `supabase/config.toml` para conservar `verify_jwt = false`; si usas la CLI, revisa `supabase functions deploy` y el proyecto enlazado.
+
 ## Code Conventions & Common Patterns
 
 - Escribe código, nombres e identificadores en inglés; UI, mensajes de error y documentación en español. TypeScript es `strict`, con `noUnusedLocals` y `noUnusedParameters`; evita `any`.
@@ -48,14 +73,33 @@ Comandos nativos: `npm run android:init` / `npm run ios:init` crean la plataform
 - Estilos con CSS Modules y tokens existentes de `src/app/theme/variables.css`; evita colores directos, medidas fijas fuera de los tokens, estilos inline y librerías nuevas. Antes de cambiar colores, lee `src/app/theme/queplan-v4-paletas.md`; usa los tokens de espaciado/tamaño definidos y mantén light y dark (`.ion-palette-dark`) coherentes. El modo inicial es claro y no sigue automáticamente el tema del sistema.
 - Para cambios de esquema, añade una migración; no reescribas migraciones históricas. Sigue `CONTRIBUTING.md` para ramas `feature/`, `fix/`, `docs/`, `chore/`, commits Conventional Commits y PR. No hagas commit ni push salvo que se solicite.
 
+### Backend conventions
+
+- Usa `SECURITY INVOKER`, `SET search_path = ''` y nombres calificados por esquema en funciones nuevas. Concede `EXECUTE` solo a `service_role` para funciones internas; revoca `PUBLIC`, `anon` y `authenticated`.
+- No pongas `service_role` ni claves secretas en el cliente. Las funciones Edge pueden usar `SUPABASE_SERVICE_ROLE_KEY` solo del entorno del servidor.
+- Valida en la Edge Function el tamaño del cuerpo, la allowlist de campos, los slugs, los enteros y los límites antes de llamar a la base.
+- Habilita RLS en tablas nuevas. Las políticas de `perfiles` y `favoritos` no están versionadas: las concesiones a `authenticated` no bastan para autorizar filas. Si agregas autenticación, versiona las políticas antes de usarlas.
+- Mantén los scripts operativos idempotentes en el caso normal y con guardas: `BEGIN`/`COMMIT`, verificación de conteos, portadas/coordenadas/categorías/etiquetas antes de publicar y guardas de UUID/nombre duplicado. Si un UUID existe con otro nombre, la guarda aborta a propósito para revisión manual; no la relajes sin comprobar el negocio.
+- No cambies el contrato de respuesta de V2, híbrido o `rankingVersion` sin actualizar el frontend y los smoke tests. `rankingVersion` es opt-in: sin él se conserva el contrato V1.
+- `reclamar_trabajo_embedding` (v1) se conserva solo para trabajos legacy sin `revision_sync`; no lo uses para trabajos nuevos.
+
 ## Important Files
 
 - `src/main.tsx`, `src/App.tsx`, `src/app/tabs/tabs.page.tsx`: arranque, shell y rutas.
-- `src/app/pages/test/test.page.tsx`, `src/app/services/catalog.service.ts`: verificación manual y búsqueda remota del catálogo.
+- `src/app/pages/test/test.page.tsx`, `src/app/services/catalog.service.ts`, `hybrid-search.service.ts`: verificación manual, catálogo V2 y búsqueda híbrida.
 - `src/app/services/places.service.ts`, `map.service.ts`, `src/app/components/osm-map/osm-map.tsx`: lectura de lugares, detalle remoto y visualización de pines.
 - `src/app/data/places.ts`, `plan-options.ts`, `catalog-adapter.ts`: datos locales y conversión al modelo de UI.
 - `src/app/services/plan-preferences.service.ts`, `theme.service.ts`, `geolocation.service.ts`: persistencia y APIs del dispositivo.
 - `src/app/theme/variables.css`, `src/app/theme/queplan-v4-paletas.md`: tokens y referencia visual.
+- `supabase/migrations/20261129234928_contrato_catalogo_v2.sql`: contrato V2.
+- `supabase/migrations/20261130023845_busqueda_vectorial_hibrida.sql`: RPC híbrida y cuota.
+- `supabase/migrations/20261130030101_sincronizacion_embeddings.sql`: cola, triggers, despachador y publicación atómica.
+- `supabase/migrations/20261130205900_extensiones_backend.sql`: crea/verifica pg_net y pgcrypto en `extensions`.
+- `supabase/migrations/20261130210000_endurecer_backend.sql`: RLS de perfiles/favoritos/embeddings y separación legacy/v2.
+- `supabase/functions/buscar-lugares-hibrido/index.ts`, `ranking.mjs`: endpoint público y ranking V2.
+- `supabase/functions/generar-embedding-lugar/index.ts`: worker de embeddings.
+- `supabase/config.toml`: `verify_jwt = false` para las dos funciones.
+- `supabase/scripts/probar_sincronizacion_embeddings.sql`, `verificar_sincronizacion_embeddings.sql`, `verificar_endurecimiento.sql`: QA SQL transaccional, cobertura y regresión de RLS/legacy.
 - `package.json`, `package-lock.json`, `tsconfig.json`, `vite.config.ts`, `capacitor.config.ts`: dependencias, scripts y configuración.
 - `.env.example`: `VITE_SUPABASE_URL` y `VITE_SUPABASE_PUBLISHABLE_KEY`. `VITE_*` se expone al cliente; el catálogo necesita esas variables en runtime (el build puede terminar sin ellas). No uses ni publiques claves secretas.
 - `CONTRIBUTING.md`: flujo de contribución vigente. `README.md` contiene contexto útil, pero sus avances fechados pueden estar obsoletos.
@@ -65,10 +109,15 @@ Comandos nativos: `npm run android:init` / `npm run ios:init` crean la plataform
 - Usa Node.js 22 o superior (requisito de `@capacitor/cli`) y npm con `npm ci`. El repositorio no fija la versión de Node/npm mediante `engines`, `packageManager` ni archivo de versión.
 - TypeScript no tiene alias de imports; conserva imports relativos. Vite usa su configuración mínima y genera `dist/`, también usado por Capacitor.
 - No hay ESLint, Prettier ni runner de pruebas declarado. Los workflows de GitHub tienen triggers limitados; consulta `.github/workflows/` antes de asumir que un cambio ejecutará CI.
+- El backend requiere PostgreSQL con PostGIS, pgvector, pg_cron, pg_net y pgcrypto. Para pruebas locales se puede usar Docker; no uses la base compartida para QA destructivo.
 
 ## Testing & QA
 
 - No hay suite de unit/integration tests ni comando `npm test`, `lint` o `format`. Ejecuta `npm run typecheck` para comprobar tipos y `npm run build` para typecheck + build; el repositorio requiere `npm run build` antes de terminar una tarea.
-- `/test` es una pantalla de QA manual, no una suite. Las pruebas automatizadas son `scripts/catalog-smoke.mjs` y `scripts/place-detail-smoke.mjs`; ambas requieren Playwright/Chromium instalados aparte y Preview en `127.0.0.1:4173`. `catalog-smoke.mjs` usa el catálogo Supabase real y está acoplada a nombres/datos concretos; `place-detail-smoke.mjs` simula las respuestas de Supabase y verifica la ficha remota del mapa.
-- Para ejecutarlas localmente, inicia `npm run preview -- --host 127.0.0.1 --port 4173` en una terminal y luego `node scripts/catalog-smoke.mjs` o `node scripts/place-detail-smoke.mjs` en otra. Si no tienes Chromium de Playwright, define `PLAYWRIGHT_CHROMIUM_EXECUTABLE` con la ruta de Chrome/Chromium. CI instala Playwright ad hoc; no forma parte de las dependencias del proyecto.
-- Los workflows son selectivos: algunos triggers apuntan a una rama heredada y el de iOS no se ejecuta en cada PR. Inspecciona el `on:` del workflow relevante. Para documentación, verifica enlaces, comandos y coherencia; reporta solo checks realmente ejecutados.
+- `/test` es una pantalla de QA manual, no una suite. Las pruebas automatizadas son `scripts/catalog-smoke.mjs`, `scripts/place-detail-smoke.mjs`, `scripts/geolocation-smoke.mjs` y `scripts/hybrid-smoke.mjs`; las que usan navegador requieren Playwright/Chromium instalados aparte y Preview en `127.0.0.1:4173`. `catalog-smoke.mjs` usa el catálogo Supabase real y está acoplada a nombres/datos concretos; `place-detail-smoke.mjs` simula las respuestas de Supabase.
+- `node scripts/ranking-smoke.mjs` prueba el ranking V2 puro, sin red ni cuota. `hybrid-smoke.mjs` consume la Edge Function real y la cuota global; úsalo con moderación.
+- Para las pruebas de navegador, inicia `npm run preview -- --host 127.0.0.1 --port 4173` y ejecuta el script en otra terminal. Si no tienes Chromium de Playwright, define `PLAYWRIGHT_CHROMIUM_EXECUTABLE` con la ruta de Chrome/Chromium. CI instala Playwright ad hoc; no forma parte de las dependencias del proyecto.
+- QA SQL: `probar_sincronizacion_embeddings.sql` es transaccional y no debe persistir datos; `verificar_sincronizacion_embeddings.sql` y `verificar_embeddings.sql` son de solo lectura; `verificar_endurecimiento.sql` comprueba RLS y que la función legacy no reclame trabajos v2, y revierte sus inserts. No los ejecutes en producción sin revisar el alcance.
+- Los workflows son selectivos: algunos triggers apuntan a una rama heredada y el de iOS no se ejecuta en cada PR. `catalog-ci.yml` ejecuta typecheck, build, ranking, validación de `config.toml` y smokes de web/GPS/híbrido; **no aplica migraciones ni despliega/prueba las Edge Functions del PR**. Inspecciona el `on:` del workflow relevante y reporta solo checks realmente ejecutados.
+- Brecha conocida: el repositorio no incluye el esquema base de las nueve tablas originales; las migraciones son incrementales y los 30 lugares viven en scripts operativos. Un `db reset` desde cero no reconstruye la base. Para cerrar esta brecha hace falta un `pg_dump --schema-only` autorizado del entorno y una migración base revisada; no la inventes.
+- Límites conocidos: la búsqueda textual filtra localmente sobre 50 filas; la híbrida rankea 50 candidatos; la cuota es global (30/min, 500/día) y no por usuario; los lugares con `precio_max_mxn` nulo quedan fuera de cualquier filtro de presupuesto.

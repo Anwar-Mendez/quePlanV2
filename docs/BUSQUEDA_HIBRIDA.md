@@ -1,16 +1,16 @@
 # Búsqueda vectorial híbrida — QuéPlan!
 
-Actividad #17: https://trello.com/c/mF2L5WTO. Migración remota aplicada 20261130023845. Función Edge buscar-lugares-hibrido v1.
+Actividad #17: https://trello.com/c/mF2L5WTO. Migración remota aplicada 20261130023845. Función Edge buscar-lugares-hibrido v1; el ranking V2 opt-in se documenta al final.
 
 ## Contrato
 POST /functions/v1/buscar-lugares-hibrido con publishable key (sin secretos). Campos opcionales: audience, company, intention, category, minBudget, maxBudget, query (máximo 300 caracteres), limit (1–50, servidor 10; servicio QA 3). Slugs del catálogo V2. No enviar datos personales, GPS ni vectores. Solo/familia/explorar son valores reconocidos pero todavía no tienen etiquetas en el seed; pueden devolver vacío. El presupuesto es MXN estimado por persona.
 
-El servidor construye el contexto con perfil, compañía, intención, categoría y texto, genera un embedding gte-small 384D normalizado y filtra primero usando buscar_lugares_v2 (hasta 50 candidatos). Luego compara con vectores compatibles mediante 1 - distancia coseno. Orden descendente, nulos al final, desempate por mínimo de precio, nombre e ID. No es probabilidad ni porcentaje de satisfacción. No hay umbral de relevancia ni razones generadas en esta tarea.
+El servidor construye el contexto con perfil, compañía, intención, categoría y texto, genera un embedding gte-small 384D normalizado y filtra primero usando buscar_lugares_v2 (hasta 50 candidatos). Luego compara con vectores compatibles mediante 1 - distancia coseno. Orden descendente, nulos al final, desempate por mínimo de precio, nombre e ID. No es probabilidad ni porcentaje de satisfacción. Este párrafo describe el contrato base; el ranking V2 opt-in añade score y razones y se detalla al final.
 
 Respuesta: modo hibrido (al menos una puntuación real), catalogo (fallback sin puntuaciones), vacio (sin coincidencias), motivo_fallback nullable, resultados (contrato CatalogPlace + similitud nullable). Un resultado sin score nunca debe presentarse como vectorial. Sin contexto, sin embeddings compatibles o error de inferencia, el fallback se indica explícitamente. HTTP 400 datos inválidos, 413 tamaño, 429 cuota, 503 servicio no disponible.
 
 ## Seguridad y límites
-RPC y vectores privados, service_role solo en Edge. Endpoint deliberadamente público para MVP sin cuentas, CORS abierto, validación estricta de cuerpo (4096 bytes), cuota global atómica 30/minuto y 500/día UTC. No equivale a rate limit por usuario; un tercero puede consumir cuota. Producción requiere protección adicional. No modifica catálogo ni perfiles. La sincronización de vectores ante ediciones es otra tarjeta; no garantiza frescura hasta entonces. gte-small presenta limitaciones multilingües y aviso de posible deprecación.
+RPC y vectores privados, service_role solo en Edge. Endpoint deliberadamente público para MVP sin cuentas, CORS abierto, validación estricta de cuerpo (4096 bytes), cuota global atómica 30/minuto y 500/día UTC. No equivale a rate limit por usuario; un tercero puede consumir cuota. Producción requiere protección adicional. No modifica catálogo ni perfiles. La sincronización de vectores ante ediciones está implementada en `20261130030101_sincronizacion_embeddings.sql` y se documenta en `SINCRONIZACION_EMBEDDINGS.md`; la frescura depende de que el cron y el worker estén activos. gte-small presenta limitaciones multilingües y aviso de posible deprecación.
 
 ## QA
 En /test se mantiene la búsqueda convencional y se añade botón separado Probar búsqueda híbrida. No se conecta Inicio o Plan. Ejecutar node scripts/hybrid-smoke.mjs con VITE_SUPABASE_URL y VITE_SUPABASE_PUBLISHABLE_KEY configurados. CI ejecuta el smoke HTTP real. No utilizar credenciales privadas.
