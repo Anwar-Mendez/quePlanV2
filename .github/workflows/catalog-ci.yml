@@ -1,6 +1,7 @@
 name: Catalogo Ionic - integracion ANDY
 
 on:
+  workflow_dispatch:
   push:
     branches: [catalogo-filtros-supabase2]
   pull_request:
@@ -26,6 +27,17 @@ jobs:
         env:
           VITE_SUPABASE_URL: https://trwzekuhympmhtqejwui.supabase.co
           VITE_SUPABASE_PUBLISHABLE_KEY: sb_publishable_cG-Ym4wEwQ_sZbPlax0dNw_4Pngdhi_
+      - name: Prueba de ranking backend
+        run: node scripts/ranking-smoke.mjs
+      - name: Validar configuración de Supabase
+        run: |
+          python3 - <<'PY'
+          import tomllib
+          config = tomllib.load(open('supabase/config.toml', 'rb'))
+          for name in ('buscar-lugares-hibrido', 'generar-embedding-lugar'):
+              assert config['functions'][name]['verify_jwt'] is False
+          print('config.toml OK')
+          PY
       - name: Navegador para pruebas
         run: |
           npm install --no-save --package-lock=false playwright@1.56.1

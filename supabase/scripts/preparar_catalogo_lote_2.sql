@@ -3,6 +3,9 @@ BEGIN;
 DO $guard$ BEGIN
  IF EXISTS(SELECT 1 FROM public.lugares l JOIN (VALUES ('40a613b2-bc21-4f17-a711-68b965e69a01'::uuid,'Bromelia Cancún'),('40a613b2-bc21-4f17-a711-68b965e69a02'::uuid,'18CEROSEIS'),('40a613b2-bc21-4f17-a711-68b965e69a03'::uuid,'Alynea'),('40a613b2-bc21-4f17-a711-68b965e69a04'::uuid,'Mixao banderillas coreanas'),('40a613b2-bc21-4f17-a711-68b965e69a05'::uuid,'RAI Udon Cancún'),('40a613b2-bc21-4f17-a711-68b965e69a06'::uuid,'Parque Cancún')) v(id,nombre) ON lower(l.nombre)=lower(v.nombre) WHERE l.id<>v.id) THEN RAISE EXCEPTION 'Lugar duplicado'; END IF;
 END $guard$;
+DO $guard$ BEGIN
+IF EXISTS(SELECT 1 FROM public.lugares l JOIN (VALUES ('40a613b2-bc21-4f17-a711-68b965e69a01'::uuid,'Bromelia Cancún'),('40a613b2-bc21-4f17-a711-68b965e69a02'::uuid,'18CEROSEIS'),('40a613b2-bc21-4f17-a711-68b965e69a03'::uuid,'Alynea'),('40a613b2-bc21-4f17-a711-68b965e69a04'::uuid,'Mixao banderillas coreanas'),('40a613b2-bc21-4f17-a711-68b965e69a05'::uuid,'RAI Udon Cancún'),('40a613b2-bc21-4f17-a711-68b965e69a06'::uuid,'Parque Cancún')) v(id,nombre) ON l.id=v.id WHERE l.nombre<>v.nombre) THEN RAISE EXCEPTION 'UUID ocupado por otro lugar: revisar'; END IF;
+END $guard$;
 INSERT INTO public.lugares(id,nombre,descripcion,direccion,ubicacion,precio_min_mxn,precio_max_mxn,horarios_texto,publico_objetivo,activo)
 VALUES ('40a613b2-bc21-4f17-a711-68b965e69a01','Bromelia Cancún','Desayunos y brunch de cocina mexicana, chilaquiles, omelettes y café. Adecuado para desayunar y conversar.','Av. Huayacán 313-04, Plaza Murano, Cancún',NULL,250,400,'08:00–16:00 (confirmar)','ambos',false),
 ('40a613b2-bc21-4f17-a711-68b965e69a02','18CEROSEIS','Cafetería de desayunos, chilaquiles, pan francés, bebidas de café y matcha. Plan de convivencia informal.','Av. Puertos 8, 77508 Cancún',NULL,180,350,'08:00–22:00 (confirmar)','ambos',false),

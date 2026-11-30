@@ -3,6 +3,9 @@ BEGIN;
 DO $guard$ BEGIN
  IF EXISTS (SELECT 1 FROM public.lugares WHERE lower(nombre) IN ('playa delfines','playa langosta','parque ecológico estatal kabah','parque de las palapas','museo maya de cancún','zona arqueológica el rey') AND id NOT IN ('40a613b1-bc21-4f17-a711-68b965e69a01'::uuid,'40a613b1-bc21-4f17-a711-68b965e69a02'::uuid,'40a613b1-bc21-4f17-a711-68b965e69a03'::uuid,'40a613b1-bc21-4f17-a711-68b965e69a04'::uuid,'40a613b1-bc21-4f17-a711-68b965e69a05'::uuid,'40a613b1-bc21-4f17-a711-68b965e69a06'::uuid)) THEN RAISE EXCEPTION 'Nombre existente con otro UUID: revisar duplicados'; END IF;
 END $guard$;
+DO $guard$ BEGIN
+IF EXISTS(SELECT 1 FROM public.lugares l JOIN (VALUES ('40a613b1-bc21-4f17-a711-68b965e69a01'::uuid,'Playa Delfines'),('40a613b1-bc21-4f17-a711-68b965e69a02'::uuid,'Playa Langosta'),('40a613b1-bc21-4f17-a711-68b965e69a03'::uuid,'Parque Ecológico Estatal Kabah'),('40a613b1-bc21-4f17-a711-68b965e69a04'::uuid,'Parque de las Palapas'),('40a613b1-bc21-4f17-a711-68b965e69a05'::uuid,'Museo Maya de Cancún'),('40a613b1-bc21-4f17-a711-68b965e69a06'::uuid,'Zona arqueológica El Rey')) v(id,nombre) ON l.id=v.id WHERE l.nombre<>v.nombre) THEN RAISE EXCEPTION 'UUID ocupado por otro lugar: revisar'; END IF;
+END $guard$;
 INSERT INTO public.lugares(id,nombre,descripcion,direccion,ubicacion,precio_min_mxn,precio_max_mxn,horarios_texto,publico_objetivo,activo)
 VALUES
 ('40a613b1-bc21-4f17-a711-68b965e69a01','Playa Delfines','Playa pública con mirador y palapas. Acceso gratuito; comida y transporte no incluidos. Consultar las banderas de seguridad.','Blvd. Kukulcán km 17.5–18, Zona Hotelera, Cancún',extensions.ST_SetSRID(extensions.ST_MakePoint(-86.7786,21.062),4326)::extensions.geography,0,0,NULL,'ambos',false),
