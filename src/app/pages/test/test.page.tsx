@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { describeLocationError, getDeviceLocation, type DeviceLocation } from '../../services/geolocation.service';
 import { IonButton, IonContent, IonInput, IonItem, IonList, IonPage, IonSelect, IonSelectOption, IonSpinner } from '@ionic/react';
+import PlaceCard from '../../components/place-card/place-card';
 import ThemeToggle from '../../components/theme-toggle/theme-toggle';
 import LocationSelector from '../../components/location-selector/location-selector';
 import SearchField from '../../components/search-field/search-field';
@@ -182,13 +183,15 @@ export default function TestPage() {
             {hybrid && <div aria-label="Resultados híbridos">
               <p role="status">{hybrid.modo === 'hibrido' ? 'Similitud vectorial real' : hybrid.modo === 'catalogo' ? 'Solo catálogo (sin similitud vectorial)' : 'Sin coincidencias híbridas'}</p>
               {hybrid.motivo_fallback && <p>{hybrid.motivo_fallback}</p>}
-              {hybrid.resultados.map((place) => <article key={place.id} className={styles.catalogCard}>
-                <h3>{place.nombre}</h3>
-                <p>{toCatalogCardPlace(place).priceLabel}</p>
-                <p>{place.similitud === null ? 'Sin puntuación vectorial' : `Similitud coseno: ${place.similitud.toFixed(4)}`}</p>
-                {typeof place.score === 'number' && <p>Score híbrido: {place.score.toFixed(4)}</p>}
-                {place.razones?.length ? <ul>{place.razones.map((reason) => <li key={reason}>{reason}</li>)}</ul> : null}
-              </article>)}
+              <div className={styles.catalogGrid}>
+                {hybrid.resultados.map((place) => (
+                  <PlaceCard key={place.id} place={toCatalogCardPlace(place)}>
+                    <p className={styles.catalogMeta}>{place.similitud === null ? 'Sin puntuación vectorial' : `Similitud coseno: ${place.similitud.toFixed(4)}`}</p>
+                    {typeof place.score === 'number' && <p className={styles.catalogMeta}>Score híbrido: {place.score.toFixed(4)}</p>}
+                    {place.razones?.length ? <ul className={styles.catalogMeta}>{place.razones.map((reason) => <li key={reason}>{reason}</li>)}</ul> : null}
+                  </PlaceCard>
+                ))}
+              </div>
             </div>}
           </section>
           <section className={styles.section} aria-label="Resultados del catálogo">
@@ -199,16 +202,7 @@ export default function TestPage() {
               : <>
                 <p className={styles.catalogFeedback}>{places.length} resultado(s) · Datos de Supabase</p>
                 <div className={styles.catalogGrid}>
-                  {places.map((place) => {
-                    const item = toCatalogCardPlace(place);
-                    return <article key={item.id} className={styles.catalogCard}>
-                      <h3>{item.name}</h3>
-                      <p>{item.category}</p>
-                      <p>{item.description}</p>
-                      <p>{item.priceLabel}</p>
-                      <p>{item.tags}</p>
-                    </article>;
-                  })}
+                  {places.map((place) => <PlaceCard key={place.id} place={toCatalogCardPlace(place)} />)}
                 </div>
               </>
             }

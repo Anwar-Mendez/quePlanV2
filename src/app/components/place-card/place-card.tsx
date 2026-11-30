@@ -1,71 +1,90 @@
 import { useState } from 'react';
-import type { KeyboardEvent, MouseEvent } from 'react';
-import { IonButton, IonIcon, useIonRouter } from '@ionic/react';
-import { heart, heartOutline } from 'ionicons/icons';
+import type { MouseEvent, ReactNode } from 'react';
+import { IonIcon, useIonRouter } from '@ionic/react';
+import { heart, heartOutline, imageOutline } from 'ionicons/icons';
 import type { PlaceCatalog } from '../../types/place';
-import PlaceIllustrationImage from '../place-illustration/place-illustration';
-import RatingDisplay from '../rating-display/rating-display';
 import styles from './place-card.module.css';
 
+/** Contrato visual: compatible con el adaptador de catálogo, sin consultas propias. */
+export type PlaceCardData = Pick<PlaceCatalog, 'id' | 'name' | 'category' | 'description' | 'tags'> & {
+  imageUrl?: string | null;
+  priceLabel?: string;
+};
+
 interface PlaceCardProps {
-  place: PlaceCatalog;
+  place: PlaceCardData;
   variant?: 'featured' | 'compact';
+  preview?: boolean;
+  children?: ReactNode;
 }
 
-export default function PlaceCard({ place, variant = 'featured' }: PlaceCardProps) {
-  const [isFavorite, setIsFavorite] = useState(false);
-  const router = useIonRouter();
+function PlacePhoto({ url, name }: { url: string | null; name: string }) {
+  const [status, setStatus] = useState<'loading' | 'ready' | 'error'>('loading');
+  const showPhoto = Boolean(url) && status !== 'error';
 
-  const openDetail = () => router.push(`/places/${place.id}`, 'forward');
-  const handleKeyDown = (event: KeyboardEvent) => {
-    if (event.key === 'Enter' || event.key === ' ') {
-      event.preventDefault();
-      openDetail();
-    }
-  };
-  const toggleFavorite = (event: MouseEvent) => {
-    event.stopPropagation();
-    setIsFavorite((value) => !value);
-  };
-  const linkProps = { role: 'link', tabIndex: 0, onClick: openDetail, onKeyDown: handleKeyDown };
-
-  if (variant === 'compact') {
-    return (
-      <article className={styles.compact} {...linkProps}>
-        <PlaceIllustrationImage variant={place.illustration} className={styles.thumb} />
-        <div className={styles.compactBody}>
-          <h3 className={styles.compactName}>{place.name}</h3>
-          <p className={styles.compactMeta}>
-            <RatingDisplay rating={place.rating} />
-            <span className={styles.mobileOnly}>· {place.category} · {place.distanceKm} km</span>
-            <span className={styles.desktopOnly}>· Cerca de ti</span>
-          </p>
+  return (
+    <div className={styles.media} aria-busy={showPhoto && status === 'loading'}>
+      {showPhoto && (
+        <img
+          className={styles.photo}
+          data-ready={status === 'ready'}
+          src={url ?? undefined}
+          alt={`Fotografía de ${name}`}
+          loading="lazy"
+          decoding="async"
+          onLoad={() => setStatus('ready')}
+          onError={() => setStatus('error')}
+        />
+      )}
+      {(!showPhoto || status === 'loading') && (
+        <div className={styles.placeholder}>
+          <IonIcon icon={imageOutline} aria-hidden="true" />
+          <span>{showPhoto ? 'Cargando fotografía…' : 'Fotografía no disponible'}</span>
         </div>
-      </article>
-    );
+      )}
+    </div>
+  );
+}
+
+export default function PlaceCard({ place, variant = 'featured', preview = false, children }: PlaceCardProps) {
+  const router = useIonRouter();
+  const [isFavorite, setIsFavorite] = useState(false);
+  const detailPath = `/places/${encodeURIComponent(place.id)}`;
+  const imageUrl = place.imageUrl?.trim() || null;
+
+  function openDetail(event: MouseEvent<HTMLAnchorElement>) {
+    if (event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+    event.preventDefault();
+    router.push(detailPath, 'forward');
   }
 
   return (
-    <article className={styles.featured} {...linkProps}>
+    <article className={`${styles.card} ${variant === 'compact' ? styles.compact : ''}`}>
       <div className={styles.imageWrap}>
-        <PlaceIllustrationImage variant={place.illustration} className={styles.image} />
-        <IonButton
-          fill="clear"
-          className={styles.favorite}
-          aria-label={isFavorite ? 'Quitar de guardados' : 'Guardar'}
-          onClick={toggleFavorite}
-        >
-          <IonIcon slot="icon-only" icon={isFavorite ? heart : heartOutline} />
-        </IonButton>
+        <PlacePhoto key={imageUrl ?? ''} url={imageUrl} name={place.name} />
+        {preview && (
+          <button
+            type="button"
+            className={styles.favorite}
+            aria-label={isFavorite ? 'Quitar de guardados' : 'Guardar'}
+            aria-pressed={isFavorite}
+            onClick={() => setIsFavorite((value) => !value)}
+          >
+            <IonIcon icon={isFavorite ? heart : heartOutline} aria-hidden="true" />
+          </button>
+        )}
       </div>
       <div className={styles.body}>
+        {preview && <span className={styles.preview}>Datos de ejemplo</span>}
         <h3 className={styles.name}>{place.name}</h3>
-        <p className={`${styles.description} ${styles.mobileOnly}`}>{place.description}</p>
-        <p className={`${styles.description} ${styles.desktopOnly}`}>{place.tags}</p>
-        <div className={styles.footer}>
-          <RatingDisplay rating={place.rating} reviews={place.reviews} />
-          <span className={styles.distance}>{place.distanceKm} km</span>
-        </div>
+        <p className={styles.category}>{place.category}</p>
+        <p className={styles.price}>{place.priceLabel ?? 'Precio no disponible'}</p>
+        {place.description && <p className={styles.meta}>{place.description}</p>}
+        {place.tags && <p className={styles.meta}>{place.tags}</p>}
+        {children}
+        <a className={styles.link} href={detailPath} onClick={openDetail} aria-label={`Ver ficha de ${place.name}`}>
+          Ver ficha →
+        </a>
       </div>
     </article>
   );

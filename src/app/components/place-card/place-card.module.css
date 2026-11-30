@@ -1,140 +1,135 @@
-.featured,
-.compact {
-  cursor: pointer;
-}
-
-.featured {
-  flex: none;
-  width: var(--place-card-width, 200px);
-  overflow: hidden;
+.card {
+  width: 100%;
+  min-width: 0;
   border: 1px solid var(--qp-border-default);
   border-radius: var(--radius-card);
   background: var(--qp-surface-card);
+  overflow: hidden;
+  color: var(--qp-text-primary);
 }
 
 .imageWrap {
   position: relative;
+  min-width: 0;
   padding: var(--space-2) var(--space-2) 0;
 }
 
-.image {
+.media {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 100%;
+  aspect-ratio: 360 / 190;
+  overflow: hidden;
+  border-radius: var(--radius-card-compact);
+  background: var(--qp-surface-raised);
+}
+
+.photo {
+  position: absolute;
+  inset: 0;
   display: block;
   width: 100%;
-  height: var(--place-card-image-height, 128px);
-  border-radius: var(--radius-card-compact);
+  height: 100%;
+  object-fit: cover;
+  opacity: 0;
+}
+
+.photo[data-ready='true'] {
+  opacity: 1;
+}
+
+.placeholder {
+  display: grid;
+  justify-items: center;
+  gap: var(--space-2);
+  padding: var(--space-2);
+  color: var(--qp-text-secondary);
+  text-align: center;
+  font-size: var(--font-size-xs);
+}
+
+.placeholder ion-icon {
+  font-size: var(--font-size-heading);
 }
 
 .favorite {
   position: absolute;
   top: var(--space-4);
   right: var(--space-4);
-  width: 36px;
-  height: 36px;
-  margin: 0;
-  --padding-start: 0;
-  --padding-end: 0;
-  --border-radius: 50%;
-  --background: var(--qp-surface-base);
-  --color: var(--qp-icon-active);
-  --ripple-color: var(--qp-text-accent);
+  display: grid;
+  place-items: center;
+  width: var(--size-control);
+  height: var(--size-control);
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: var(--qp-surface-base);
+  color: var(--qp-icon-active);
+  font-size: var(--font-size-lg);
+  cursor: pointer;
 }
 
 .body {
+  display: grid;
+  align-content: start;
+  gap: var(--space-2);
+  min-width: 0;
   padding: var(--space-3) var(--space-4) var(--space-4);
+  overflow-wrap: anywhere;
+}
+
+.name, .category, .price, .meta {
+  margin: 0;
 }
 
 .name {
-  margin: 0;
-  font-size: var(--font-size-md);
+  font-size: var(--font-size-lg);
   font-weight: var(--font-weight-bold);
   color: var(--qp-text-primary);
 }
 
-.description {
-  margin: var(--space-1) 0 var(--space-3);
-  font-size: var(--font-size-xs);
+.category, .meta, .preview {
+  font-size: var(--font-size-sm);
   color: var(--qp-text-secondary);
 }
 
-.footer {
-  display: flex;
+.preview {
+  font-weight: var(--font-weight-semibold);
+}
+
+.price {
+  font-size: var(--font-size-md);
+  font-weight: var(--font-weight-semibold);
+  color: var(--qp-text-primary);
+}
+
+.link {
+  justify-self: start;
+  display: inline-flex;
   align-items: center;
-  justify-content: space-between;
+  min-height: var(--size-control);
+  color: var(--qp-text-link);
+  font-weight: var(--font-weight-semibold);
+  text-decoration: underline;
+  text-underline-offset: 3px;
 }
 
-.distance {
-  font-size: var(--font-size-xs);
-  color: var(--qp-text-secondary);
+.link:focus-visible, .favorite:focus-visible {
+  outline: 2px solid var(--qp-border-selected);
+  outline-offset: 2px;
 }
 
 .compact {
-  display: flex;
-  align-items: center;
-  gap: var(--space-3);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
+  align-items: start;
+}
+
+.compact .imageWrap {
   padding: var(--space-2);
-  border-radius: var(--radius-card-compact);
-  background: var(--qp-surface-card);
 }
 
-.thumb {
-  flex: none;
-  width: 64px;
-  height: 64px;
-  border-radius: var(--radius-card-compact);
-}
-
-.compactBody {
-  min-width: 0;
-}
-
-.compactName {
-  margin: 0 0 var(--space-1);
-  font-size: var(--font-size-md);
-  font-weight: var(--font-weight-bold);
-  color: var(--qp-text-primary);
-}
-
-.compactMeta {
-  display: flex;
-  align-items: center;
-  gap: var(--space-1);
-  margin: 0;
-  font-size: var(--font-size-xs);
-  color: var(--qp-text-secondary);
-}
-
-.desktopOnly {
-  display: none;
-}
-
-@media (min-width: 768px) {
-  .mobileOnly {
-    display: none;
-  }
-
-  .desktopOnly {
-    display: inline;
-  }
-
-  p.desktopOnly {
-    display: block;
-  }
-
-  .favorite {
-    display: none;
-  }
-
-  .footer {
-    justify-content: flex-start;
-    gap: var(--space-3);
-  }
-
-  .thumb {
-    width: 68px;
-    height: 68px;
-  }
-
-  .compact {
-    padding: var(--space-2);
-  }
+.compact .media {
+  aspect-ratio: 1;
 }
