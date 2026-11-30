@@ -38,6 +38,7 @@ export default function MapPage() {
           <section className={styles.hero}>
             <h1 className={styles.title}>Explora el mapa.</h1>
             <p className={styles.subtitle}>Quintana Roo - selecciona un destino</p>
+            <IonButton fill="clear" routerLink="/test">Catálogo y ubicación</IonButton>
           </section>
 
           <div className={styles.chips}>
