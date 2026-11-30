@@ -30,7 +30,7 @@ assert.equal(empty.modo,'vacio');
 assert.deepEqual(empty.resultados,[]);
 const free = await request({category:'playas',maxBudget:0,query:'descansar junto al mar',limit:50});
 assert.equal(free.modo,'hibrido');
-for (const name of ['Playa Delfines','Playa Langosta']) {
+for (const name of ['Playa Delfines','Playa Langosta','Playa del Niño','Playa Marlín']) {
   const place = free.resultados.find(p=>p.nombre===name);
   assert.ok(place && place.precio_max_mxn===0 && Number.isFinite(place.similitud) && place.portada_ruta);
 }
@@ -44,10 +44,13 @@ assert.equal(parks.modo,'hibrido');
 assert.ok(parks.resultados.some(p=>p.id==='40a613b2-bc21-4f17-a711-68b965e69a06' && Number.isFinite(p.similitud)));
 const fallback = await request({limit:50});
 assert.equal(fallback.modo,'catalogo');
-assert.ok(fallback.resultados.length>=18);
+assert.ok(fallback.resultados.length>=24);
 assert.equal(new Set(fallback.resultados.map(p=>p.id)).size,fallback.resultados.length);
 assert.equal(fallback.motivo_fallback,'sin_vector_consulta');
 assert.ok(fallback.resultados.every(p=>p.similitud===null));
+assert.ok(fallback.resultados.some(p=>p.id==='40a613b3-bc21-4f17-a711-68b965e69a01' && p.precio_min_mxn===400 && p.precio_max_mxn===null));
+assert.ok(fallback.resultados.some(p=>p.id==='40a613b3-bc21-4f17-a711-68b965e69a03' && p.precio_max_mxn===null));
+assert.ok(parks.resultados.some(p=>p.id==='40a613b3-bc21-4f17-a711-68b965e69a04' && Number.isFinite(p.similitud)));
 await request({minBudget:400,maxBudget:150},400);
 await request({embedding:[1,2]},400);
 console.log('Búsqueda híbrida real: contexto, orden, presupuesto, vacío, fallback y validación aprobados.');

@@ -72,13 +72,19 @@ try {
   "40a613b2-bc21-4f17-a711-68b965e69a03": "alynea.jpg",
   "40a613b2-bc21-4f17-a711-68b965e69a04": "mixao-banderillas.jpg",
   "40a613b2-bc21-4f17-a711-68b965e69a05": "rai-udon.jpg",
-  "40a613b2-bc21-4f17-a711-68b965e69a06": "parque-cancun.png"
+  "40a613b2-bc21-4f17-a711-68b965e69a06": "parque-cancun.png",
+  "40a613b3-bc21-4f17-a711-68b965e69a01": "battlekart-cancun.jpg",
+  "40a613b3-bc21-4f17-a711-68b965e69a02": "acuario-interactivo.webp",
+  "40a613b3-bc21-4f17-a711-68b965e69a03": "teatro-8-de-octubre.jpg",
+  "40a613b3-bc21-4f17-a711-68b965e69a04": "parque-de-la-equidad.jpg",
+  "40a613b3-bc21-4f17-a711-68b965e69a05": "playa-del-nino.jpg",
+  "40a613b3-bc21-4f17-a711-68b965e69a06": "playa-marlin.jpg"
 };
-  assert.ok(allPlaces.length >= 18);
+  assert.ok(allPlaces.length >= 24);
   assert.equal(new Set(allPlaces.map(place => place.id)).size, allPlaces.length);
   for (const [id, cover] of Object.entries(expectedCovers)) {
     const place = allPlaces.find(item => item.id === id);
-    assert.ok(place, 'Falta lugar de lotes 1–2: ' + id);
+    assert.ok(place, 'Falta lugar de lotes 1–3: ' + id);
     assert.equal(place.portada_ruta, cover);
     assert.ok(place.imagenes_rutas.includes(cover));
     assert.ok(Number.isFinite(place.latitud) && Number.isFinite(place.longitud));
@@ -87,6 +93,9 @@ try {
     assert.ok(photo.ok());
     assert.match(photo.headers()['content-type'] ?? '', /^image\//);
   }
+  assert.equal(allPlaces.find(p=>p.id==='40a613b3-bc21-4f17-a711-68b965e69a01').precio_min_mxn,400);
+  assert.equal(allPlaces.find(p=>p.id==='40a613b3-bc21-4f17-a711-68b965e69a01').precio_max_mxn,null);
+  assert.equal(allPlaces.find(p=>p.id==='40a613b3-bc21-4f17-a711-68b965e69a03').precio_max_mxn,null);
   await page.getByText('Divino Pinto - Art & Wine Experiences', { exact: true }).waitFor({ timeout: 20000 });
   assert.deepEqual(errors, []);
   console.log('Éxito: catálogo, presupuesto, estado vacío y restablecimiento.');
