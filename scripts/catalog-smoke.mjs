@@ -66,13 +66,19 @@ try {
   "40a613b1-bc21-4f17-a711-68b965e69a03": "parque-kabah.jpg",
   "40a613b1-bc21-4f17-a711-68b965e69a04": "palapas.jpg",
   "40a613b1-bc21-4f17-a711-68b965e69a05": "museo-maya.jpg",
-  "40a613b1-bc21-4f17-a711-68b965e69a06": "zona-elrey.jpg"
+  "40a613b1-bc21-4f17-a711-68b965e69a06": "zona-elrey.jpg",
+  "40a613b2-bc21-4f17-a711-68b965e69a01": "bromelia-cancun.jpg",
+  "40a613b2-bc21-4f17-a711-68b965e69a02": "18ceroseis.jpeg",
+  "40a613b2-bc21-4f17-a711-68b965e69a03": "alynea.jpg",
+  "40a613b2-bc21-4f17-a711-68b965e69a04": "mixao-banderillas.jpg",
+  "40a613b2-bc21-4f17-a711-68b965e69a05": "rai-udon.jpg",
+  "40a613b2-bc21-4f17-a711-68b965e69a06": "parque-cancun.png"
 };
-  assert.ok(allPlaces.length >= 12);
+  assert.ok(allPlaces.length >= 18);
   assert.equal(new Set(allPlaces.map(place => place.id)).size, allPlaces.length);
   for (const [id, cover] of Object.entries(expectedCovers)) {
     const place = allPlaces.find(item => item.id === id);
-    assert.ok(place, 'Falta lugar de lote 1: ' + id);
+    assert.ok(place, 'Falta lugar de lotes 1–2: ' + id);
     assert.equal(place.portada_ruta, cover);
     assert.ok(place.imagenes_rutas.includes(cover));
     assert.ok(Number.isFinite(place.latitud) && Number.isFinite(place.longitud));
