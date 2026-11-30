@@ -1,3 +1,4 @@
+import { Capacitor } from '@capacitor/core';
 import { Geolocation } from '@capacitor/geolocation';
 
 /** Coordenadas de una consulta puntual, nunca persistidas ni monitorizadas. */
@@ -19,19 +20,22 @@ export class LocationPermissionDeniedError extends Error {
  * Sin seguimiento en segundo plano, sin almacenamiento y sin envío a Supabase.
  */
 export async function getDeviceLocation(): Promise<DeviceLocation> {
-  const current = await Geolocation.checkPermissions();
-  if (current.coarseLocation === 'denied' && current.location === 'denied') {
-    throw new LocationPermissionDeniedError();
+  if (Capacitor.isNativePlatform()) {
+    const current = await Geolocation.checkPermissions();
+    if (current.coarseLocation === 'denied' && current.location === 'denied') {
+      throw new LocationPermissionDeniedError();
+    }
+
+    const permissions = current.coarseLocation === 'granted' || current.location === 'granted'
+      ? current
+      : await Geolocation.requestPermissions({ permissions: ['coarseLocation'] });
+
+    if (permissions.coarseLocation !== 'granted' && permissions.location !== 'granted') {
+      throw new LocationPermissionDeniedError();
+    }
   }
 
-  const permissions = current.coarseLocation === 'granted'
-    ? current
-    : await Geolocation.requestPermissions({ permissions: ['coarseLocation'] });
-
-  if (permissions.coarseLocation !== 'granted' && permissions.location !== 'granted') {
-    throw new LocationPermissionDeniedError();
-  }
-
+  // En web, el navegador pide el permiso al solicitar la posición.
   const position = await Geolocation.getCurrentPosition({
     enableHighAccuracy: false,
     timeout: 15000,
@@ -51,11 +55,14 @@ export function describeLocationError(error: unknown): string {
   const code = typeof error === 'object' && error !== null && 'code' in error
     ? String(error.code) : '';
   switch (code) {
+    case '1':
     case 'OS-PLUG-GLOC-0003':
       return 'Permiso denegado. Puedes seguir usando QuéPlan! sin ubicación.';
     case 'OS-PLUG-GLOC-0007':
+    case 'OS-PLUG-GLOC-0009':
     case 'OS-PLUG-GLOC-0017':
       return 'Activa la ubicación del dispositivo para intentarlo de nuevo.';
+    case '3':
     case 'OS-PLUG-GLOC-0010':
       return 'No se obtuvo la ubicación a tiempo. Intenta nuevamente.';
     default:

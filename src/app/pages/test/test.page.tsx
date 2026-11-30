@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { describeLocationError, getDeviceLocation, type DeviceLocation } from '../../services/geolocation.service';
 import { IonButton, IonContent, IonInput, IonItem, IonList, IonPage, IonSelect, IonSelectOption, IonSpinner } from '@ionic/react';
 import ThemeToggle from '../../components/theme-toggle/theme-toggle';
@@ -27,6 +27,7 @@ export default function TestPage() {
   const [location, setLocation] = useState<DeviceLocation | null>(null);
   const [locationError, setLocationError] = useState<string | null>(null);
   const [locating, setLocating] = useState(false);
+  const locationRequestPending = useRef(false);
   const [hybrid, setHybrid] = useState<HybridResult | null>(null);
   const [hybridLoading, setHybridLoading] = useState(false);
   const [hybridError, setHybridError] = useState<string | null>(null);
@@ -45,7 +46,10 @@ export default function TestPage() {
   }
 
   async function requestDeviceLocation() {
+    if (locationRequestPending.current) return;
+    locationRequestPending.current = true;
     setLocating(true);
+    setLocation(null);
     setLocationError(null);
     try {
       setLocation(await getDeviceLocation());
@@ -53,6 +57,7 @@ export default function TestPage() {
       setLocation(null);
       setLocationError(describeLocationError(cause));
     } finally {
+      locationRequestPending.current = false;
       setLocating(false);
     }
   }
@@ -89,7 +94,11 @@ export default function TestPage() {
         <header className={`${styles.topbar} ${styles.mobileOnly}`}>
           <span className={styles.logo}>queplan.</span>
           <div className={styles.actions}>
-            <LocationSelector label={location ? "Ubicación obtenida" : "Activar ubicación"} onClick={() => { void requestDeviceLocation(); }} />
+            <LocationSelector
+              label={location ? 'Ubicación obtenida' : 'Activar ubicación'}
+              disabled={locating}
+              onClick={() => { void requestDeviceLocation(); }}
+            />
             <ThemeToggle />
           </div>
         </header>
@@ -110,11 +119,12 @@ export default function TestPage() {
           <SearchField className={`${styles.mobileSearch} ${styles.mobileOnly}`}
             value={filters.query ?? ''} placeholder="¿Qué se te antoja descubrir?"
             onChange={(v) => change('query', v)} />
-          <section className={styles.catalogFilters} aria-label="Ubicación nativa">
+          <section className={styles.catalogFilters} aria-label="Ubicación opcional">
             <div className={styles.filterActions}>
               <IonButton disabled={locating} onClick={() => { void requestDeviceLocation(); }}>
                 {locating ? "Obteniendo ubicación…" : "Usar mi ubicación (GPS)"}
               </IonButton>
+              <IonButton fill="outline" routerLink="/map">Elegir zona en el mapa</IonButton>
             </div>
             {location && <p className={styles.catalogFeedback} role="status">GPS obtenido: {location.latitude.toFixed(4)}, {location.longitude.toFixed(4)} (precisión aprox. {Math.round(location.accuracyMeters)} m). No guardamos tu ubicación.</p>}
             {locationError && <p className={styles.catalogFeedback} role="alert">{locationError}</p>}
