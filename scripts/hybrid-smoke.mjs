@@ -25,10 +25,17 @@ assert.ok(creative.resultados.some(p=>p.nombre.includes('Divino Pinto')));
 const cheap = await request({maxBudget:200,query:'café'});
 assert.equal(cheap.modo,'hibrido');
 assert.ok(cheap.resultados.length && cheap.resultados.every(p=>p.precio_max_mxn !== null && p.precio_max_mxn <= 200));
-const empty = await request({maxBudget:50,query:'café'});
+const empty = await request({maxBudget:50,category:'cafeterias',query:'café'});
 assert.equal(empty.modo,'vacio');
 assert.deepEqual(empty.resultados,[]);
-const fallback = await request({});
+const free = await request({category:'playas',maxBudget:0,query:'descansar junto al mar',limit:50});
+assert.equal(free.modo,'hibrido');
+for (const name of ['Playa Delfines','Playa Langosta']) {
+  const place = free.resultados.find(p=>p.nombre===name);
+  assert.ok(place && place.precio_max_mxn===0 && Number.isFinite(place.similitud) && place.portada_ruta);
+}
+assert.ok(free.resultados.every(p=>p.precio_max_mxn===0 && p.categorias_slugs.includes('playas')));
+const fallback = await request({limit:50});
 assert.equal(fallback.modo,'catalogo');
 assert.equal(fallback.motivo_fallback,'sin_vector_consulta');
 assert.ok(fallback.resultados.every(p=>p.similitud===null));
