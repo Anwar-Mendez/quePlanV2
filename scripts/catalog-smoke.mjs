@@ -78,13 +78,19 @@ try {
   "40a613b3-bc21-4f17-a711-68b965e69a03": "teatro-8-de-octubre.jpg",
   "40a613b3-bc21-4f17-a711-68b965e69a04": "parque-de-la-equidad.jpg",
   "40a613b3-bc21-4f17-a711-68b965e69a05": "playa-del-nino.jpg",
-  "40a613b3-bc21-4f17-a711-68b965e69a06": "playa-marlin.jpg"
+  "40a613b3-bc21-4f17-a711-68b965e69a06": "playa-marlin.jpg",
+  "40a613b4-bc21-4f17-a711-68b965e69a01": "mayan-bowl.webp",
+  "40a613b4-bc21-4f17-a711-68b965e69a02": "casa-de-la-cultura.jpg",
+  "40a613b4-bc21-4f17-a711-68b965e69a03": "malecon-tajamar.webp",
+  "40a613b4-bc21-4f17-a711-68b965e69a04": "jardin-del-arte.jpg",
+  "40a613b4-bc21-4f17-a711-68b965e69a05": "coapenitos-nader.jpg",
+  "40a613b4-bc21-4f17-a711-68b965e69a06": "el-pocito-centro.jpg"
 };
-  assert.ok(allPlaces.length >= 24);
+  assert.ok(allPlaces.length >= 30);
   assert.equal(new Set(allPlaces.map(place => place.id)).size, allPlaces.length);
   for (const [id, cover] of Object.entries(expectedCovers)) {
     const place = allPlaces.find(item => item.id === id);
-    assert.ok(place, 'Falta lugar de lotes 1–3: ' + id);
+    assert.ok(place, 'Falta lugar de lotes 1–4: ' + id);
     assert.equal(place.portada_ruta, cover);
     assert.ok(place.imagenes_rutas.includes(cover));
     assert.ok(Number.isFinite(place.latitud) && Number.isFinite(place.longitud));
@@ -96,6 +102,9 @@ try {
   assert.equal(allPlaces.find(p=>p.id==='40a613b3-bc21-4f17-a711-68b965e69a01').precio_min_mxn,400);
   assert.equal(allPlaces.find(p=>p.id==='40a613b3-bc21-4f17-a711-68b965e69a01').precio_max_mxn,null);
   assert.equal(allPlaces.find(p=>p.id==='40a613b3-bc21-4f17-a711-68b965e69a03').precio_max_mxn,null);
+  assert.ok(!allPlaces.some(p=>p.id==='40a613b4-bc21-4f17-a711-68b965e69a07'));
+  assert.equal(allPlaces.find(p=>p.id==='40a613b4-bc21-4f17-a711-68b965e69a02').precio_max_mxn,null);
+  assert.equal(allPlaces.find(p=>p.id==='40a613b4-bc21-4f17-a711-68b965e69a01').precio_min_mxn,230);
   await page.getByText('Divino Pinto - Art & Wine Experiences', { exact: true }).waitFor({ timeout: 20000 });
   assert.deepEqual(errors, []);
   console.log('Éxito: catálogo, presupuesto, estado vacío y restablecimiento.');
