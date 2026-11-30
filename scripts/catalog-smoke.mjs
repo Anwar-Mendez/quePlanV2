@@ -55,7 +55,32 @@ try {
   await page.locator('ion-input').nth(1).locator('input').fill('50');
   await page.getByRole('button', { name: 'Buscar lugares' }).click();
   await page.getByText('No encontramos lugares para estos filtros.').waitFor({ timeout: 20000 });
+  const resetResponse = catalogResponse();
   await page.getByRole('button', { name: 'Restablecer filtros' }).click();
+  const reset = await resetResponse;
+  assert.ok(reset.ok());
+  const allPlaces = await reset.json();
+  const expectedCovers = {
+  "40a613b1-bc21-4f17-a711-68b965e69a01": "playa-delfines.jpg",
+  "40a613b1-bc21-4f17-a711-68b965e69a02": "playa-langosta.webp",
+  "40a613b1-bc21-4f17-a711-68b965e69a03": "parque-kabah.jpg",
+  "40a613b1-bc21-4f17-a711-68b965e69a04": "palapas.jpg",
+  "40a613b1-bc21-4f17-a711-68b965e69a05": "museo-maya.jpg",
+  "40a613b1-bc21-4f17-a711-68b965e69a06": "zona-elrey.jpg"
+};
+  assert.ok(allPlaces.length >= 12);
+  assert.equal(new Set(allPlaces.map(place => place.id)).size, allPlaces.length);
+  for (const [id, cover] of Object.entries(expectedCovers)) {
+    const place = allPlaces.find(item => item.id === id);
+    assert.ok(place, 'Falta lugar de lote 1: ' + id);
+    assert.equal(place.portada_ruta, cover);
+    assert.ok(place.imagenes_rutas.includes(cover));
+    assert.ok(Number.isFinite(place.latitud) && Number.isFinite(place.longitud));
+    assert.ok(place.categorias_slugs.length && place.etiquetas_slugs.length);
+    const photo = await page.request.get(new URL('/storage/v1/object/public/imagenes-lugares/' + encodeURIComponent(cover), reset.url()).href);
+    assert.ok(photo.ok());
+    assert.match(photo.headers()['content-type'] ?? '', /^image\//);
+  }
   await page.getByText('Divino Pinto - Art & Wine Experiences', { exact: true }).waitFor({ timeout: 20000 });
   assert.deepEqual(errors, []);
   console.log('Éxito: catálogo, presupuesto, estado vacío y restablecimiento.');
