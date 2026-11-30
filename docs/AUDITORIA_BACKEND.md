@@ -41,7 +41,11 @@ Rama: `fix/auditoria-backend`. Alcance: solo backend (`supabase/`, scripts SQL/E
 - `node scripts/ranking-smoke.mjs`: determinismo, acentos, pesos, límites, razones y fallback correctos.
 - `npm run typecheck`: OK, sin errores.
 - `npm run build`: OK; Vite transformó 301 módulos y emitió la advertencia conocida del chunk principal de 1.60 MB.
-- Endpoint híbrido real: una llamada de solo lectura con `rankingVersion: 2` devolvió `modo: hibrido`, `score` y `razones`; consumió una unidad de cuota.
+- `node scripts/catalog-smoke.mjs`: contrato V2, coordenadas, imágenes, presupuesto estricto, estado vacío, restablecimiento y navegación del pin remoto: OK.
+- `node scripts/geolocation-smoke.mjs`: web, android-granted, android-denied, android-timeout y android-disabled: 5/5 OK.
+- `node --test scripts/place-detail-smoke.mjs`: 3/3 OK (pines válidos, ficha local/remota, IDs inexistentes y fallo de teselas).
+- `node scripts/hybrid-smoke.mjs`: contexto, orden, presupuesto, vacío, fallback y validación: OK.
+- Endpoint híbrido real: una llamada controlada con `rankingVersion: 2` devolvió `modo: hibrido`, `score` y `razones`; el smoke híbrido consumió varias unidades de cuota.
 - No se probaron las Edge Functions en local con Deno ni se compiló Android/iOS. El `pg_net` local es un stub; la extensión real no se instaló en el contenedor.
 
 ## Observaciones no corregidas
