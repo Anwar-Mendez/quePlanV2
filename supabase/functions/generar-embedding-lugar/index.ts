@@ -34,23 +34,19 @@ Deno.serve(async (req: Request) => {
   if (req.method !== "POST") return json(405,{error:"method"});
   const token = req.headers.get("x-job-token") ?? "";
   if (!/^[a-f0-9]{64}$/.test(token)) return json(401,{error:"unauthorized"});
-  let job: { id: string; lugar_id: string } | undefined;
+  let job: { id: string; lugar_id: string; revision_sync: string } | undefined;
   try {
-    const claims = await db("rpc/reclamar_trabajo_embedding",{p_hash:await sha(token)});
+    const claims = await db("rpc/reclamar_trabajo_embedding_v2",{p_hash:await sha(token)});
     job = claims?.[0];
     if (!job) return json(401,{error:"unauthorized"});
     const finish = (estado: string, error_codigo: string|null = null) =>
-      db("trabajos_embeddings?id=eq."+job!.id,{estado,error_codigo,terminado_en:new Date().toISOString()},"PATCH");
+      db("trabajos_embeddings?id=eq."+job!.id+"&estado=eq.procesando",{estado,error_codigo,terminado_en:new Date().toISOString()},"PATCH");
     const rows = await db("rpc/fuente_embedding_lugar",{p_id:job.lugar_id});
     const row = rows?.[0];
     if (!row) { await finish("omitido","inactive_or_missing"); return json(200,{status:"omitido"}); }
     const input = sourceText(row);
     if (input.length > 6000) throw new Error("source_too_long");
     const hash = await sha("v1:"+model+":"+input);
-    const existing = await db("embeddings_lugar?lugar_id=eq."+job.lugar_id+"&select=fuente_hash,modelo",undefined,"GET");
-    if (existing?.[0]?.fuente_hash === hash && existing[0].modelo === model) {
-      await finish("omitido"); return json(200,{status:"omitido"});
-    }
     let result: unknown;
     try { result = await session.run(input,{mean_pool:true,normalize:true}); } catch (cause) { console.error("inference error", cause instanceof Error ? cause.name : "unknown"); throw new Error("inference"); }
     const vector = Array.from(result as ArrayLike<number>);
@@ -59,15 +55,15 @@ Deno.serve(async (req: Request) => {
     // Do not persist a vector if the source changed while inference ran.
     const latest = await db("rpc/fuente_embedding_lugar",{p_id:job.lugar_id});
     if (!latest?.[0] || sourceText(latest[0]) !== input) throw new Error("source_changed");
-    await db("embeddings_lugar?on_conflict=lugar_id",{lugar_id:job.lugar_id,embedding:vector,modelo:model,fuente_hash:hash,actualizado_en:new Date().toISOString()},"POST","resolution=merge-duplicates,return=minimal");
-    await finish("completado");
+    const published = await db("rpc/finalizar_embedding_sync",{p_job:job.id,p_id:job.lugar_id,p_revision:job.revision_sync,p_hash:hash,p_vector:vector});
+    if (published !== true) throw new Error("source_changed");
     return json(200,{status:"completado",dimension});
   } catch (err) {
     const msg = err instanceof Error ? err.message : "";
     const allowed = ["configuration","database","source_too_long","invalid_vector","source_changed","inference"];
     const error = allowed.includes(msg) ? msg : "processing";
     if (job) {
-      try { await db("trabajos_embeddings?id=eq."+job.id,{estado:"error",error_codigo:error,terminado_en:new Date().toISOString()},"PATCH"); } catch { /* expiring jobs can be retried */ }
+      try { await db("trabajos_embeddings?id=eq."+job.id+"&estado=eq.procesando",{estado:"error",error_codigo:error,terminado_en:new Date().toISOString()},"PATCH"); } catch { /* expiring jobs can be retried */ }
     }
     console.error("embedding job failed",job?.id ?? "unclaimed",error);
     return json(500,{error});
