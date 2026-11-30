@@ -25,7 +25,7 @@ assert.ok(creative.resultados.some(p=>p.nombre.includes('Divino Pinto')));
 const cheap = await request({maxBudget:200,query:'café'});
 assert.equal(cheap.modo,'hibrido');
 assert.ok(cheap.resultados.length && cheap.resultados.every(p=>p.precio_max_mxn !== null && p.precio_max_mxn <= 200));
-const empty = await request({maxBudget:50,category:'cafeterias',query:'café'});
+const empty = await request({maxBudget:0,category:'cafeterias',query:'café'});
 assert.equal(empty.modo,'vacio');
 assert.deepEqual(empty.resultados,[]);
 const free = await request({category:'playas',maxBudget:0,query:'descansar junto al mar',limit:50});
@@ -35,8 +35,17 @@ for (const name of ['Playa Delfines','Playa Langosta']) {
   assert.ok(place && place.precio_max_mxn===0 && Number.isFinite(place.similitud) && place.portada_ruta);
 }
 assert.ok(free.resultados.every(p=>p.precio_max_mxn===0 && p.categorias_slugs.includes('playas')));
+const snacks = await request({category:'restaurantes',maxBudget:200,query:'banderillas coreanas',limit:50});
+assert.equal(snacks.modo,'hibrido');
+assert.ok(snacks.resultados.some(p=>p.id==='40a613b2-bc21-4f17-a711-68b965e69a04' && p.portada_ruta==='mixao-banderillas.jpg' && Number.isFinite(p.similitud)));
+assert.ok(snacks.resultados.every(p=>p.precio_max_mxn!==null && p.precio_max_mxn<=200));
+const parks = await request({category:'naturaleza-aventura',maxBudget:0,query:'paseo por un parque',limit:50});
+assert.equal(parks.modo,'hibrido');
+assert.ok(parks.resultados.some(p=>p.id==='40a613b2-bc21-4f17-a711-68b965e69a06' && Number.isFinite(p.similitud)));
 const fallback = await request({limit:50});
 assert.equal(fallback.modo,'catalogo');
+assert.ok(fallback.resultados.length>=18);
+assert.equal(new Set(fallback.resultados.map(p=>p.id)).size,fallback.resultados.length);
 assert.equal(fallback.motivo_fallback,'sin_vector_consulta');
 assert.ok(fallback.resultados.every(p=>p.similitud===null));
 await request({minBudget:400,maxBudget:150},400);
