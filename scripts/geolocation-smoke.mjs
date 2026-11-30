@@ -20,7 +20,7 @@ const browser = await chromium.launch(executablePath ? { executablePath } : {});
 
 try {
   await mkdir('artifacts', { recursive: true });
-  for (const scenario of ['web', 'android-granted', 'android-denied', 'android-timeout']) {
+  for (const scenario of ['web', 'android-granted', 'android-denied', 'android-timeout', 'android-disabled']) {
     const page = await browser.newPage({ viewport: { width: 393, height: 852 } });
     const errors = [];
     page.on('pageerror', error => errors.push(error.message));
@@ -53,6 +53,7 @@ try {
         nativePromise: async (plugin, method, options) => {
           window.locationCalls.push([method, options]);
           if (method === 'checkPermissions') {
+            if (scenario === 'android-disabled') throw { code: 'OS-PLUG-GLOC-0007' };
             return { coarseLocation: 'prompt', location: 'prompt' };
           }
           if (method === 'requestPermissions') {
@@ -82,7 +83,9 @@ try {
       assert.deepEqual(await page.evaluate(() => window.locationCalls), []);
       await page.getByRole('button', { name: 'Usar mi ubicación (GPS)' }).click();
 
-      if (scenario === 'android-denied') {
+      if (scenario === 'android-disabled') {
+        await page.getByRole('alert').filter({ hasText: /activa la ubicación del dispositivo/i }).waitFor();
+      } else if (scenario === 'android-denied') {
         await page.getByRole('alert').filter({ hasText: /permiso de ubicación denegado/i }).waitFor();
       } else {
         await page.locator('ion-button', { hasText: 'Obteniendo ubicación…' })
@@ -97,12 +100,15 @@ try {
         }
       }
 
-      const methods = scenario === 'web' ? [] : ['checkPermissions', 'requestPermissions'];
-      if (scenario !== 'android-denied') methods.push('getCurrentPosition');
+      const requestedPermission = scenario !== 'web' && scenario !== 'android-disabled';
+      const requestedPosition = scenario !== 'android-denied' && scenario !== 'android-disabled';
+      const methods = scenario === 'web' ? [] : ['checkPermissions'];
+      if (requestedPermission) methods.push('requestPermissions');
+      if (requestedPosition) methods.push('getCurrentPosition');
       const calls = await page.evaluate(() => window.locationCalls);
       assert.deepEqual(calls.map(([method]) => method), methods);
-      if (scenario !== 'web') assert.deepEqual(calls[1][1].permissions, ['coarseLocation']);
-      if (scenario !== 'android-denied') {
+      if (requestedPermission) assert.deepEqual(calls[1][1].permissions, ['coarseLocation']);
+      if (requestedPosition) {
         const options = calls.at(-1)[1];
         assert.equal(options.enableHighAccuracy, false);
         assert.equal(options.timeout, 15000);

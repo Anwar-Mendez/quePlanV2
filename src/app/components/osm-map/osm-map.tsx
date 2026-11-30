@@ -19,20 +19,21 @@ interface OsmMapProps {
   onPlacesError?: () => void;
   /** Se llama al tocar el pin de un lugar. */
   onPlaceSelect?: (place: PlaceMarker) => void;
+  onTileErrorChange?: (hasErrors: boolean) => void;
 }
 
 /**
  * Mapa de OpenStreetMap (capa estándar) con marcadores decorativos de destinos
  * y pines de los lugares del catálogo que tienen `ubicacion`.
  */
-export default function OsmMap({ center, zoom, markers, className, onPlacesLoad, onPlacesError, onPlaceSelect }: OsmMapProps) {
+export default function OsmMap({ center, zoom, markers, className, onPlacesLoad, onPlacesError, onPlaceSelect, onTileErrorChange }: OsmMapProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<L.Map | null>(null);
   const viewRef = useRef({ center, zoom });
   viewRef.current = { center, zoom };
   // Callbacks del padre en un ref para no recrear los pines cuando cambian.
-  const callbacksRef = useRef({ onPlacesLoad, onPlacesError, onPlaceSelect });
-  callbacksRef.current = { onPlacesLoad, onPlacesError, onPlaceSelect };
+  const callbacksRef = useRef({ onPlacesLoad, onPlacesError, onPlaceSelect, onTileErrorChange });
+  callbacksRef.current = { onPlacesLoad, onPlacesError, onPlaceSelect, onTileErrorChange };
   const [places, setPlaces] = useState<PlaceMarker[]>([]);
 
   useEffect(() => {
@@ -40,7 +41,25 @@ export default function OsmMap({ center, zoom, markers, className, onPlacesLoad,
     if (!container) return;
 
     const map = L.map(container, { center: viewRef.current.center, zoom: viewRef.current.zoom });
-    L.tileLayer(TILE_URL, { maxZoom: 19, attribution: ATTRIBUTION }).addTo(map);
+    const failedTiles = new Set<HTMLElement>();
+    const clearTileError = ({ tile }: L.TileEvent) => {
+      if (failedTiles.delete(tile) && failedTiles.size === 0) {
+        callbacksRef.current.onTileErrorChange?.(false);
+      }
+    };
+    const tileEvents: L.LeafletEventHandlerFnMap = {
+      tileerror: ({ tile }) => {
+        const hadErrors = failedTiles.size > 0;
+        failedTiles.add(tile);
+        if (!hadErrors) callbacksRef.current.onTileErrorChange?.(true);
+      },
+      tileload: clearTileError,
+      tileunload: clearTileError,
+      tileabort: clearTileError,
+    };
+    const tileLayer = L.tileLayer(TILE_URL, { maxZoom: 19, attribution: ATTRIBUTION });
+    callbacksRef.current.onTileErrorChange?.(false);
+    tileLayer.on(tileEvents).addTo(map);
 
     const icon = L.divIcon({ className: styles.marker, iconSize: [14, 14] });
     markers.forEach(({ name, lat, lng }) => {
@@ -54,6 +73,7 @@ export default function OsmMap({ center, zoom, markers, className, onPlacesLoad,
 
     return () => {
       observer.disconnect();
+      tileLayer.off(tileEvents);
       map.remove();
       mapRef.current = null;
     };
