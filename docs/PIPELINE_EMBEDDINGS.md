@@ -8,7 +8,9 @@ Migración remota aplicada: `20261130001912_pipeline_embeddings_seguro.sql`. Fun
 
 ## Operación manual
 
-Ejecutar `supabase/scripts/encolar_embeddings.sql` en SQL Editor administrativo (revisar URL y evitar lotes simultáneos). El lote está limitado a seis lugares y usa pg_net. Para catálogos mayores se debe seleccionar un conjunto distinto de IDs por lote; la automatización y paginación quedan para la actividad de sincronización. Consultar resultados con `supabase/scripts/verificar_embeddings.sql`. Los estados permiten reintentar errores y recuperar trabajos vencidos. Un vector por UUID (upsert); si hash/modelo coinciden se omite. El hash usa versión, modelo y texto normalizado (nombre, descripción, dirección, público, categorías y etiquetas). Cuando se edite un lugar, los triggers invalidan el hash y lo encolan automáticamente; precios y ubicación exacta se usan como filtros estructurados en la búsqueda híbrida. El worker comprueba de nuevo la fuente antes de persistir y `finalizar_embedding_sync` valida revisión, estado, caducidad y dimensión; la sincronización automática se documenta en `SINCRONIZACION_EMBEDDINGS.md`.
+Ejecutar `supabase/scripts/encolar_embeddings.sql` en SQL Editor administrativo para adelantar el despacho de hasta seis trabajos de la cola. Confirmar que la URL corresponde al entorno antes de ejecutarlo. Los cambios en la fuente invalidan el hash y encolan una nueva revisión automáticamente. Para forzar la regeneración de un lugar, llamar a `public.invalidar_embedding` con su UUID. Consultar cobertura, estados y reintentos con `supabase/scripts/verificar_sincronizacion_embeddings.sql`.
+
+El hash incluye la versión, el modelo y el texto normalizado del lugar, con sus categorías y etiquetas. El worker vuelve a leer la fuente antes de persistir y `finalizar_embedding_sync` valida revisión, estado, caducidad y dimensión antes de publicar el vector y confirmar el trabajo en la misma transacción.
 
 ## Evidencia 29 de noviembre de 2026 (Cancún)
 

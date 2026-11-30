@@ -1,68 +1,80 @@
--- QA de endurecimiento del backend. Ejecutar como administrador en un entorno
--- con catálogo activo y con ON_ERROR_STOP (psql -v ON_ERROR_STOP=1).
--- Todo lo que inserta se revierte con ROLLBACK.
+-- QA en un entorno de prueba, como administrador y con psql -v ON_ERROR_STOP=1.
+-- La transacción revierte el lugar y los trabajos creados para la prueba.
+BEGIN;
+
+SET LOCAL ROLE authenticated;
+
 DO $check$
 BEGIN
-  IF NOT (SELECT relrowsecurity FROM pg_class WHERE oid = 'public.perfiles'::regclass) THEN
-    RAISE EXCEPTION 'RLS deshabilitado en perfiles';
-  END IF;
-  IF NOT (SELECT relrowsecurity FROM pg_class WHERE oid = 'public.favoritos'::regclass) THEN
-    RAISE EXCEPTION 'RLS deshabilitado en favoritos';
-  END IF;
-  IF NOT (SELECT relrowsecurity FROM pg_class WHERE oid = 'public.embeddings_lugar'::regclass) THEN
-    RAISE EXCEPTION 'RLS deshabilitado en embeddings_lugar';
-  END IF;
-
-  -- RLS habilitada y sin políticas = denegación por defecto. Si alguien agrega
-  -- una política, este QA debe revisarse antes de darlo por bueno.
-  IF EXISTS (
-    SELECT 1 FROM pg_policies
-    WHERE schemaname = 'public' AND tablename IN ('perfiles', 'favoritos')
-  ) THEN
-    RAISE EXCEPTION 'Hay políticas RLS en perfiles/favoritos; revisar el acceso antes de continuar';
-  END IF;
-  IF (SELECT rolbypassrls FROM pg_roles WHERE rolname = 'authenticated') THEN
-    RAISE EXCEPTION 'authenticated tiene BYPASSRLS; el aislamiento no está garantizado';
-  END IF;
-
-  IF NOT EXISTS (SELECT 1 FROM public.lugares WHERE activo) THEN
-    RAISE EXCEPTION 'No hay lugares activos para probar la cola';
-  END IF;
-  IF NOT EXISTS (
-    SELECT 1 FROM public.lugares l
-    WHERE l.activo
-      AND NOT EXISTS (
-        SELECT 1 FROM public.trabajos_embeddings t
-        WHERE t.lugar_id = l.id AND t.estado IN ('pendiente', 'procesando')
-      )
-  ) THEN
-    RAISE EXCEPTION 'Todos los lugares activos tienen trabajos pendientes; reintentar después';
+  IF NOT pg_catalog.row_security_active('public.perfiles'::regclass)
+    OR NOT pg_catalog.row_security_active('public.favoritos'::regclass)
+    OR NOT pg_catalog.row_security_active('public.embeddings_lugar'::regclass) THEN
+    RAISE EXCEPTION 'RLS no está activa para authenticated en perfiles, favoritos o embeddings_lugar';
   END IF;
 END $check$;
 
-BEGIN;
-
--- Evita chocar con el índice único parcial de trabajos activos por lugar.
-INSERT INTO public.trabajos_embeddings (lugar_id, token_hash, revision_sync)
-SELECT l.id, repeat('e', 64), gen_random_uuid()
-FROM public.lugares l
-WHERE l.activo
-  AND NOT EXISTS (
-    SELECT 1 FROM public.trabajos_embeddings t
-    WHERE t.lugar_id = l.id AND t.estado IN ('pendiente', 'procesando')
-  )
-ORDER BY l.id
-LIMIT 1;
+RESET ROLE;
 
 DO $check$
-DECLARE claimed integer;
+DECLARE
+  client_role text;
+  place_id uuid := gen_random_uuid();
+  legacy_hash text := encode(extensions.gen_random_bytes(32), 'hex');
+  sync_hash text := encode(extensions.gen_random_bytes(32), 'hex');
+  sync_revision uuid;
+  job_id uuid;
 BEGIN
-  SELECT count(*) INTO claimed
-  FROM public.reclamar_trabajo_embedding(repeat('e', 64));
+  FOREACH client_role IN ARRAY ARRAY['anon', 'authenticated'] LOOP
+    IF pg_catalog.has_function_privilege(client_role, 'public.reclamar_trabajo_embedding(text)', 'EXECUTE')
+      OR pg_catalog.has_function_privilege(client_role, 'public.reclamar_trabajo_embedding_v2(text)', 'EXECUTE') THEN
+      RAISE EXCEPTION 'El rol % tiene acceso a una función interna de la cola', client_role;
+    END IF;
+  END LOOP;
 
-  IF claimed <> 0 THEN
-    RAISE EXCEPTION 'La función legacy reclamó % trabajo(s) con revision_sync', claimed;
+  INSERT INTO public.lugares (id, nombre, descripcion, activo)
+  VALUES (place_id, 'QA endurecimiento', 'Prueba transaccional de la cola', true);
+  SELECT revision INTO STRICT sync_revision
+  FROM public.cola_embeddings WHERE lugar_id = place_id;
+
+  SET LOCAL ROLE service_role;
+
+  INSERT INTO public.trabajos_embeddings (lugar_id, token_hash)
+  VALUES (place_id, legacy_hash)
+  RETURNING id INTO job_id;
+
+  IF EXISTS (SELECT FROM public.reclamar_trabajo_embedding_v2(legacy_hash)) THEN
+    RAISE EXCEPTION 'La función v2 reclamó un trabajo legacy';
+  END IF;
+  IF NOT EXISTS (
+    SELECT FROM public.reclamar_trabajo_embedding(legacy_hash) AS claim
+    WHERE claim.id = job_id AND claim.lugar_id = place_id
+  ) THEN
+    RAISE EXCEPTION 'La función legacy no reclamó su trabajo';
+  END IF;
+  IF EXISTS (SELECT FROM public.reclamar_trabajo_embedding(legacy_hash)) THEN
+    RAISE EXCEPTION 'La función legacy volvió a reclamar el mismo trabajo';
+  END IF;
+
+  UPDATE public.trabajos_embeddings SET estado = 'completado', terminado_en = now()
+  WHERE id = job_id;
+
+  INSERT INTO public.trabajos_embeddings (lugar_id, token_hash, revision_sync)
+  VALUES (place_id, sync_hash, sync_revision)
+  RETURNING id INTO job_id;
+
+  IF EXISTS (SELECT FROM public.reclamar_trabajo_embedding(sync_hash)) THEN
+    RAISE EXCEPTION 'La función legacy reclamó un trabajo con revision_sync';
+  END IF;
+  IF NOT EXISTS (
+    SELECT FROM public.reclamar_trabajo_embedding_v2(sync_hash) AS claim
+    WHERE claim.id = job_id AND claim.lugar_id = place_id AND claim.revision_sync = sync_revision
+  ) THEN
+    RAISE EXCEPTION 'La función v2 no devolvió el trabajo con su revisión';
+  END IF;
+  IF EXISTS (SELECT FROM public.reclamar_trabajo_embedding_v2(sync_hash)) THEN
+    RAISE EXCEPTION 'La función v2 volvió a reclamar el mismo trabajo';
   END IF;
 END $check$;
 
 ROLLBACK;
+SELECT 'QA de endurecimiento OK' AS resultado;

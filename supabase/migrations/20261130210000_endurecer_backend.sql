@@ -1,18 +1,12 @@
--- Endurecimiento del backend: extensiones requeridas, RLS explícita y
--- compatibilidad segura entre el worker legacy y los trabajos con revisión.
--- Migración aditiva: no cambia contratos públicos ni datos del catálogo.
+-- RLS explícita y separación de los trabajos legacy y con revisión.
 
 BEGIN;
 
--- Las extensiones se crean en 20261130205900. Aquí solo se aplica el
--- endurecimiento para que un fallo de pg_net no revierta RLS ni v1.
--- ENABLE RLS toma ACCESS EXCLUSIVE; limita la espera y aplica en baja carga.
+-- Acota la espera para adquirir los bloqueos de DDL.
 SET LOCAL lock_timeout = '5s';
 
--- Las concesiones DML a authenticated no deben quedar activas sin políticas
--- por fila. RLS habilitada sin políticas deniega por defecto; las políticas
--- reales, si existen en producción, se conservan. embeddings_lugar no tiene
--- grants a authenticated, pero se incluye como defensa en profundidad.
+-- Conserva las políticas existentes. En su ausencia, RLS deniega por defecto.
+-- Los embeddings siguen privados y el worker usa service_role con BYPASSRLS.
 ALTER TABLE public.perfiles ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.favoritos ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.embeddings_lugar ENABLE ROW LEVEL SECURITY;
