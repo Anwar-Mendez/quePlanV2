@@ -1,7 +1,7 @@
 /**
  * Acceso al catálogo público de QuéPlan!.
  * Solo utiliza la publishable key; las políticas RLS se aplican en PostgreSQL.
- * Fuente: RPC `public.buscar_lugares` creada en la migración del MVP.
+ * Fuente: RPC `public.buscar_lugares_v2` versionada en las migraciones del MVP.
  */
 export interface CatalogPlace {
   id: string;
@@ -15,6 +15,12 @@ export interface CatalogPlace {
   publico_objetivo: string;
   categorias: string[];
   etiquetas: string[];
+  latitud: number | null;
+  longitud: number | null;
+  portada_ruta: string | null;
+  imagenes_rutas: string[];
+  categorias_slugs: string[];
+  etiquetas_slugs: string[];
 }
 
 export interface CatalogFilters {
@@ -29,6 +35,14 @@ export interface CatalogFilters {
 
 const API_URL = import.meta.env.VITE_SUPABASE_URL;
 const PUBLISHABLE_KEY = import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY;
+
+/** URL pública de un objeto del bucket de imágenes del catálogo. */
+export function getCatalogImageUrl(path: string | null): string | null {
+  if (!API_URL || !path) return null;
+  const segments = path.split('/');
+  if (segments.some((segment) => !segment || segment === '.' || segment === '..')) return null;
+  return `${API_URL.replace(/\/$/, '')}/storage/v1/object/public/imagenes-lugares/${segments.map(encodeURIComponent).join('/')}`;
+}
 
 /** Búsqueda textual local para el pequeño catálogo del MVP (máximo 50 lugares). */
 function matchesText(place: CatalogPlace, query?: string): boolean {
@@ -49,12 +63,17 @@ export async function searchCatalog(
   if (!API_URL || !PUBLISHABLE_KEY) {
     throw new Error('Falta configurar VITE_SUPABASE_URL o VITE_SUPABASE_PUBLISHABLE_KEY.');
   }
+  for (const value of [filters.minBudget, filters.maxBudget]) {
+    if (value !== undefined && (!Number.isInteger(value) || value < 0 || value > 2147483647)) {
+      throw new Error('El presupuesto debe ser un entero no negativo en MXN.');
+    }
+  }
   if (filters.minBudget !== undefined && filters.maxBudget !== undefined &&
       filters.minBudget > filters.maxBudget) {
     throw new Error('El presupuesto mínimo no puede superar el presupuesto máximo.');
   }
 
-  const response = await fetch(`${API_URL.replace(/\/$/, '')}/rest/v1/rpc/buscar_lugares`, {
+  const response = await fetch(`${API_URL.replace(/\/$/, '')}/rest/v1/rpc/buscar_lugares_v2`, {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',

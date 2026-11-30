@@ -7,13 +7,50 @@ try {
   const page = await browser.newPage({ viewport: { width: 393, height: 852 } });
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));
+  const catalogResponse = () => page.waitForResponse(
+    response => new URL(response.url()).pathname.endsWith('/rpc/buscar_lugares_v2')
+      && response.request().method() === 'POST',
+    { timeout: 20000 },
+  );
+  const initialResponse = catalogResponse();
   await page.goto('http://127.0.0.1:4173/test', { waitUntil: 'networkidle' });
+  const initial = await initialResponse;
+  assert.equal(initial.ok(), true);
+  const initialPlaces = await initial.json();
+  assert.ok(initialPlaces.length > 0);
+  for (const place of initialPlaces) {
+    assert.ok(Number.isInteger(place.precio_min_mxn));
+    assert.ok(Number.isInteger(place.precio_max_mxn) && place.precio_max_mxn <= 400);
+    assert.ok(Array.isArray(place.categorias_slugs));
+    assert.ok(Array.isArray(place.etiquetas_slugs));
+    assert.ok(place.etiquetas_slugs.includes('pareja'));
+    assert.ok(place.etiquetas_slugs.includes('comer-conversar'));
+    assert.ok(Array.isArray(place.imagenes_rutas));
+    assert.ok(place.latitud === null || Number.isFinite(place.latitud));
+    assert.ok(place.longitud === null || Number.isFinite(place.longitud));
+    if (place.portada_ruta !== null) assert.ok(place.imagenes_rutas.includes(place.portada_ruta));
+  }
+  const sugart = initialPlaces.find(place => place.nombre === 'Cafetería 2D Sugart Av. la Luna');
+  assert.ok(sugart && sugart.portada_ruta && Number.isFinite(sugart.latitud) && Number.isFinite(sugart.longitud));
   await page.getByText('Cafetería 2D Sugart Av. la Luna', { exact: true }).waitFor({ timeout: 20000 });
   await page.getByText('Nyam Nyam Korean BBQ', { exact: true }).waitFor({ timeout: 20000 });
   assert.equal(await page.getByText('Café Brisa (DEMO)', { exact: true }).count(), 0);
   assert.equal(await page.getByText('Mesa Coral (DEMO)', { exact: true }).count(), 0);
   await mkdir('artifacts', { recursive: true });
   await page.screenshot({ path: 'artifacts/catalogo-andy-movil.png', fullPage: true });
+  // Un rango que se superpone no basta: el máximo estimado debe caber en el presupuesto.
+  await page.locator('ion-input').nth(1).locator('input').fill('200');
+  const strictResponse = catalogResponse();
+  await page.getByRole('button', { name: 'Buscar lugares' }).click();
+  const strict = await strictResponse;
+  assert.equal(strict.ok(), true);
+  const strictPlaces = await strict.json();
+  assert.ok(strictPlaces.length > 0);
+  assert.ok(strictPlaces.every(place => Number.isInteger(place.precio_max_mxn) && place.precio_max_mxn <= 200));
+  await page.getByText('Macchinetta Art & Coffee', { exact: true }).waitFor({ timeout: 20000 });
+  await page.getByText('Cafetería 2D Sugart Av. la Luna', { exact: true }).waitFor({ state: 'hidden', timeout: 20000 });
+  console.log('Éxito: contrato V2, coordenadas, imágenes y presupuesto máximo estricto.');
+
   await page.locator('ion-input').nth(0).locator('input').fill('0');
   await page.locator('ion-input').nth(1).locator('input').fill('50');
   await page.getByRole('button', { name: 'Buscar lugares' }).click();

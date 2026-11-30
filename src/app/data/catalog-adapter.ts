@@ -1,9 +1,13 @@
 import type { PlaceCatalog } from '../types/place';
-import type { CatalogPlace } from '../services/catalog.service';
+import { getCatalogImageUrl, type CatalogPlace } from '../services/catalog.service';
 
 /** Adapta únicamente datos verificables: sin inventar rating o distancia GPS. */
 export interface CatalogCardPlace extends PlaceCatalog {
   priceLabel: string;
+  imageUrl: string | null;
+  imageUrls: string[];
+  latitude: number | null;
+  longitude: number | null;
 }
 export function toCatalogCardPlace(place: CatalogPlace): CatalogCardPlace {
   const minimum = place.precio_min_mxn;
@@ -23,7 +27,13 @@ export function toCatalogCardPlace(place: CatalogPlace): CatalogCardPlace {
     chips: place.categorias.length > 0 ? place.categorias : ['Lugar'],
     gallery: ['green'],
     reviewsList: [],
+    imageUrl: getCatalogImageUrl(place.portada_ruta),
+    imageUrls: place.imagenes_rutas.map(getCatalogImageUrl).filter((url): url is string => url !== null),
+    latitude: place.latitud,
+    longitude: place.longitud,
     priceLabel: minimum !== null && maximum !== null
-      ? `$${minimum}–$${maximum} MXN (estimado)` : 'Precio no disponible',
+      ? `${minimum}–${maximum} MXN por persona (estimado)`
+      : minimum !== null ? `Desde ${minimum} MXN por persona (estimado)`
+        : maximum !== null ? `Hasta ${maximum} MXN por persona (estimado)` : 'Precio no disponible',
   };
 }
