@@ -181,6 +181,20 @@ try {
     await recommendationPage.close();
   }
 
+  // Validación real de la relación de imágenes en la ficha (sin interceptar Supabase).
+  const realDetail = await browser.newPage({ viewport: { width: 393, height: 852 } });
+  try {
+    await realDetail.goto(`http://127.0.0.1:4173/places/${sugart.id}`);
+    const gallery = realDetail.getByRole('region', { name: `Galería de ${sugart.nombre}` });
+    const photo = gallery.locator('img[data-ready="true"]').first();
+    await photo.waitFor({ timeout: 20000 });
+    assert.ok(decodeURIComponent(await photo.getAttribute('src')).endsWith(sugart.portada_ruta));
+    assert.ok(await photo.evaluate(img => img.naturalWidth > 0));
+    await gallery.screenshot({ path: 'artifacts/carrusel-foto-real.png' });
+  } finally {
+    await realDetail.close();
+  }
+
   // Regresión de mapa: un marcador real debe navegar por su propio ID, no por un slug fijo.
   const selectedId = '22222222-2222-4222-8222-222222222222';
   function wkbPoint(lng, lat) {

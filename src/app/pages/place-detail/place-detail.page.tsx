@@ -26,6 +26,7 @@ import RatingDisplay from '../../components/rating-display/rating-display';
 import PhotoUploader from '../../components/photo-uploader/photo-uploader';
 import ReviewCard from '../../components/review-card/review-card';
 import { getPlaceById } from '../../data/places';
+import { getCatalogImageUrl } from '../../services/catalog.service';
 import PlacesService, { type RemotePlaceDetail } from '../../services/places.service';
 import styles from './place-detail.module.css';
 
@@ -119,6 +120,10 @@ export default function PlaceDetailPage() {
       const remoteCategories = remotePlace.categorias?.map(({ nombre }) => nombre) ?? [];
       const remotePrice = formatPriceRange(remotePlace.precio_min_mxn, remotePlace.precio_max_mxn);
       const remoteDuration = formatDuration(remotePlace.duracion_minutos);
+      const photoUrls = [...(remotePlace.imagenes_lugar ?? [])]
+        .sort((a, b) => Number(b.es_portada) - Number(a.es_portada) || a.orden - b.orden || a.id.localeCompare(b.id))
+        .map((photo) => getCatalogImageUrl(photo.ruta_storage))
+        .filter((url): url is string => url !== null);
 
       return (
         <IonPage>
@@ -134,6 +139,9 @@ export default function PlaceDetailPage() {
                 <IonIcon slot="start" icon={chevronBack} />
                 Volver al mapa
               </IonButton>
+
+              <PhotoCarousel key={remotePlace.id} photoUrls={photoUrls} placeName={remotePlace.nombre}
+                showArrows className={styles.remoteCarousel} />
 
               <div className={styles.remoteSheet}>
                 <div className={styles.titleRow}>
