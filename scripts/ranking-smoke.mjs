@@ -1,0 +1,18 @@
+import assert from 'node:assert/strict';
+import {rankResults} from '../supabase/functions/buscar-lugares-hibrido/ranking.mjs';
+const sample={"modo":"hibrido","motivo_fallback":null,"resultados":[{"id":"a","nombre":"Café","descripcion":"café tranquilo","categorias":["Cafeterías"],"etiquetas":["Pareja"],"categorias_slugs":["cafeterias"],"etiquetas_slugs":["pareja"],"publico_objetivo":"ambos","precio_max_mxn":200,"similitud":0.85},{"id":"b","nombre":"Pintura","descripcion":"taller de arte","categorias":["Experiencias"],"etiquetas":[],"categorias_slugs":["experiencias-creativas"],"etiquetas_slugs":[],"publico_objetivo":"ambos","precio_max_mxn":200,"similitud":0.9}]};
+const input={query:'CAFÉ tranquilo',maxBudget:200};
+const ranked=rankResults(sample,input,2);
+assert.equal(ranked.resultados[0].id,'a');
+assert.ok(ranked.resultados[0].score>ranked.resultados[1].score);
+assert.ok(ranked.resultados[0].razones.some(r=>r.includes('dentro del límite')));
+assert.deepEqual(rankResults(sample,input,2),ranked);
+assert.equal(rankResults(sample,input,1).resultados.length,1);
+assert.equal(rankResults(sample,{},2).resultados[0].id,'b');
+const fallback={modo:'catalogo',motivo_fallback:'sin_vector_consulta',resultados:sample.resultados.map(p=>({...p,similitud:null}))};
+const f=rankResults(fallback,input,2);
+assert.equal(f.modo,'catalogo');
+assert.ok(f.resultados.every(p=>p.score===null));
+assert.deepEqual(f.resultados.map(p=>p.id),['a','b']);
+assert.deepEqual(rankResults({modo:'vacio',resultados:[]},input,3).resultados,[]);
+console.log('Ranking V2: determinismo, acentos, pesos, límites, razones y fallback correctos.');
