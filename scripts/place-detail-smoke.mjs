@@ -154,3 +154,44 @@ test('avisa si falla el fondo del mapa y permite seguir usando los pines', async
   await page.getByRole('heading', { name: 'Lugar Beta', level: 1 }).waitFor();
   assert.deepEqual(errors, []);
 });
+
+test('muestra portada primero, elimina duplicados y navega fotos reales con fallback', async t => {
+  const photos = [
+    { id: '2', ruta_storage: 'beta-2.png', es_portada: false, orden: 0 },
+    { id: '1', ruta_storage: 'beta-1.png', es_portada: true, orden: 5 },
+    { id: '3', ruta_storage: 'beta-2.png', es_portada: false, orden: 1 },
+    { id: '4', ruta_storage: '../invalida.png', es_portada: false, orden: 2 },
+  ];
+  const { page, errors } = await openPage(t, [places[0], { ...places[1], imagenes_lugar: photos }]);
+  await page.route('**/storage/v1/object/public/imagenes-lugares/**', route =>
+    route.request().url().endsWith('beta-1.png') ? fulfillTile(route) : route.abort());
+  await page.goto(`${PREVIEW_URL}/places/${SELECTED_ID}`);
+  const gallery = page.getByRole('region', { name: 'Galería de Lugar Beta' });
+  await gallery.getByText('1 de 2', { exact: true }).waitFor();
+  const cover = gallery.locator('img[data-ready="true"]').first();
+  await cover.waitFor();
+  assert.ok((await cover.getAttribute('src')).endsWith('/beta-1.png'));
+  assert.ok(await cover.evaluate(img => img.naturalWidth > 0));
+  assert.equal(await gallery.getByRole('button', { name: 'Foto anterior' }).isDisabled(), true);
+  await gallery.getByRole('button', { name: 'Foto siguiente' }).click();
+  await gallery.getByText('2 de 2', { exact: true }).waitFor();
+  await gallery.locator('[aria-hidden="false"]').getByText('Fotografía no disponible', { exact: true }).waitFor();
+  assert.equal(await gallery.getByRole('button', { name: 'Foto siguiente' }).isDisabled(), true);
+  await gallery.getByRole('button', { name: 'Foto anterior' }).click();
+  await gallery.getByText('1 de 2', { exact: true }).waitFor();
+  await mkdir('artifacts', { recursive: true });
+  await gallery.screenshot({ path: 'artifacts/carrusel-tovar-movil.png' });
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await gallery.screenshot({ path: 'artifacts/carrusel-tovar-escritorio.png' });
+  assert.deepEqual(errors, []);
+});
+
+test('una ficha sin fotografías muestra un estado vacío sin controles ficticios', async t => {
+  const { page, errors } = await openPage(t);
+  await page.goto(`${PREVIEW_URL}/places/${SELECTED_ID}`);
+  const gallery = page.getByRole('region', { name: 'Galería de Lugar Beta' });
+  await gallery.getByText('Fotografía no disponible', { exact: true }).waitFor();
+  assert.equal(await gallery.locator('img').count(), 0);
+  assert.equal(await gallery.getByRole('button').count(), 0);
+  assert.deepEqual(errors, []);
+});

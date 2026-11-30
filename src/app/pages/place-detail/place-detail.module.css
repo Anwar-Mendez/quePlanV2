@@ -306,3 +306,10 @@
     flex: none;
   }
 }
+
+/* Galería remota: misma proporción en móvil, con altura acotada en escritorio. */
+.remoteCarousel {
+  --carousel-height: clamp(180px, 56vw, 420px);
+  border-radius: var(--radius-card);
+  overflow: hidden;
+}

@@ -16,6 +16,8 @@
 }
 
 .slide {
+  position: relative;
+  min-width: 0;
   flex: none;
   width: 100%;
   height: 100%;
@@ -64,4 +66,50 @@
 
 .next {
   right: var(--space-3);
+}
+
+.photo, .illustration {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.photo {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+}
+
+.photo[data-ready='true'] {
+  opacity: 1;
+}
+
+.placeholder {
+  display: grid;
+  align-content: center;
+  justify-items: center;
+  gap: var(--space-2);
+  width: 100%;
+  height: 100%;
+  padding: var(--space-4);
+  box-sizing: border-box;
+  background: var(--qp-surface-raised);
+  color: var(--qp-text-secondary);
+  font-size: var(--font-size-sm);
+  text-align: center;
+}
+
+.placeholder ion-icon {
+  font-size: var(--font-size-heading);
+}
+
+.arrow:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.arrow:focus-visible, .track:focus-visible {
+  outline: 2px solid var(--qp-border-selected);
+  outline-offset: -2px;
 }
