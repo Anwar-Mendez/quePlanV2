@@ -1,12 +1,11 @@
 import { useMemo, useState } from 'react';
-import type { KeyboardEvent, MouseEvent } from 'react';
-import { IonButton, IonContent, IonIcon, IonPage, IonSearchbar, useIonRouter } from '@ionic/react';
-import { chevronDown, heart, heartOutline, locationOutline, moonOutline, sunnyOutline } from 'ionicons/icons';
+import { IonButton, IonContent, IonIcon, IonPage, IonSearchbar } from '@ionic/react';
+import { chevronDown, locationOutline, moonOutline, sunnyOutline } from 'ionicons/icons';
 import { useTheme } from '../../hooks/use-theme';
 import { recommendedPlaces, trendingPlaces } from '../../data/places';
-import type { PlaceCatalog } from '../../types/place';
+import PlaceCard from '../../components/place-card/place-card';
 import BrandLogo from '../../components/brand-logo/brand-logo';
-import { HeroArt, PlaceArt } from '../../components/scene-illustrations/scene-illustrations';
+import { HeroArt } from '../../components/scene-illustrations/scene-illustrations';
 import styles from './home.module.css';
 
 const CITY = 'Cancún';
@@ -15,47 +14,6 @@ const filters = ['Categoría', 'Zona', 'Presupuesto'];
 
 function normalize(value: string) {
   return value.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
-}
-
-function HomePlaceCard({ place }: { place: PlaceCatalog }) {
-  const [isFavorite, setIsFavorite] = useState(false);
-  const router = useIonRouter();
-
-  const openDetail = () => router.push(`/places/${place.id}`, 'forward');
-  const handleKeyDown = (event: KeyboardEvent) => {
-    if (event.key === 'Enter' || event.key === ' ') {
-      event.preventDefault();
-      openDetail();
-    }
-  };
-  const toggleFavorite = (event: MouseEvent) => {
-    event.stopPropagation();
-    setIsFavorite((value) => !value);
-  };
-
-  return (
-    <article className={styles.card} role="link" tabIndex={0} onClick={openDetail} onKeyDown={handleKeyDown}>
-      <div className={styles.cardMedia}>
-        <PlaceArt className={styles.cardImage} />
-        <span className={styles.badge}>{place.chips[0]}</span>
-        <button
-          type="button"
-          className={styles.favorite}
-          aria-label={isFavorite ? 'Quitar de guardados' : 'Guardar'}
-          onClick={toggleFavorite}
-        >
-          <IonIcon icon={isFavorite ? heart : heartOutline} aria-hidden="true" />
-        </button>
-      </div>
-      <div className={styles.cardBody}>
-        <h3 className={styles.cardName}>{place.name}</h3>
-        <div className={styles.cardFooter}>
-          <span className={styles.cardMeta}>{place.category} · {CITY}</span>
-          <span className={styles.cardLink}>Ver ficha →</span>
-        </div>
-      </div>
-    </article>
-  );
 }
 
 export default function HomePage() {
@@ -130,7 +88,7 @@ export default function HomePage() {
             {visiblePlaces.length > 0 ? (
               <div className={styles.list}>
                 {visiblePlaces.map((place) => (
-                  <HomePlaceCard key={place.id} place={place} />
+                  <PlaceCard key={place.id} place={place} preview />
                 ))}
               </div>
             ) : (

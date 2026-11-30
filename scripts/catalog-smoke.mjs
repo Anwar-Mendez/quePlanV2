@@ -34,6 +34,27 @@ try {
   assert.ok(sugart && sugart.portada_ruta && Number.isFinite(sugart.latitud) && Number.isFinite(sugart.longitud));
   await page.getByText('Cafetería 2D Sugart Av. la Luna', { exact: true }).waitFor({ timeout: 20000 });
   await page.getByText('Nyam Nyam Korean BBQ', { exact: true }).waitFor({ timeout: 20000 });
+  // La tarjeta compartida debe renderizar la portada real y conservar el enlace por ID.
+  const card = page.getByRole('article').filter({ has: page.getByRole('heading', { name: sugart.nombre, exact: true }) });
+  const cover = card.locator('img');
+  await cover.scrollIntoViewIfNeeded();
+  await card.locator('img[data-ready="true"]').waitFor({ timeout: 20000 });
+  assert.ok(await cover.evaluate(img => img.naturalWidth > 0));
+  assert.ok(decodeURIComponent(await cover.getAttribute('src')).endsWith(sugart.portada_ruta));
+  assert.equal(await card.getByRole('link', { name: `Ver ficha de ${sugart.nombre}` }).getAttribute('href'), `/places/${sugart.id}`);
+  assert.ok(await card.getByText('MXN por persona (estimado)', { exact: false }).count());
+  const fallbackPage = await browser.newPage({ viewport: { width: 360, height: 800 } });
+  try {
+    await fallbackPage.route('**/storage/v1/object/public/imagenes-lugares/**', route => route.abort());
+    await fallbackPage.goto('http://127.0.0.1:4173/test');
+    const fallbackCard = fallbackPage.getByRole('article').filter({ has: fallbackPage.getByRole('heading', { name: sugart.nombre, exact: true }) });
+    await fallbackCard.scrollIntoViewIfNeeded({ timeout: 20000 });
+    await fallbackCard.getByText('Fotografía no disponible', { exact: true }).waitFor({ timeout: 20000 });
+    assert.equal(await fallbackCard.locator('img').count(), 0);
+    assert.ok(await fallbackCard.evaluate(element => element.scrollWidth <= element.clientWidth + 1));
+  } finally {
+    await fallbackPage.close();
+  }
   assert.equal(await page.getByText('Café Brisa (DEMO)', { exact: true }).count(), 0);
   assert.equal(await page.getByText('Mesa Coral (DEMO)', { exact: true }).count(), 0);
   await mkdir('artifacts', { recursive: true });

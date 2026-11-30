@@ -131,21 +131,8 @@
   padding: var(--space-3) var(--space-4);
 }
 
-.catalogCard {
-  padding: var(--space-4);
-  border: 1px solid var(--qp-border-default);
-  border-radius: var(--radius-card);
-  background: var(--qp-surface-card);
-  color: var(--qp-text-primary);
-}
-
-.catalogCard h3 {
-  margin: 0 0 var(--space-2);
-  font-size: var(--font-size-lg);
-}
-
-.catalogCard p {
-  margin: var(--space-2) 0;
+.catalogMeta {
+  margin: 0;
   font-size: var(--font-size-sm);
   color: var(--qp-text-secondary);
 }
