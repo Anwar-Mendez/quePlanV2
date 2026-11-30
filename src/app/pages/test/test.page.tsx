@@ -6,6 +6,7 @@ import LocationSelector from '../../components/location-selector/location-select
 import SearchField from '../../components/search-field/search-field';
 import SectionHeader from '../../components/section-header/section-header';
 import { searchCatalog, type CatalogFilters, type CatalogPlace } from '../../services/catalog.service';
+import { searchHybrid, type HybridResult } from '../../services/hybrid-search.service';
 import { toCatalogCardPlace } from '../../data/catalog-adapter';
 import styles from './test.module.css';
 
@@ -26,6 +27,22 @@ export default function TestPage() {
   const [location, setLocation] = useState<DeviceLocation | null>(null);
   const [locationError, setLocationError] = useState<string | null>(null);
   const [locating, setLocating] = useState(false);
+  const [hybrid, setHybrid] = useState<HybridResult | null>(null);
+  const [hybridLoading, setHybridLoading] = useState(false);
+  const [hybridError, setHybridError] = useState<string | null>(null);
+
+  async function runHybrid() {
+    setHybridLoading(true);
+    setHybrid(null);
+    setHybridError(null);
+    try {
+      setHybrid(await searchHybrid(filters));
+    } catch (cause: unknown) {
+      setHybridError(cause instanceof Error ? cause.message : 'Error en búsqueda híbrida.');
+    } finally {
+      setHybridLoading(false);
+    }
+  }
 
   async function requestDeviceLocation() {
     setLocating(true);
@@ -116,6 +133,8 @@ export default function TestPage() {
                 <IonSelectOption value="cafeterias">Cafeterías</IonSelectOption>
                 <IonSelectOption value="restaurantes">Restaurantes</IonSelectOption>
                 <IonSelectOption value="playas">Playas</IonSelectOption>
+                <IonSelectOption value="experiencias-creativas">Experiencias creativas</IonSelectOption>
+                <IonSelectOption value="naturaleza-aventura">Naturaleza y aventura</IonSelectOption>
               </IonSelect></IonItem>
               <IonItem><IonSelect label="Compañía" labelPlacement="stacked" value={filters.company ?? ''}
                 onIonChange={(event) => change('company', event.detail.value)}>
@@ -128,6 +147,7 @@ export default function TestPage() {
                 <IonSelectOption value="">Cualquiera</IonSelectOption>
                 <IonSelectOption value="comer-conversar">Comer y conversar</IonSelectOption>
                 <IonSelectOption value="relajarse">Relajarse</IonSelectOption>
+                <IonSelectOption value="crear-aprender">Crear y aprender</IonSelectOption>
               </IonSelect></IonItem>
               <IonItem><IonInput type="number" min={0} label="Presupuesto mínimo (MXN)"
                 labelPlacement="stacked" value={filters.minBudget ?? ''}
@@ -142,6 +162,22 @@ export default function TestPage() {
                 Restablecer filtros
               </IonButton>
             </div>
+          </section>
+          <section className={styles.section} aria-label="Prueba de búsqueda híbrida">
+            <SectionHeader title="Búsqueda híbrida (QA)" />
+            <p className={styles.catalogFeedback}>Usa los filtros actuales y el texto de búsqueda como contexto semántico.</p>
+            <IonButton disabled={hybridLoading} onClick={() => { void runHybrid(); }}>Probar búsqueda híbrida</IonButton>
+            {hybridLoading && <IonSpinner aria-label="Buscando por similitud" />}
+            {hybridError && <p role="alert">{hybridError}</p>}
+            {hybrid && <div aria-label="Resultados híbridos">
+              <p role="status">{hybrid.modo === 'hibrido' ? 'Similitud vectorial real' : hybrid.modo === 'catalogo' ? 'Solo catálogo (sin similitud vectorial)' : 'Sin coincidencias híbridas'}</p>
+              {hybrid.motivo_fallback && <p>{hybrid.motivo_fallback}</p>}
+              {hybrid.resultados.map((place) => <article key={place.id} className={styles.catalogCard}>
+                <h3>{place.nombre}</h3>
+                <p>{toCatalogCardPlace(place).priceLabel}</p>
+                <p>{place.similitud === null ? 'Sin puntuación vectorial' : `Similitud coseno: ${place.similitud.toFixed(4)}`}</p>
+              </article>)}
+            </div>}
           </section>
           <section className={styles.section} aria-label="Resultados del catálogo">
             <SectionHeader title="Lugares del catálogo" />
