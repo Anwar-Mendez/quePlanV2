@@ -62,10 +62,33 @@ export default class PlacesService {
         return (data[0] as RemotePlaceDetail | undefined) ?? null;
     }
 
-    parsePoint(hex: string): { lat: number; lng: number } {
-        const bytes = new Uint8Array(hex.match(/../g)!.map((h) => parseInt(h, 16)));
+    parsePoint(value: unknown): { lat: number; lng: number } | null {
+        if (typeof value !== 'string') return null;
+
+        // Point 2D en WKB (21 bytes) o EWKB con SRID (25 bytes).
+        const hex = value.replace(/^\\x/i, '');
+        if ((hex.length !== 42 && hex.length !== 50) || /[^0-9a-f]/i.test(hex)) return null;
+        const bytes = Uint8Array.from({ length: hex.length / 2 }, (_, index) =>
+            Number.parseInt(hex.slice(index * 2, index * 2 + 2), 16),
+        );
         const view = new DataView(bytes.buffer);
-        return { lng: view.getFloat64(9, true), lat: view.getFloat64(17, true) };
+        const byteOrder = view.getUint8(0);
+        if (byteOrder !== 0 && byteOrder !== 1) return null;
+        const littleEndian = byteOrder === 1;
+        const pointType = view.getUint32(1, littleEndian);
+        const hasSrid = pointType === 0x20000001;
+        if (pointType !== 1 && !hasSrid) return null;
+
+        const offset = hasSrid ? 9 : 5;
+        if (view.byteLength !== offset + 16) return null;
+        if (hasSrid && view.getUint32(5, littleEndian) !== 4326) return null;
+
+        const lng = view.getFloat64(offset, littleEndian);
+        const lat = view.getFloat64(offset + 8, littleEndian);
+        if (!Number.isFinite(lat) || !Number.isFinite(lng) || Math.abs(lat) > 90 || Math.abs(lng) > 180) {
+            return null;
+        }
+        return { lng, lat };
     }
 
 }

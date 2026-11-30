@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { mkdir } from 'node:fs/promises';
+import { after, test } from 'node:test';
 import { chromium } from 'playwright';
 
 const PREVIEW_URL = 'http://127.0.0.1:4173';
@@ -9,13 +10,16 @@ const TRANSPARENT_PNG = Buffer.from(
   'base64',
 );
 
-function wkbPoint(lng, lat) {
-  const bytes = Buffer.alloc(25);
-  bytes.writeUInt8(1, 0); // little-endian EWKB
-  bytes.writeUInt32LE(0x20000001, 1); // Point + SRID
-  bytes.writeUInt32LE(4326, 5);
-  bytes.writeDoubleLE(lng, 9);
-  bytes.writeDoubleLE(lat, 17);
+function wkbPoint(lng, lat, { littleEndian = true, srid = 4326, type = 1 } = {}) {
+  const hasSrid = srid !== null;
+  const bytes = Buffer.alloc(hasSrid ? 25 : 21);
+  const endianness = littleEndian ? 'LE' : 'BE';
+  bytes[0] = Number(littleEndian);
+  bytes[`writeUInt32${endianness}`](type + (hasSrid ? 0x20000000 : 0), 1);
+  if (hasSrid) bytes[`writeUInt32${endianness}`](srid, 5);
+  const offset = hasSrid ? 9 : 5;
+  bytes[`writeDouble${endianness}`](lng, offset);
+  bytes[`writeDouble${endianness}`](lat, offset + 8);
   return bytes.toString('hex');
 }
 
@@ -25,7 +29,7 @@ const places = [
     nombre: 'Lugar Alfa',
     descripcion: 'Un lugar alfa de prueba.',
     direccion: 'Avenida Alfa 1',
-    ubicacion: wkbPoint(-86.855, 21.132),
+    ubicacion: wkbPoint(-86.855, 21.132, { srid: null }),
     precio_min_mxn: 100,
     precio_max_mxn: 200,
     duracion_minutos: 60,
@@ -48,53 +52,105 @@ const places = [
   },
 ];
 
+const invalidPlaces = [
+  '0101',
+  'g'.repeat(50),
+  wkbPoint(-86.85, 21.13, { type: 2 }),
+  wkbPoint(-86.85, 21.13, { srid: 3857 }),
+  wkbPoint(NaN, 21.13),
+  wkbPoint(-181, 21.13),
+  wkbPoint(-86.85, 91),
+].map((ubicacion, index) => ({
+  ...places[0],
+  id: `00000000-0000-4000-8000-${String(index).padStart(12, '0')}`,
+  nombre: `Ubicación inválida ${index}`,
+  ubicacion,
+}));
+const bigEndianPlace = {
+  ...places[0],
+  id: '33333333-3333-4333-8333-333333333333',
+  nombre: 'Lugar Gamma',
+  ubicacion: `\\x${wkbPoint(-86.86, 21.137, { littleEndian: false }).toUpperCase()}`,
+};
+
 const executablePath = process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE;
 const browser = await chromium.launch({
   ...(executablePath ? { executablePath, args: ['--no-sandbox'] } : {}),
 });
-try {
-  const page = await browser.newPage({ viewport: { width: 393, height: 852 } });
-  const errors = [];
-  page.on('pageerror', (error) => errors.push(error.message));
+after(() => browser.close());
 
-  await page.route('https://tile.openstreetmap.org/**', (route) =>
-    route.fulfill({ status: 200, contentType: 'image/png', body: TRANSPARENT_PNG }),
-  );
-  await page.route('**/rest/v1/lugares?**', async (route) => {
+async function openPage(t, rows = places) {
+  const page = await browser.newPage({ viewport: { width: 393, height: 852 } });
+  t.after(() => page.close());
+  page.setDefaultTimeout(6000);
+  const errors = [];
+  page.on('pageerror', error => errors.push(error.message));
+
+  await page.route('**/rest/v1/lugares?**', route => {
     const url = new URL(route.request().url());
     const idFilter = url.searchParams.get('id');
     const matching = idFilter?.startsWith('eq.')
-      ? places.filter((place) => place.id === decodeURIComponent(idFilter.slice(3)))
-      : places;
-    await route.fulfill({
-      status: 200,
-      contentType: 'application/json',
-      body: JSON.stringify(matching),
-    });
+      ? rows.filter(place => place.id === idFilter.slice(3))
+      : rows;
+    return route.fulfill({ json: matching });
   });
+  return { page, errors };
+}
+
+const fulfillTile = route => route.fulfill({ contentType: 'image/png', body: TRANSPARENT_PNG });
+const tiles = 'https://tile.openstreetmap.org/**';
+
+test('conserva los pines válidos y abre la ficha del pin seleccionado', async t => {
+  const { page, errors } = await openPage(t, [...invalidPlaces, ...places, bigEndianPlace]);
+  await page.route(tiles, fulfillTile);
 
   await page.goto(`${PREVIEW_URL}/map`, { waitUntil: 'domcontentloaded' });
-  await page.locator('.leaflet-marker-icon[title="Lugar Beta"]').click({ timeout: 20000 });
+  const validPins = page.locator('.leaflet-marker-icon[title^="Lugar "]');
+  await page.locator('.leaflet-marker-icon[title="Lugar Beta"]').click();
+  assert.deepEqual(await validPins.evaluateAll(pins => pins.map(pin => pin.title).sort()),
+    ['Lugar Alfa', 'Lugar Beta', 'Lugar Gamma']);
+  assert.equal(await page.locator('.leaflet-marker-icon[title^="Ubicación inválida"]').count(), 0);
   await page.getByRole('heading', { name: 'Lugar Beta' }).waitFor();
   await page.getByRole('button', { name: 'Ver ficha del comercio' }).click();
   await page.waitForURL(`**/places/${SELECTED_ID}`);
   await page.getByRole('heading', { name: 'Lugar Beta', level: 1 }).waitFor({ timeout: 5000 });
   await page.getByText('Un lugar beta de prueba.', { exact: true }).waitFor();
   await page.getByText('Calle Beta 123', { exact: true }).waitFor();
-  await page.waitForTimeout(500);
   await mkdir('artifacts', { recursive: true });
   await page.screenshot({ path: 'artifacts/ficha-remota.png', fullPage: true });
+  assert.deepEqual(errors, []);
+});
 
+test('conserva la ficha local y maneja IDs inválidos o inexistentes', async t => {
+  const { page, errors } = await openPage(t);
   await page.goto(`${PREVIEW_URL}/places/cafe-nomada`, { waitUntil: 'networkidle' });
   await page.getByRole('heading', { name: 'Café Nómada', level: 1 }).waitFor();
 
-  await page.goto(`${PREVIEW_URL}/places/99999999-9999-4999-8999-999999999999`, {
-    waitUntil: 'domcontentloaded',
-  });
-  await page.getByRole('heading', { name: 'Lugar no encontrado', level: 1 }).waitFor();
-
+  for (const id of ['id-invalido', '99999999-9999-4999-8999-999999999999']) {
+    await page.goto(`${PREVIEW_URL}/places/${id}`, { waitUntil: 'domcontentloaded' });
+    await page.getByRole('heading', { name: 'Lugar no encontrado', level: 1 }).waitFor();
+  }
   assert.deepEqual(errors, []);
-  console.log('Éxito: ficha remota, ficha local y estado no encontrado.');
-} finally {
-  await browser.close();
-}
+});
+
+test('avisa si falla el fondo del mapa y permite seguir usando los pines', async t => {
+  const { page, errors } = await openPage(t);
+  let tilesAvailable = false;
+  await page.route(tiles, route => tilesAvailable ? fulfillTile(route) : route.abort());
+
+  await page.goto(`${PREVIEW_URL}/map`);
+  const warning = page.getByRole('status').filter({ hasText: 'No se pudo cargar parte del fondo del mapa' });
+  await warning.waitFor();
+  await page.locator('.leaflet-marker-icon[title="Lugar Beta"]').click();
+  await page.getByRole('heading', { name: 'Lugar Beta', level: 3 }).waitFor();
+  assert.equal(await page.getByRole('button', { name: 'Ver ficha del comercio' }).isEnabled(), true);
+
+  tilesAvailable = true;
+  await page.getByRole('button', { name: 'Zoom in' }).click();
+  await page.locator('img.leaflet-tile-loaded').first().waitFor();
+  await warning.waitFor({ state: 'hidden' });
+  await page.getByRole('button', { name: 'Ver ficha del comercio' }).click();
+  await page.waitForURL(`**/places/${SELECTED_ID}`);
+  await page.getByRole('heading', { name: 'Lugar Beta', level: 1 }).waitFor();
+  assert.deepEqual(errors, []);
+});

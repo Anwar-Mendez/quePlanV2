@@ -32,8 +32,9 @@ requiere permisos nativos Android en la plataforma.
 
 `scripts/geolocation-smoke.mjs` corre en el check `catalogo-web` y simula las
 respuestas del navegador y del puente de Capacitor. Comprueba el permiso
-concedido, el denegado, la espera agotada, la consulta del catálogo y la
-selección manual de una zona. GitHub Actions conserva las capturas de la prueba.
+concedido, el denegado, la espera agotada y el servicio de ubicación desactivado.
+En cada caso verifica la consulta del catálogo y la selección manual de una zona.
+GitHub Actions conserva las capturas de la prueba.
 
 Queda pendiente comprobar el diálogo y la posición en un Android físico:
 

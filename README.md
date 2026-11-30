@@ -102,7 +102,7 @@ Después se crea un Pull Request de esa rama hacia `main`, se adjuntan evidencia
 
 Los PR hacia `main` ejecutan dos checks de GitHub Actions:
 
-- [`catalogo-web`](.github/workflows/catalog-ci.yml) ejecuta `npm ci`, `npm run typecheck`, `npm run build` y `node scripts/catalog-smoke.mjs` contra la compilación servida por `npm run preview`. Usa Ubuntu 24.04 por compatibilidad con Playwright 1.56.1.
+- [`catalogo-web`](.github/workflows/catalog-ci.yml) ejecuta `npm ci`, `npm run typecheck` y `npm run build`. Con Playwright verifica el catálogo, los pines, las fichas y los estados de GPS con la compilación servida por `npm run preview`. También comprueba la búsqueda híbrida. Usa Ubuntu 24.04 por compatibilidad con Playwright 1.56.1.
 - [`android-debug`](.github/workflows/android-catalog-ci.yml) ejecuta `npm ci`, `npm run android:init`, comprueba los permisos del manifiesto y ejecuta `./gradlew --no-daemon assembleDebug` desde `android/`. El APK se guarda en los artefactos de la ejecución.
 
 Puedes ver el estado con `gh pr checks <número-del-PR>` y abrir las ejecuciones desde la pestaña **Checks** del PR.

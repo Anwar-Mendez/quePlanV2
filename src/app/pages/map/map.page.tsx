@@ -15,6 +15,7 @@ export default function MapPage() {
   const [place, setPlace] = useState<PlaceMarker | null>(null);
   const [loadingPlaces, setLoadingPlaces] = useState(true);
   const [placesError, setPlacesError] = useState(false);
+  const [hasTileErrors, setHasTileErrors] = useState(false);
   const router = useIonRouter();
 
   const openBusiness = () => {
@@ -65,7 +66,14 @@ export default function MapPage() {
               setPlacesError(true);
             }}
             onPlaceSelect={setPlace}
+            onTileErrorChange={setHasTileErrors}
           />
+
+          {hasTileErrors && (
+            <p className={styles.legend} role="status">
+              No se pudo cargar parte del fondo del mapa. Puedes seguir consultando las fichas.
+            </p>
+          )}
 
           <p className={styles.legend}>
             {mapDestinations.map((destination, index) => (

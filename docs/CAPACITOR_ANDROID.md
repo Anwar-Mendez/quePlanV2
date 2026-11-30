@@ -1,8 +1,7 @@
 # Preparación de Capacitor 8 para Android — QuéPlan!
 
 Este documento describe la configuración reproducible de la plataforma Android
-del prototipo Ionic React. Se usa la cuenta GitHub **ANDY-TONDERSON** para
-versionar los cambios en `catalogo-filtros-supabase2`.
+del prototipo Ionic React a partir de la rama `main`.
 
 ## Compatibilidad
 
@@ -19,7 +18,7 @@ y https://capacitorjs.com/docs/android
 ## Primera preparación (clonar el proyecto)
 
 ```bash
-git switch catalogo-filtros-supabase2
+git switch main
 npm ci
 npm run android:init
 npm run android:open
