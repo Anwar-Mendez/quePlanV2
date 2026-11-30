@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { describeLocationError, getDeviceLocation, type DeviceLocation } from '../../services/geolocation.service';
 import { IonButton, IonContent, IonInput, IonItem, IonList, IonPage, IonSelect, IonSelectOption, IonSpinner } from '@ionic/react';
 import PlaceCard from '../../components/place-card/place-card';
+import RecommendationResults from '../../components/recommendation-results/recommendation-results';
 import ThemeToggle from '../../components/theme-toggle/theme-toggle';
 import LocationSelector from '../../components/location-selector/location-selector';
 import SearchField from '../../components/search-field/search-field';
@@ -180,19 +181,7 @@ export default function TestPage() {
             <IonButton disabled={hybridLoading} onClick={() => { void runHybrid(); }}>Probar búsqueda híbrida</IonButton>
             {hybridLoading && <IonSpinner aria-label="Buscando por similitud" />}
             {hybridError && <p role="alert">{hybridError}</p>}
-            {hybrid && <div aria-label="Resultados híbridos">
-              <p role="status">{hybrid.modo === 'hibrido' ? 'Similitud vectorial real' : hybrid.modo === 'catalogo' ? 'Solo catálogo (sin similitud vectorial)' : 'Sin coincidencias híbridas'}</p>
-              {hybrid.motivo_fallback && <p>{hybrid.motivo_fallback}</p>}
-              <div className={styles.catalogGrid}>
-                {hybrid.resultados.map((place) => (
-                  <PlaceCard key={place.id} place={toCatalogCardPlace(place)}>
-                    <p className={styles.catalogMeta}>{place.similitud === null ? 'Sin puntuación vectorial' : `Similitud coseno: ${place.similitud.toFixed(4)}`}</p>
-                    {typeof place.score === 'number' && <p className={styles.catalogMeta}>Score híbrido: {place.score.toFixed(4)}</p>}
-                    {place.razones?.length ? <ul className={styles.catalogMeta}>{place.razones.map((reason) => <li key={reason}>{reason}</li>)}</ul> : null}
-                  </PlaceCard>
-                ))}
-              </div>
-            </div>}
+            {hybrid && <RecommendationResults result={hybrid} showDiagnostics />}
           </section>
           <section className={styles.section} aria-label="Resultados del catálogo">
             <SectionHeader title="Lugares del catálogo" />

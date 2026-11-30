@@ -131,12 +131,6 @@
   padding: var(--space-3) var(--space-4);
 }
 
-.catalogMeta {
-  margin: 0;
-  font-size: var(--font-size-sm);
-  color: var(--qp-text-secondary);
-}
-
 @media (min-width: 768px) {
   .catalogGrid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
