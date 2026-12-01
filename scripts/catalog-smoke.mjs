@@ -173,7 +173,7 @@ try {
       score: 0.9 - index * 0.1,
       razones: index === 1 ? [] : ['Intención registrada en el lugar.', 'Intención registrada en el lugar.', '  '],
     }));
-    let payload = { modo: 'hibrido', motivo_fallback: null, resultados: [ranked[0], ranked[0], ...ranked.slice(1)] };
+    let payload = { version_ranking: 2, modo: 'hibrido', motivo_fallback: null, resultados: ranked.slice(0, 3) };
     await recommendationPage.route('**/rest/v1/rpc/buscar_lugares_v2', route => route.fulfill({
       status: 200, contentType: 'application/json', body: JSON.stringify(initialPlaces),
     }));
@@ -196,19 +196,35 @@ try {
     await recommendationPage.setViewportSize({ width: 1280, height: 900 });
     await results.screenshot({ path: 'artifacts/recomendaciones-tovar-escritorio.png' });
 
-    payload = { modo: 'catalogo', motivo_fallback: 'sin_vector_consulta', resultados: ranked.map(place => ({ ...place, similitud: null, score: null })) };
+    payload = { version_ranking: 2, modo: 'catalogo', motivo_fallback: 'sin_vector_consulta', resultados: ranked.slice(0, 3).map(place => ({ ...place, similitud: null, score: null })) };
     await run.click();
     await results.getByText('3 opción(es) del catálogo, sin similitud vectorial', { exact: true }).waitFor();
     assert.equal(await results.getByRole('article').count(), 3);
     assert.equal(await results.getByText('Por qué coincide', { exact: true }).count(), 0);
     await results.getByText('Motivos del filtro', { exact: true }).first().waitFor();
 
-    payload = { modo: 'vacio', motivo_fallback: null, resultados: [] };
+    payload = { version_ranking: 2, modo: 'vacio', motivo_fallback: null, resultados: [] };
     await run.click();
     await results.getByText('No encontramos lugares para este contexto.', { exact: true }).waitFor();
     assert.equal(await results.getByRole('article').count(), 0);
+    // Rechazar respuestas que incumplan el contrato, sin mostrar tarjetas.
+    payload = { version_ranking: 2, modo: 'hibrido', motivo_fallback: null, resultados: [ranked[0], ranked[0]] };
+    await run.click();
+    await recommendationPage.getByRole('alert').filter({ hasText: 'Respuesta inesperada del recomendador.' }).waitFor();
+    assert.equal(await results.count(), 0);
+
+    payload = { version_ranking: 2, modo: 'hibrido', motivo_fallback: null, resultados: ranked };
+    await run.click();
+    await recommendationPage.getByRole('alert').filter({ hasText: 'Respuesta inesperada del recomendador.' }).waitFor();
+    assert.equal(await results.count(), 0);
+
+    // Una nueva petición válida debe recuperarse del error.
+    payload = { version_ranking: 2, modo: 'hibrido', motivo_fallback: null, resultados: ranked.slice(0, 3) };
+    await run.click();
+    await results.getByText('3 recomendación(es) según tu contexto', { exact: true }).waitFor();
+    assert.equal(await results.getByRole('article').count(), 3);
     assert.deepEqual(recommendationErrors, []);
-    console.log('Éxito: tarjetas de recomendaciones, orden, límite, motivos, fallback y vacío.');
+    console.log('Éxito: tarjetas, orden, límite, motivos, fallback, vacío, rechazo de respuestas inválidas y recuperación.');
   } finally {
     await recommendationPage.close();
   }
