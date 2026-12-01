@@ -8,14 +8,16 @@ import {
   useIonRouter,
   useIonViewWillEnter,
 } from '@ionic/react';
+import { searchOutline } from 'ionicons/icons';
 import BrandLogo from '../../components/brand-logo/brand-logo';
 import RecommendationResults from '../../components/recommendation-results/recommendation-results';
 import SurpriseCard, { type SurprisePlace } from '../../components/surprise-card/surprise-card';
 import { toCatalogCardPlace } from '../../data/catalog-adapter';
-import { companions } from '../../data/plan-options';
 import type { CatalogPlace } from '../../services/catalog.service';
 import {
+  describePlanFilters,
   loadPlanPreferences,
+  samePlanPreferences,
   toCatalogFilters,
   type PlanPreferences,
 } from '../../services/plan-preferences.service';
@@ -24,11 +26,6 @@ import { buildSurpriseReason, pickSurprisePlace } from '../../services/surprise.
 import styles from './what-plan.module.css';
 
 type PlanStatus = 'loading' | 'error' | 'ready';
-
-function samePreferences(a: PlanPreferences, b: PlanPreferences): boolean {
-  return a.profile === b.profile && a.companion === b.companion
-    && a.intention === b.intention && a.budget === b.budget;
-}
 
 export default function WhatPlanPage() {
   const router = useIonRouter();
@@ -47,7 +44,7 @@ export default function WhatPlanPage() {
       router.push('/profile', 'none', 'replace');
       return;
     }
-    setPreferences((current) => (current && samePreferences(current, saved) ? current : saved));
+    setPreferences((current) => (current && samePlanPreferences(current, saved) ? current : saved));
   });
 
   useEffect(() => {
@@ -90,7 +87,7 @@ export default function WhatPlanPage() {
     if (data && surprise) setSurprise(pickSurprisePlace(data.pool, recommendedIds, surprise.id));
   };
 
-  const companionIcon = companions.find((option) => option.label === preferences?.companion)?.icon;
+  const filterLabels = preferences ? describePlanFilters(preferences) : [];
   const isEmpty = status === 'ready' && data !== null
     && data.recommendations.resultados.length === 0 && data.pool.length === 0;
 
@@ -119,7 +116,7 @@ export default function WhatPlanPage() {
       return (
         <div className={styles.feedback}>
           <p className={styles.feedbackText}>
-            No hay lugares para tu contexto todavía. Prueba con otra compañía, intención o presupuesto.
+            No hay lugares para tu contexto todavía. Prueba quitando algún filtro o con otro presupuesto.
           </p>
           <IonButton size="small" fill="outline" onClick={editPreferences}>
             Editar preferencias
@@ -156,17 +153,26 @@ export default function WhatPlanPage() {
 
             <section className={styles.summary} aria-label="Resumen de tu plan">
               <div className={styles.summaryHeader}>
-                <p className={styles.summaryContext}>
-                  {companionIcon && <IonIcon icon={companionIcon} className={styles.summaryIcon} aria-hidden="true" />}
-                  {preferences.companion}
-                  <span className={styles.separator} aria-hidden="true">·</span>
-                  {preferences.intention}
-                </p>
+                <p className={styles.summaryTitle}>Tus filtros</p>
                 <IonButton fill="clear" size="small" className={styles.edit} onClick={editPreferences}>
                   Editar
                 </IonButton>
               </div>
-              <p className={styles.summaryBudget}>Presupuesto: {preferences.budget} MXN</p>
+              {filterLabels.length > 0 || preferences.query ? (
+                <ul className={styles.chips}>
+                  {filterLabels.map((label) => (
+                    <li key={label} className={styles.chip}>{label}</li>
+                  ))}
+                  {preferences.query && (
+                    <li className={`${styles.chip} ${styles.chipQuery}`}>
+                      <IonIcon icon={searchOutline} aria-hidden="true" />
+                      “{preferences.query}”
+                    </li>
+                  )}
+                </ul>
+              ) : (
+                <p className={styles.summaryEmpty}>Sin filtros: todo el catálogo</p>
+              )}
             </section>
 
             <div aria-busy={status === 'loading'}>{renderRecommendations()}</div>

@@ -1,5 +1,5 @@
 import type { CatalogPlace } from './catalog.service';
-import type { PlanPreferences } from './plan-preferences.service';
+import { describePlanFilters, type PlanPreferences } from './plan-preferences.service';
 
 /**
  * Elige un lugar "sorpresa" del catálogo ya filtrado con las preferencias del usuario.
@@ -19,6 +19,9 @@ export function pickSurprisePlace(
 }
 
 /** Motivo mostrado bajo el lugar sorpresa. */
-export function buildSurpriseReason({ profile, budget }: PlanPreferences): string {
-  return `Coincide con tu perfil (${profile.toLowerCase()}) y tu presupuesto (${budget}).`;
+export function buildSurpriseReason(preferences: PlanPreferences): string {
+  const filters = describePlanFilters(preferences).map((label) => label.toLowerCase());
+  return filters.length > 0
+    ? `Coincide con tus filtros: ${filters.join(' · ')}.`
+    : 'Elegida al azar del catálogo.';
 }

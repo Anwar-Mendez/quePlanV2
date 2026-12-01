@@ -1,5 +1,16 @@
-import { CATALOG_AUDIENCES, CATALOG_COMPANIONS, CATALOG_INTENTIONS } from '../data/catalog-options';
-import { matchesBudget, searchCatalog, type CatalogFilters, type CatalogPlace } from './catalog.service';
+import {
+  CATALOG_AUDIENCES,
+  CATALOG_CATEGORIES,
+  CATALOG_COMPANIONS,
+  CATALOG_INTENTIONS,
+} from '../data/catalog-options';
+import {
+  matchesBudget,
+  matchesCatalogText,
+  searchCatalog,
+  type CatalogFilters,
+  type CatalogPlace,
+} from './catalog.service';
 import { searchHybrid, type HybridPlace, type HybridResult } from './hybrid-search.service';
 
 /** Recomendaciones que ve el usuario (máximo 3) y lugares candidatos para «Sorpréndeme». */
@@ -17,6 +28,14 @@ function labelFor(options: ReadonlyArray<readonly [string, string]>, slug: strin
 /** Motivos del respaldo V2: solo afirma lo que el propio lugar confirma en sus datos. */
 export function buildFilterReasons(place: CatalogPlace, filters: CatalogFilters): string[] {
   const reasons: string[] = [];
+  const query = filters.query?.trim();
+  if (query && matchesCatalogText(place, query)) {
+    reasons.push(`Menciona «${query}» en su ficha.`);
+  }
+  const category = labelFor(CATALOG_CATEGORIES, filters.category);
+  if (category && filters.category && place.categorias_slugs.includes(filters.category)) {
+    reasons.push(`Categoría: ${category.toLowerCase()}.`);
+  }
   const intention = labelFor(CATALOG_INTENTIONS, filters.intention);
   if (intention && filters.intention && place.etiquetas_slugs.includes(filters.intention)) {
     reasons.push(`Encaja con tu intención: ${intention.toLowerCase()}.`);
@@ -35,9 +54,17 @@ export function buildFilterReasons(place: CatalogPlace, filters: CatalogFilters)
   return reasons;
 }
 
+/** Con texto, sube primero (orden estable) los lugares que lo mencionan; no descarta ninguno. */
+function prioritizeTextMatches(places: CatalogPlace[], query: string | undefined): CatalogPlace[] {
+  if (!query?.trim()) return places;
+  const matching = places.filter((place) => matchesCatalogText(place, query));
+  return [...matching, ...places.filter((place) => !matching.includes(place))];
+}
+
 /** Convierte resultados V2 al contrato que pinta `RecommendationResults`, sin similitud vectorial. */
 function catalogFallback(places: CatalogPlace[], filters: CatalogFilters): HybridResult {
-  const resultados: HybridPlace[] = places.slice(0, RECOMMENDATION_LIMIT).map((place) => ({
+  const ranked = prioritizeTextMatches(places, filters.query);
+  const resultados: HybridPlace[] = ranked.slice(0, RECOMMENDATION_LIMIT).map((place) => ({
     ...place,
     similitud: null,
     score: null,
@@ -57,6 +84,8 @@ function isAbort(reason: unknown, signal?: AbortSignal): boolean {
 
 /**
  * Plan: búsqueda híbrida (ranking V2 con motivos) y catálogo V2 en paralelo.
+ * El texto libre solo va a la híbrida: `searchCatalog` lo filtraría en local y vaciaría el pool
+ * con palabras semánticas («mar»), así que V2 se consulta sin `query`.
  * Si la híbrida falla (cuota, red, respuesta), las recomendaciones salen del catálogo V2.
  * Cada llamada consume cuota global de la híbrida: el llamador debe evitar repetirla sin cambios.
  */
@@ -64,9 +93,10 @@ export async function loadPlanRecommendations(
   filters: CatalogFilters,
   signal?: AbortSignal,
 ): Promise<PlanRecommendations> {
+  const { query: _query, ...structured } = filters;
   const [hybrid, catalog] = await Promise.allSettled([
     searchHybrid(filters, RECOMMENDATION_LIMIT, signal),
-    searchCatalog(filters, signal),
+    searchCatalog(structured, signal),
   ]);
 
   if (signal?.aborted) throw new DOMException('Búsqueda cancelada.', 'AbortError');
