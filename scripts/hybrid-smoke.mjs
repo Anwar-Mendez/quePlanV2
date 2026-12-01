@@ -1,3 +1,4 @@
+import './hybrid-transport-smoke.mjs';
 import assert from 'node:assert/strict';
 const url = process.env.VITE_SUPABASE_URL;
 const key = process.env.VITE_SUPABASE_PUBLISHABLE_KEY;
