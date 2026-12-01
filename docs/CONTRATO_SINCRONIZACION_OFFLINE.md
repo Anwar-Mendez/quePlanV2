@@ -74,7 +74,7 @@ type PendingPlanV1 = {
 
 Backoff sugerido: 5 s, 15 s, 60 s, 120 s entre intentos, con pequeña variación aleatoria; tras el quinto fallo, detener automatismo. Nunca reintentar en bucle con red inestable. La cuota actual es global (30/minuto y 500/día UTC).
 
-**Punto de integración:** searchHybrid actualmente lanza Error genérico y no preserva el status HTTP. Para aplicar esta tabla, Anwar/Abad deben exponer un error tipado con status y Retry-After desde el servicio (preservando mensajes existentes), o un transporte compartido equivalente. No distinguir errores mediante comparación de mensajes traducidos. Este documento no implementa el almacenamiento ni los handlers de Ionic; son las tareas separadas https://trello.com/c/9jOsY87a y https://trello.com/c/Tvk1H0NA.
+**Punto de integración:** el servicio exporta `HybridSearchError` con `kind`, `status` (null sin HTTP), `retryable` y `retryAfterMs` (null si el encabezado no está disponible). Anwar/Abad deben usar estos campos, no comparar mensajes de UI. El servicio no reintenta por sí solo: el procesador de cola controla timeout, backoff y máximo de intentos. Un abort explícito no se reintenta automáticamente; un timeout sí. Si CORS no expone Retry-After o la API no lo devuelve, utilizar el backoff local, mínimo 60 s para 429. Una respuesta 200 de versión incorrecta, IDs duplicados o modos/puntuaciones inconsistentes se rechaza como error de contrato. Este documento no implementa el almacenamiento ni los handlers de Ionic; son las tareas separadas https://trello.com/c/9jOsY87a y https://trello.com/c/Tvk1H0NA.
 
 ## 4. Evidencia real del backend — 30/11/2026, Cancún
 
@@ -178,4 +178,10 @@ Prueba de Anwar/Abad/Bryan en Android:
 5. Primera apertura offline sin caché: aviso explícito, no datos simulados. Denegar GPS y confirmar que la solicitud estructurada aún funciona.
 6. Verificar que no se persisten texto libre, GPS, claves ni identificadores de cuenta y que los datos caducan.
 
-Estado de esta tarjeta: contrato propuesto y comprobaciones SQL/metadatos efectuadas; revisión del equipo, CI, prueba HTTP y QA de integración pendientes. No marcar Hecho antes de validar.
+## 6. Decisión aceptada y seguimiento
+
+Se acepta la estrategia de solicitud local y reenvío al recomendador existente, sin registro durable de negocio en Supabase. No se requiere nueva tabla para esta actividad. Esta decisión del proyecto no constituye confirmación del docente.
+
+El PR #53 fue integrado en main. GitHub Actions completó [catálogo web, typecheck, build, ranking y smoke HTTP real](https://github.com/ANDY-TONDERSON/quePlan/actions/runs/46551922208) y [compilación Android debug](https://github.com/ANDY-TONDERSON/quePlan/actions/runs/46551923688) con éxito. La limitación DNS del entorno original queda superada mediante CI. No se encontró una aprobación independiente registrada en el PR #53. La prueba Android de desconexión/reconexión sigue correspondiendo a Anwar/Abad/Bryan.
+
+Esta revisión incorpora transporte con errores tipados y smoke sin red (`node scripts/hybrid-transport-smoke.mjs`), ejecutado también al inicio de `scripts/hybrid-smoke.mjs`. El nuevo PR debe tener revisión y checks verdes; no equivale a la implementación de la cola ni del filtro por zona.
