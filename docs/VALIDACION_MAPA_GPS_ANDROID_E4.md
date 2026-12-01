@@ -2,7 +2,7 @@
 
 [Tarjeta de Trello](https://trello.com/c/d6UYWBzU)
 
-## Versión para la prueba
+## APK de referencia del 30 de noviembre
 
 - [APK de depuración](https://github.com/ANDY-TONDERSON/quePlan/actions/runs/46434288262/artifacts/15385872836) generada por el [PR #39](https://github.com/ANDY-TONDERSON/quePlan/pull/39). El código de `f4ac11b` coincide con el de `main` en `0b40ec4`.
 - Paquete `com.queplan.app`, versión `1.0` (código `1`), Android 7.0 o superior (API 24).
@@ -19,7 +19,7 @@
 
 ## Prueba en teléfono Android
 
-Descomprimir el artefacto e instalar `app-debug.apk`. Si se usa ADB, conectar un solo teléfono, aceptar la depuración USB y ejecutar desde la carpeta de la APK:
+Para validar un cambio, descargar la APK de la ejecución de **Android - catalogo ANDY** del PR correspondiente o compilar con `npm run android:init` y `./gradlew assembleDebug` desde `android/`. Usar el mismo commit para la compilación y para registrar la evidencia. Si se usa ADB, conectar un solo teléfono, aceptar la depuración USB y ejecutar desde la carpeta de la APK:
 
 ```bash
 adb devices
@@ -32,9 +32,22 @@ Si el teléfono tiene una instalación firmada con otra clave, usar otro disposi
 | Caso | Resultado esperado | Resultado en dispositivo |
 | --- | --- | --- |
 | Abrir y explorar el mapa antes de pedir ubicación | Las teselas de OpenStreetMap y los pines se cargan. Funciona desplazar el mapa y cambiar el zoom. No aparece un diálogo de permisos. | Pendiente |
-| Conceder ubicación aproximada desde **Mapa → Catálogo y ubicación** | La solicitud finaliza, muestra coordenadas coherentes con la zona de prueba y una precisión estimada. La pantalla sigue respondiendo. | Pendiente |
-| Denegar el permiso después de revocarlo en los ajustes de la app | Se muestra el aviso. **Buscar lugares** devuelve resultados y **Elegir zona en el mapa** permite centrar otra zona. | Pendiente |
+| Conceder ubicación precisa desde **Mapa → Ver mi ubicación** | Aparecen el punto, su círculo de precisión y las coordenadas que devuelve el teléfono. El mapa queda centrado en ese punto. | Pendiente |
+| Conceder solo ubicación aproximada en Android 12 o superior | Se muestra la ubicación que devolvió el sistema y el zoom permite ver el círculo de precisión. Volver a tocar **Ver mi ubicación** reutiliza ese permiso sin abrir otro diálogo. | Pendiente |
+| Denegar el permiso después de revocarlo en los ajustes de la app | Se muestra el aviso y el botón **Reintentar ubicación**. Se puede elegir una zona manualmente y abrir **Catálogo y ubicación** para buscar lugares. | Pendiente |
 | Desactivar la ubicación del sistema y volver a solicitarla | Si Android pide activarla, cancelar. El aviso ofrece una salida y se puede volver al mapa y al catálogo. | Pendiente |
+| Seleccionar una zona mientras se obtiene el GPS | El mapa centra la zona seleccionada. Si la lectura llega después, la vista permanece en esa zona. | Pendiente |
 | Abrir dos fichas desde sus pines y volver al mapa | El nombre de cada ficha coincide con el pin seleccionado. Se puede volver al mapa sin bloqueos ni cierres inesperados. | Pendiente |
 
 Registrar modelo, versión de Android, red utilizada y resultado por caso. Guardar capturas del mapa, las dos fichas y los estados del GPS permitido y denegado. Si se comparte una captura con coordenadas personales, ocultarlas primero. Si aparece un bloqueo o cierre, incluir los pasos de reproducción y el error de la app en la evidencia.
+
+## Regresión automatizada
+
+Con las variables públicas de `.env.example` configuradas, instalar las dependencias, compilar y ejecutar `npm run preview -- --host 127.0.0.1 --port 4173`. En otra terminal, con Playwright y Chromium disponibles, correr:
+
+```bash
+node scripts/geolocation-smoke.mjs
+node --test scripts/place-detail-smoke.mjs
+```
+
+La primera prueba simula las respuestas del puente de Capacitor y guarda capturas `artifacts/gps-mapa-*.png`. La segunda verifica la navegación desde los pines, la ficha que corresponde a cada ID y el acceso a las fichas si fallan las teselas. Las pruebas de navegador se pueden repetir sin un teléfono y la tabla anterior registra la validación con el GPS del dispositivo.

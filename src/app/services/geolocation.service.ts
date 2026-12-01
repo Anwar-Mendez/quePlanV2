@@ -20,24 +20,28 @@ export class LocationPermissionDeniedError extends Error {
  * Sin seguimiento en segundo plano, sin almacenamiento y sin envío a Supabase.
  */
 export async function getDeviceLocation(precise = false): Promise<DeviceLocation> {
+  let enableHighAccuracy = precise;
   if (Capacitor.isNativePlatform()) {
     const current = await Geolocation.checkPermissions();
     if (current.coarseLocation === 'denied' && current.location === 'denied') {
       throw new LocationPermissionDeniedError();
     }
 
-    const permissions = current.location === 'granted' || (!precise && current.coarseLocation === 'granted')
+    const permissions = current.location === 'granted' || current.coarseLocation === 'granted'
       ? current
       : await Geolocation.requestPermissions({ permissions: [precise ? 'location' : 'coarseLocation'] });
 
     if (permissions.coarseLocation !== 'granted' && permissions.location !== 'granted') {
       throw new LocationPermissionDeniedError();
     }
+
+    // En Android, activar alta precisión con solo el permiso aproximado vuelve a pedir permiso.
+    enableHighAccuracy = precise && permissions.location === 'granted';
   }
 
   // En web, el navegador pide el permiso al solicitar la posición.
   const position = await Geolocation.getCurrentPosition({
-    enableHighAccuracy: precise,
+    enableHighAccuracy,
     timeout: 15000,
     maximumAge: precise ? 0 : 60000,
   });
