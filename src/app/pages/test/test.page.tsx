@@ -20,6 +20,31 @@ const initialFilters: CatalogFilters = {
   maxBudget: 400,
 };
 
+interface ChipGroupProps {
+  label: string;
+  name: string;
+  options: ReadonlyArray<readonly [string, string]>;
+  value: string;
+  onChange: (value: string) => void;
+}
+
+function ChipGroup({ label, name, options, value, onChange }: ChipGroupProps) {
+  return (
+    <fieldset className={styles.chipGroup}>
+      <legend>{label}</legend>
+      <div className={styles.chipRow}>
+        {options.map(([key, text]) => (
+          <label key={key} className={styles.chip}>
+            <input type="radio" name={name} value={key} checked={value === key}
+              onChange={() => onChange(key)} />
+            <span>{text}</span>
+          </label>
+        ))}
+      </div>
+    </fieldset>
+  );
+}
+
 export default function TestPage() {
   const [filters, setFilters] = useState<CatalogFilters>(initialFilters);
   const [applied, setApplied] = useState<CatalogFilters>(initialFilters);
@@ -133,12 +158,8 @@ export default function TestPage() {
           </section>
           <section className={styles.catalogFilters} aria-label="Filtros del catálogo">
             <IonList>
-              <IonItem><IonSelect label="Perfil" labelPlacement="stacked" value={filters.audience ?? ''}
-                onIonChange={(event) => change('audience', event.detail.value)}>
-                <IonSelectOption value="">Todos</IonSelectOption>
-                <IonSelectOption value="residente">Residente</IonSelectOption>
-                <IonSelectOption value="turista">Turista</IonSelectOption>
-              </IonSelect></IonItem>
+              <ChipGroup label="Perfil" name="audience" value={filters.audience ?? ''}
+                options={[["","Todos"],["residente","Residente"],["turista","Turista"]]} onChange={(value) => change('audience', value)} />
               <IonItem><IonSelect label="Categoría" labelPlacement="stacked" value={filters.category ?? ''}
                 onIonChange={(event) => change('category', event.detail.value)}>
                 <IonSelectOption value="">Todas</IonSelectOption>
@@ -148,12 +169,8 @@ export default function TestPage() {
                 <IonSelectOption value="experiencias-creativas">Experiencias creativas</IonSelectOption>
                 <IonSelectOption value="naturaleza-aventura">Naturaleza y aventura</IonSelectOption>
               </IonSelect></IonItem>
-              <IonItem><IonSelect label="Compañía" labelPlacement="stacked" value={filters.company ?? ''}
-                onIonChange={(event) => change('company', event.detail.value)}>
-                <IonSelectOption value="">Cualquiera</IonSelectOption>
-                <IonSelectOption value="pareja">Pareja</IonSelectOption>
-                <IonSelectOption value="amigos">Amigos</IonSelectOption>
-              </IonSelect></IonItem>
+              <ChipGroup label="Compañía" name="company" value={filters.company ?? ''}
+                options={[["","Cualquiera"],["pareja","Pareja"],["amigos","Amigos"]]} onChange={(value) => change('company', value)} />
               <IonItem><IonSelect label="Intención" labelPlacement="stacked" value={filters.intention ?? ''}
                 onIonChange={(event) => change('intention', event.detail.value)}>
                 <IonSelectOption value="">Cualquiera</IonSelectOption>
@@ -161,10 +178,10 @@ export default function TestPage() {
                 <IonSelectOption value="relajarse">Relajarse</IonSelectOption>
                 <IonSelectOption value="crear-aprender">Crear y aprender</IonSelectOption>
               </IonSelect></IonItem>
-              <IonItem><IonInput type="number" min={0} label="Presupuesto mínimo (MXN)"
+              <IonItem className={styles.budgetField} lines="none"><IonInput inputmode="numeric" type="number" min={0} label="Presupuesto mínimo (MXN)"
                 labelPlacement="stacked" value={filters.minBudget ?? ''}
                 onIonInput={(event) => budget('minBudget', event.detail.value)} /></IonItem>
-              <IonItem><IonInput type="number" min={0} label="Presupuesto máximo (MXN)"
+              <IonItem className={styles.budgetField} lines="none"><IonInput inputmode="numeric" type="number" min={0} label="Presupuesto máximo (MXN)"
                 labelPlacement="stacked" value={filters.maxBudget ?? ''}
                 onIonInput={(event) => budget('maxBudget', event.detail.value)} /></IonItem>
             </IonList>
