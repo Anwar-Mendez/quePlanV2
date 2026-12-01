@@ -142,7 +142,7 @@
 /* Filtros */
 .filters {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: var(--space-2);
 }
 
@@ -162,10 +162,24 @@
   cursor: pointer;
 }
 
-.filterIcon {
+.filter:disabled {
+  cursor: default;
+  opacity: 0.5;
+}
+
+/* Filtro con valor elegido: mismo borde de selección que Perfil */
+.filterActive {
+  border-color: var(--qp-border-selected);
+  color: var(--qp-text-heading);
+}
+
+.reset {
+  color: var(--qp-text-link);
+}
+
+.resetIcon {
   flex: none;
-  font-size: var(--font-size-xs);
-  color: var(--qp-icon-default);
+  font-size: var(--font-size-sm);
 }
 
 /* IonSelect con apariencia de píldora: mismo borde, alto y tipografía que .filter */
@@ -183,6 +197,13 @@
 
 .filterSelect::part(wrapper) {
   justify-content: center;
+  min-width: 0;
+}
+
+/* Valores largos ("Comer y conversar") se recortan con elipsis dentro de la píldora */
+.filterSelect::part(container) {
+  min-width: 0;
+  overflow: hidden;
 }
 
 .filterSelect::part(inner) {
@@ -224,29 +245,11 @@
   margin-top: var(--space-2);
 }
 
-.sectionHeader {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-2);
-}
-
 .sectionTitle {
   margin: 0;
   font-size: var(--font-size-heading);
   font-weight: var(--font-weight-bold);
   color: var(--qp-text-heading);
-}
-
-.seeAll {
-  flex: none;
-  margin: 0;
-  --padding-start: var(--space-2);
-  --padding-end: 0;
-  --color: var(--qp-text-link);
-  text-transform: none;
-  font-size: var(--font-size-sm);
-  font-weight: var(--font-weight-semibold);
 }
 
 .list {
@@ -294,6 +297,10 @@
 
   .hero {
     aspect-ratio: 360 / 150;
+  }
+
+  .filters {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
   }
 
   .list {
