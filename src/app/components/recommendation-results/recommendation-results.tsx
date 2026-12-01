@@ -7,10 +7,12 @@ interface RecommendationResultsProps {
   result: HybridResult;
   /** Solo para la pantalla de QA, no para el flujo de usuario. */
   showDiagnostics?: boolean;
+  /** Sin margen lateral propio, para pantallas que ya aplican su padding. */
+  flush?: boolean;
 }
 
 /** Presentación de resultados existentes: no consulta, calcula ni reordena coincidencias. */
-export default function RecommendationResults({ result, showDiagnostics = false }: RecommendationResultsProps) {
+export default function RecommendationResults({ result, showDiagnostics = false, flush = false }: RecommendationResultsProps) {
   const seen = new Set<string>();
   const places = result.modo === 'vacio' ? [] : result.resultados.filter((place) => {
     if (seen.has(place.id)) return false;
@@ -20,7 +22,7 @@ export default function RecommendationResults({ result, showDiagnostics = false 
   const isHybrid = result.modo === 'hibrido';
 
   return (
-    <section className={styles.results} aria-label="Resultados de recomendaciones">
+    <section className={`${styles.results} ${flush ? styles.flush : ''}`} aria-label="Resultados de recomendaciones">
       <p className={styles.status} role="status">
         {places.length === 0
           ? 'No encontramos lugares para este contexto.'

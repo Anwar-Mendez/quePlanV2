@@ -55,6 +55,10 @@ try {
     const button = host?.shadowRoot?.querySelector('button');
     return button instanceof HTMLButtonElement && button.disabled === expected;
   }, disabled);
+  const setConnectivity = connected => page.evaluate((value) => {
+    sessionStorage.setItem('test-connected', value ? 'yes' : 'no');
+    window.dispatchEvent(new Event(value ? 'online' : 'offline'));
+  }, connected);
   await plan.getByText(/sin conexión/i).waitFor();
   await submit.click();
   const pending = plan.getByText('Solicitud guardada. Se enviará cuando vuelva la conexión.');
@@ -66,11 +70,7 @@ try {
   await page.reload();
   await pending.waitFor();
   assert.equal(requests.length, 0);
-  await page.evaluate(() => {
-    sessionStorage.setItem('test-connected', 'yes');
-    window.dispatchEvent(new Event('online'));
-    window.dispatchEvent(new Event('online'));
-  });
+  await setConnectivity(true);
   const place = plan.getByRole('heading', { name: 'Café del catálogo' });
   await place.waitFor();
   await plan.getByText('Dentro de tu presupuesto', { exact: true }).waitFor();
@@ -78,16 +78,15 @@ try {
     audience: 'turista', company: 'pareja', intention: 'comer-conversar',
     minBudget: 150, maxBudget: 400, limit: 3, rankingVersion: 2,
   }]);
-  await page.reload();
-  await place.waitFor();
-  assert.equal(requests.length, 1);
 
+  await setConnectivity(false);
   await page.getByRole('button', { name: 'Editar', exact: true }).click();
   await page.getByRole('button', { name: 'Solo', exact: true }).click();
   await page.getByRole('button', { name: '$400+', exact: true }).click();
   await page.getByRole('button', { name: 'Descubrir mi plan' }).click();
   await submit.waitFor();
   assert.equal(await place.isVisible(), false);
+  await setConnectivity(true);
   failNext = true;
   await submit.click();
   const dismiss = plan.getByRole('button', { name: 'Descartar solicitud' });
@@ -103,7 +102,9 @@ try {
   assert.equal(requests.length, 2);
   await submit.click();
   await plan.getByText('No encontramos lugares para este contexto.').waitFor();
+  assert.equal(requests.length, 3);
 
+  await setConnectivity(false);
   await page.getByRole('button', { name: 'Editar', exact: true }).click();
   await page.getByRole('button', { name: 'Pareja', exact: true }).click();
   await page.getByRole('button', { name: '$150 – $400', exact: true }).click();

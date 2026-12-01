@@ -18,3 +18,25 @@ export const BUDGET_OPTIONS: ReadonlyArray<readonly [maxBudget: number, label: s
   [500, 'Hasta $500'],
   [1000, 'Hasta $1,000'],
 ];
+
+/** Slugs de `public.etiquetas` tipo `intencion` que acepta la búsqueda. */
+export const CATALOG_INTENTIONS: ReadonlyArray<readonly [slug: string, label: string]> = [
+  ['comer-conversar', 'Comer y conversar'],
+  ['relajarse', 'Relajarse'],
+  ['crear-aprender', 'Crear y aprender'],
+  ['explorar', 'Explorar'],
+];
+
+/** Slugs de `public.etiquetas` tipo `compania` que acepta la búsqueda. */
+export const CATALOG_COMPANIONS: ReadonlyArray<readonly [slug: string, label: string]> = [
+  ['pareja', 'Pareja'],
+  ['amigos', 'Amigos'],
+  ['solo', 'Solo'],
+  ['familia', 'Familia'],
+];
+
+/** Valores de `p_publico_objetivo`; V2 incluye siempre los lugares para `ambos`. */
+export const CATALOG_AUDIENCES: ReadonlyArray<readonly ['residente' | 'turista', string]> = [
+  ['residente', 'Residente'],
+  ['turista', 'Visitante'],
+];

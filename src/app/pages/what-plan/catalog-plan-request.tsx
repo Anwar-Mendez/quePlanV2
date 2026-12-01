@@ -5,23 +5,8 @@ import type { CatalogFilters } from '../../services/catalog.service';
 import {
   dismissOfflinePlan, getOfflinePlans, submitOfflinePlan, subscribeOfflinePlans,
 } from '../../services/offline-plan.service';
-import type { PlanPreferences } from '../../services/plan-preferences.service';
+import { toCatalogFilters, type PlanPreferences } from '../../services/plan-preferences.service';
 import styles from './what-plan.module.css';
-
-const intentionSlugs: Record<string, string> = {
-  'Comer y conversar': 'comer-conversar',
-  'Relajarte': 'relajarse',
-  'Explorar': 'explorar',
-};
-
-function filtersForPlan(preferences: PlanPreferences): CatalogFilters {
-  return {
-    audience: preferences.profile === 'Visitante' ? 'turista' : 'residente',
-    company: preferences.companion.toLowerCase(),
-    intention: intentionSlugs[preferences.intention],
-    ...(preferences.budget === '$400+' ? { minBudget: 400 } : { minBudget: 150, maxBudget: 400 }),
-  };
-}
 
 function sameContext(filters: CatalogFilters, other: CatalogFilters) {
   return filters.audience === other.audience && filters.company === other.company &&
@@ -34,7 +19,7 @@ export default function CatalogPlanRequest({ preferences }: { preferences: PlanP
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [selectedId, setSelectedId] = useState<string | null>(null);
-  const filters = filtersForPlan(preferences);
+  const filters = toCatalogFilters(preferences);
   const request = requests.find((item) => sameContext(filters, item.filters));
   const result = results.find((item) => sameContext(filters, item.filters) &&
     (!selectedId || item.requestId === selectedId))?.result;
@@ -80,7 +65,7 @@ export default function CatalogPlanRequest({ preferences }: { preferences: PlanP
         disabled={busy || request?.status === 'pending' || request?.status === 'sending'}>
         {request?.status === 'failed' ? 'Descartar solicitud' : 'Solicitar plan'}
       </IonButton>
-      {result && !request && !busy && <RecommendationResults result={result} />}
+      {result && !request && !busy && <RecommendationResults result={result} flush />}
     </section>
   );
 }

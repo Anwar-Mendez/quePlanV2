@@ -58,6 +58,21 @@ export function matchesCatalogText(place: CatalogPlace, query?: string): boolean
   return normalize(searchable).includes(term);
 }
 
+/**
+ * Misma regla que V2: con presupuesto activo, el lugar necesita precio registrado y su
+ * `precio_max_mxn` debe caer dentro del rango. Evita falsos positivos aunque el backend cambie.
+ */
+export function matchesBudget(
+  place: CatalogPlace,
+  { minBudget, maxBudget }: Pick<CatalogFilters, 'minBudget' | 'maxBudget'>,
+): boolean {
+  if (minBudget === undefined && maxBudget === undefined) return true;
+  const { precio_min_mxn: minimum, precio_max_mxn: maximum } = place;
+  if (typeof minimum !== 'number' || typeof maximum !== 'number') return false;
+  return (minBudget === undefined || maximum >= minBudget)
+    && (maxBudget === undefined || maximum <= maxBudget);
+}
+
 export async function searchCatalog(
   filters: CatalogFilters,
   signal?: AbortSignal,
@@ -101,5 +116,6 @@ export async function searchCatalog(
   if (!isCatalogList(data)) {
     throw new Error('Supabase devolvió una respuesta inesperada.');
   }
-  return data.filter((place) => matchesCatalogText(place, filters.query));
+  return data.filter((place) =>
+    matchesBudget(place, filters) && matchesCatalogText(place, filters.query));
 }

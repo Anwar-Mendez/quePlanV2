@@ -30,9 +30,27 @@ export const companionPhrase: Record<string, string> = {
   Familia: 'ir en familia',
 };
 
-/** Lugares de ejemplo (ids de data/places.ts) recomendados por intención, en orden de ranking. */
-export const intentionPlaces: Record<string, string[]> = {
-  'Comer y conversar': ['rincon-del-sol', 'cafe-nomada', 'mirador-de-los-suenos'],
-  Relajarte: ['jardin-del-mar', 'rincon-del-sol', 'mirador-de-los-suenos'],
-  Explorar: ['sendero-escondido', 'mirador-de-los-suenos', 'jardin-del-mar'],
+/** Slugs de Supabase para cada opción de Perfil (contrato `buscar_lugares_v2`). */
+export const profileSlug: Record<string, 'residente' | 'turista'> = {
+  Residente: 'residente',
+  Visitante: 'turista',
+};
+
+export const companionSlug: Record<string, string> = {
+  Solo: 'solo',
+  Pareja: 'pareja',
+  Amigos: 'amigos',
+  Familia: 'familia',
+};
+
+export const intentionSlug: Record<string, string> = {
+  'Comer y conversar': 'comer-conversar',
+  Relajarte: 'relajarse',
+  Explorar: 'explorar',
+};
+
+/** Rango por persona en MXN; V2 lo compara con `precio_max_mxn`. */
+export const budgetRange: Record<string, { min?: number; max?: number }> = {
+  '$150 – $400': { min: 150, max: 400 },
+  '$400+': { min: 400 },
 };

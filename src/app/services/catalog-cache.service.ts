@@ -93,8 +93,12 @@ async function loadWithCache<T>(cache: Cache<T>, key: string, load: () => Promis
   return { data, savedAt: null };
 }
 
-export async function loadHomeCatalog(filters: Pick<CatalogFilters, 'category' | 'maxBudget'>, signal: AbortSignal) {
-  const key = JSON.stringify([filters.category ?? null, filters.maxBudget ?? null]);
+export async function loadHomeCatalog(filters: CatalogFilters, signal: AbortSignal) {
+  const key = JSON.stringify([
+    filters.category ?? null, filters.company ?? null, filters.intention ?? null,
+    filters.audience ?? null, filters.minBudget ?? null, filters.maxBudget ?? null,
+    filters.query ?? null,
+  ]);
   const result = await loadWithCache(catalogCache, key, () => searchCatalog(filters, signal), signal);
   return { places: result.data ?? [], savedAt: result.savedAt };
 }

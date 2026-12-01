@@ -5,11 +5,14 @@ import type { PlaceCatalog } from '../../types/place';
 import { sceneByIllustration, TreasureArt } from '../scene-illustrations/scene-illustrations';
 import styles from './surprise-card.module.css';
 
+/** Basta con lo que comparten los datos locales y `toCatalogCardPlace`. */
+export type SurprisePlace = Pick<PlaceCatalog, 'id' | 'name' | 'illustration'>;
+
 interface SurpriseCardProps {
-  place: PlaceCatalog;
+  place: SurprisePlace;
   /** Por qué se eligió el lugar (p. ej. "Coincide con tu perfil…"). */
   reason: string;
-  onViewPlace: (place: PlaceCatalog) => void;
+  onViewPlace: (place: SurprisePlace) => void;
   onShuffle: () => void;
   className?: string;
 }
