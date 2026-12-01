@@ -60,6 +60,13 @@ jobs:
           node --test scripts/place-detail-smoke.mjs
           node scripts/geolocation-smoke.mjs
           node scripts/offline-plan-ui-smoke.mjs
+          node scripts/manual-usuario.mjs
+      - name: Publicar manual y sección 5
+        uses: actions/upload-artifact@v4
+        with:
+          name: queplan-manual-usuario
+          path: entrega-manual/
+          if-no-files-found: error
       - name: Prueba funcional búsqueda híbrida
         env:
           VITE_SUPABASE_URL: https://trwzekuhympmhtqejwui.supabase.co
