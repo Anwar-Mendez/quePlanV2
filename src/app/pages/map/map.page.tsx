@@ -26,9 +26,8 @@ export default function MapPage() {
   const pending = useRef(false);
 
   function clearLocation() {
+    // El puente no cancela una lectura puntual. Descarta su resultado y espera a que termine.
     request.current++;
-    pending.current = false;
-    setLocating(false);
     setLocation(null);
     setLocationError('');
   }
@@ -50,10 +49,8 @@ export default function MapPage() {
         setLocationError(describeLocationError(error));
       }
     } finally {
-      if (current === request.current) {
-        pending.current = false;
-        setLocating(false);
-      }
+      pending.current = false;
+      setLocating(false);
     }
   }
 
@@ -79,7 +76,7 @@ export default function MapPage() {
             <h1 className={styles.title}>Explora el mapa.</h1>
             <p className={styles.subtitle}>Quintana Roo - selecciona un destino</p>
             <IonButton disabled={locating} onClick={locate}>
-              {locating ? 'Buscando tu ubicación…' : 'Ver mi ubicación'}
+              {locating ? 'Buscando tu ubicación…' : locationError ? 'Reintentar ubicación' : 'Ver mi ubicación'}
             </IonButton>
             {location && <p role="status">Tu ubicación: {location.latitude.toFixed(5)}, {location.longitude.toFixed(5)} · Precisión aproximada: {Math.round(location.accuracyMeters)} m</p>}
             {locationError && <p role="alert">{locationError}</p>}
@@ -96,9 +93,9 @@ export default function MapPage() {
 
           <OsmMap
             className={styles.map}
+            destination={selected}
             location={location}
-            center={location ? [location.latitude, location.longitude] : [selected.lat, selected.lng]}
-            zoom={location ? 16 : MAP_INITIAL_ZOOM}
+            zoom={MAP_INITIAL_ZOOM}
             markers={mapDestinations}
             onPlacesLoad={(loaded) => {
               setPlace((current) => loaded.find(({ id }) => id === current?.id) ?? loaded[0] ?? null);
@@ -128,7 +125,7 @@ export default function MapPage() {
                   type="button"
                   className={`${styles.destination} ${!location && destination.id === selected.id ? styles.active : ''}`}
                   aria-pressed={!location && destination.id === selected.id}
-                  onClick={() => { clearLocation(); setSelected(destination); }}
+                  onClick={() => { clearLocation(); setSelected({ ...destination }); }}
                 >
                   {destination.name}
                 </button>

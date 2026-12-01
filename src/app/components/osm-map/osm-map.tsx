@@ -8,9 +8,10 @@ import styles from './osm-map.module.css';
 
 const TILE_URL = 'https://tile.openstreetmap.org/{z}/{x}/{y}.png';
 const ATTRIBUTION = '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors';
+const LOCATION_MAX_ZOOM = 16;
 
 interface OsmMapProps {
-  center: [number, number];
+  destination: MapDestination;
   location?: DeviceLocation | null;
   zoom: number;
   markers: MapDestination[];
@@ -28,11 +29,11 @@ interface OsmMapProps {
  * Mapa de OpenStreetMap (capa estándar) con marcadores decorativos de destinos
  * y pines de los lugares del catálogo que tienen `ubicacion`.
  */
-export default function OsmMap({ center, location, zoom, markers, className, onPlacesLoad, onPlacesError, onPlaceSelect, onTileErrorChange }: OsmMapProps) {
+export default function OsmMap({ destination, location, zoom, markers, className, onPlacesLoad, onPlacesError, onPlaceSelect, onTileErrorChange }: OsmMapProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<L.Map | null>(null);
-  const viewRef = useRef({ center, zoom });
-  viewRef.current = { center, zoom };
+  const viewRef = useRef({ destination, zoom });
+  viewRef.current = { destination, zoom };
   // Callbacks del padre en un ref para no recrear los pines cuando cambian.
   const callbacksRef = useRef({ onPlacesLoad, onPlacesError, onPlaceSelect, onTileErrorChange });
   callbacksRef.current = { onPlacesLoad, onPlacesError, onPlaceSelect, onTileErrorChange };
@@ -42,7 +43,8 @@ export default function OsmMap({ center, location, zoom, markers, className, onP
     const container = containerRef.current;
     if (!container) return;
 
-    const map = L.map(container, { center: viewRef.current.center, zoom: viewRef.current.zoom });
+    const { destination: initialDestination, zoom: initialZoom } = viewRef.current;
+    const map = L.map(container, { center: [initialDestination.lat, initialDestination.lng], zoom: initialZoom });
     const failedTiles = new Set<HTMLElement>();
     const clearTileError = ({ tile }: L.TileEvent) => {
       if (failedTiles.delete(tile) && failedTiles.size === 0) {
@@ -127,19 +129,25 @@ export default function OsmMap({ center, location, zoom, markers, className, onP
     if (!map || !location) return;
     const point: L.LatLngTuple = [location.latitude, location.longitude];
     const radius = L.circle(point, { radius: location.accuracyMeters, color: '#176aa1', weight: 1, fillOpacity: 0.1, interactive: false });
-    const marker = L.circleMarker(point, { radius: 8, color: '#fff', weight: 3, fillColor: '#176aa1', fillOpacity: 1 })
+    const marker = L.circleMarker(point, { radius: 8, color: '#fff', weight: 3, fillColor: '#176aa1', fillOpacity: 1, interactive: false })
       .bindTooltip('Tu ubicación', { permanent: true, direction: 'top' });
     const layer = L.layerGroup([radius, marker]).addTo(map);
     return () => { layer.remove(); };
   }, [location, markers]);
 
-  const [lat, lng] = center;
   useEffect(() => {
     const map = mapRef.current;
-    if (map && (!map.getCenter().equals([lat, lng]) || map.getZoom() !== zoom)) {
-      map.flyTo([lat, lng], zoom);
+    if (!map) return;
+
+    if (location) {
+      const point = L.latLng(location.latitude, location.longitude);
+      const bounds = point.toBounds(location.accuracyMeters * 2);
+      const fitZoom = map.getBoundsZoom(bounds, false, L.point(32, 32));
+      map.setView(point, Math.min(LOCATION_MAX_ZOOM, fitZoom), { animate: false });
+    } else {
+      map.setView([destination.lat, destination.lng], zoom, { animate: false });
     }
-  }, [lat, lng, zoom, location]);
+  }, [destination, zoom, location, markers]);
 
   return <div ref={containerRef} className={`${styles.map} ${className ?? ''}`} />;
 }

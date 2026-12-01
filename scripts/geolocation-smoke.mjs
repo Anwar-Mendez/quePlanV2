@@ -25,61 +25,70 @@ const place = {
 const executablePath = process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE;
 const browser = await chromium.launch(executablePath ? { executablePath } : {});
 
+async function simulateLocation(page, scenario, accuracy = 120) {
+  await page.addInitScript(({ scenario, accuracy }) => {
+    const position = {
+      coords: { latitude: scenario === 'android-invalid' ? 91 : 21.1338, longitude: -86.8513, accuracy },
+      timestamp: Date.now(),
+    };
+    window.locationCalls = [];
+    if (scenario === 'web') {
+      navigator.permissions.query = async () => ({ state: 'prompt' });
+      navigator.geolocation.getCurrentPosition = (success, _error, options) => {
+        window.locationCalls.push(['getCurrentPosition', options]);
+        window.finishLocation = () => success(position);
+      };
+      return;
+    }
+
+    // Simula las respuestas del puente Capacitor, sin depender del GPS del runner.
+    window.androidBridge = {};
+    window.Capacitor = {
+      PluginHeaders: [{
+        name: 'Geolocation',
+        methods: ['checkPermissions', 'requestPermissions', 'getCurrentPosition']
+          .map(name => ({ name, rtype: 'promise' })),
+      }],
+      nativePromise: async (plugin, method, options) => {
+        window.locationCalls.push([method, options]);
+        if (method === 'checkPermissions') {
+          if (scenario === 'android-disabled' && !window.gpsEnabled) throw { code: 'OS-PLUG-GLOC-0007' };
+          if (scenario === 'android-already-approximate') return { coarseLocation: 'granted', location: 'denied' };
+          return { coarseLocation: 'prompt', location: 'prompt' };
+        }
+        if (method === 'requestPermissions') {
+          return {
+            coarseLocation: scenario === 'android-denied' ? 'denied' : 'granted',
+            location: scenario === 'android-precise' ? 'granted' : 'denied',
+          };
+        }
+        if (method === 'getCurrentPosition') {
+          return new Promise((resolve, reject) => {
+            window.finishLocation = () => scenario === 'android-timeout'
+              ? reject({ code: 'OS-PLUG-GLOC-0010' })
+              : resolve(position);
+          });
+        }
+        throw new Error(`Método inesperado: ${plugin}.${method}`);
+      },
+    };
+  }, { scenario, accuracy });
+}
+
+async function mockCatalog(page) {
+  await page.route('**/rest/v1/rpc/buscar_lugares_v2', route => route.fulfill({ json: [place] }));
+  await page.route('**/rest/v1/lugares?**', route => route.fulfill({ json: [] }));
+  await page.route('https://tile.openstreetmap.org/**', route => route.abort());
+}
+
 try {
   await mkdir('artifacts', { recursive: true });
   for (const scenario of ['web', 'android-granted', 'android-denied', 'android-timeout', 'android-disabled']) {
     const page = await browser.newPage({ viewport: { width: 393, height: 852 } });
     const errors = [];
     page.on('pageerror', error => errors.push(error.message));
-    await page.route('**/rest/v1/rpc/buscar_lugares_v2', route => route.fulfill({ json: [place] }));
-    await page.route('**/rest/v1/lugares?**', route => route.fulfill({ json: [] }));
-    await page.route('https://tile.openstreetmap.org/**', route => route.abort());
-    await page.addInitScript((scenario) => {
-      const position = {
-        coords: { latitude: 21.1338, longitude: -86.8513, accuracy: 120 },
-        timestamp: Date.now(),
-      };
-      window.locationCalls = [];
-      if (scenario === 'web') {
-        navigator.permissions.query = async () => ({ state: 'prompt' });
-        navigator.geolocation.getCurrentPosition = (success, _error, options) => {
-          window.locationCalls.push(['getCurrentPosition', options]);
-          window.finishLocation = () => success(position);
-        };
-        return;
-      }
-
-      // Simula las respuestas del puente Capacitor, sin depender del GPS del runner.
-      window.androidBridge = {};
-      window.Capacitor = {
-        PluginHeaders: [{
-          name: 'Geolocation',
-          methods: ['checkPermissions', 'requestPermissions', 'getCurrentPosition']
-            .map(name => ({ name, rtype: 'promise' })),
-        }],
-        nativePromise: async (plugin, method, options) => {
-          window.locationCalls.push([method, options]);
-          if (method === 'checkPermissions') {
-            if (scenario === 'android-disabled' && !window.gpsEnabled) throw { code: 'OS-PLUG-GLOC-0007' };
-            return { coarseLocation: 'prompt', location: 'prompt' };
-          }
-          if (method === 'requestPermissions') {
-            return {
-              coarseLocation: scenario === 'android-denied' ? 'denied' : 'granted',
-              location: 'denied',
-            };
-          }
-          if (method === 'getCurrentPosition') {
-            return new Promise((resolve, reject) => {
-              window.finishLocation = () => scenario === 'android-timeout'
-                ? reject({ code: 'OS-PLUG-GLOC-0010' })
-                : resolve(position);
-            });
-          }
-          throw new Error(`Método inesperado: ${plugin}.${method}`);
-        },
-      };
-    }, scenario);
+    await mockCatalog(page);
+    await simulateLocation(page, scenario);
 
     try {
       await page.goto(baseUrl + '/map');
@@ -165,6 +174,99 @@ try {
       await page.close();
     }
   }
+
+  for (const [scenario, accuracy, error] of [
+    ['android-precise', 12],
+    ['android-granted', 3200],
+    ['android-already-approximate', 3200],
+    ['android-denied', 120, /permiso de ubicación denegado/i],
+    ['android-disabled', 120, /activa la ubicación del dispositivo/i],
+    ['android-timeout', 120, /no se obtuvo la ubicación a tiempo/i],
+    ['android-invalid', 120, /no pudimos obtener tu ubicación/i],
+  ]) {
+    const page = await browser.newPage({ viewport: { width: 393, height: 852 }, isMobile: true, hasTouch: true });
+    const errors = [];
+    page.on('pageerror', error => errors.push(error.message));
+    await mockCatalog(page);
+    await simulateLocation(page, scenario, accuracy);
+
+    try {
+      await page.goto(baseUrl + '/map');
+      assert.deepEqual(await page.evaluate(() => window.locationCalls), []);
+      await page.getByRole('button', { name: 'Ver mi ubicación' }).tap();
+      const requestsPosition = !['android-denied', 'android-disabled'].includes(scenario);
+      const zone = page.getByRole('button', { name: 'Playa del Carmen', exact: true })
+        .and(page.locator('button[aria-pressed]'));
+      const locationPin = page.locator('.leaflet-tooltip', { hasText: 'Tu ubicación' });
+
+      if (requestsPosition) {
+        await page.waitForFunction(() => typeof window.finishLocation === 'function');
+        await page.evaluate(() => window.finishLocation());
+      }
+
+      const calls = await page.evaluate(() => window.locationCalls);
+      const expectedMethods = ['checkPermissions'];
+      if (!['android-disabled', 'android-already-approximate'].includes(scenario)) {
+        expectedMethods.push('requestPermissions');
+      }
+      if (requestsPosition) expectedMethods.push('getCurrentPosition');
+      assert.deepEqual(calls.map(([method]) => method), expectedMethods);
+      if (expectedMethods.includes('requestPermissions')) {
+        assert.deepEqual(calls[1][1].permissions, ['location']);
+      }
+      if (requestsPosition) {
+        const options = calls.at(-1)[1];
+        assert.equal(options.enableHighAccuracy, scenario === 'android-precise');
+        assert.equal(options.maximumAge, 0);
+        assert.equal(options.timeout, 15000);
+      }
+
+      if (error) {
+        await page.getByRole('alert').filter({ hasText: error }).waitFor();
+        await page.locator('ion-button', { hasText: 'Reintentar ubicación' }).locator('button:enabled').waitFor();
+        assert.equal(await locationPin.count(), 0);
+      } else {
+        await page.getByRole('status').filter({ hasText: /21\.13380, -86\.85130/ })
+          .filter({ hasText: `${accuracy} m` }).waitFor();
+        await locationPin.waitFor();
+        if (accuracy === 3200) {
+          const fits = await page.locator('.leaflet-overlay-pane path').first().evaluate(circle => {
+            const radius = circle.getBoundingClientRect();
+            const map = circle.closest('.leaflet-container').getBoundingClientRect();
+            return radius.width > 16 && radius.width <= map.width && radius.height <= map.height;
+          });
+          assert.ok(fits, 'El círculo de precisión aproximada debe caber dentro del mapa');
+        }
+      }
+
+      await page.screenshot({ path: `artifacts/gps-mapa-${scenario}.png` });
+      await zone.tap();
+      assert.equal(await zone.getAttribute('aria-pressed'), 'true');
+      await locationPin.waitFor({ state: 'detached' });
+      assert.deepEqual(await page.evaluate(() => window.locationCalls), calls);
+
+      if (scenario === 'android-precise') {
+        await page.evaluate(() => { window.finishLocation = undefined; });
+        await page.getByRole('button', { name: 'Ver mi ubicación' }).tap();
+        await page.waitForFunction(() => typeof window.finishLocation === 'function');
+        await zone.tap();
+        assert.equal(await page.getByRole('button', { name: 'Buscando tu ubicación…' }).isDisabled(), true);
+        await page.evaluate(() => window.finishLocation());
+        await page.getByRole('button', { name: 'Ver mi ubicación' }).waitFor();
+        assert.equal(await locationPin.count(), 0);
+        assert.equal(await zone.getAttribute('aria-pressed'), 'true');
+      }
+
+      await page.getByText('Catálogo y ubicación', { exact: true }).tap();
+      await page.waitForURL(baseUrl + '/test');
+      await page.getByRole('heading', { name: place.nombre }).waitFor();
+      assert.deepEqual(errors, []);
+      console.log(`GPS en Mapa: ${scenario} correcto, catálogo y zonas disponibles.`);
+    } finally {
+      await page.close();
+    }
+  }
+
   // Comprueba en el build web la selección de la variante específica del WebView iOS.
   const iosPage = await browser.newPage();
   try {
