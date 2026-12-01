@@ -2,15 +2,15 @@
 
 ## Project Overview
 
-QuePlan! es un prototipo de app híbrida para descubrir lugares en Cancún, construido con Ionic React, React, TypeScript, Vite y Capacitor. El frontend está parcialmente integrado: Inicio, Mapa y `/test` consultan Supabase; Plan usa datos locales; Detalle resuelve primero los datos locales y, si el ID es un UUID, consulta el catálogo remoto. Perfil guarda preferencias en `localStorage`.
+QuePlan! es un prototipo de app híbrida para descubrir lugares en Cancún, construido con Ionic React, React, TypeScript, Vite y Capacitor. El frontend está parcialmente integrado: Inicio, Plan, Mapa y `/test` consultan Supabase; Detalle resuelve primero los datos locales y, si el ID es un UUID, consulta el catálogo remoto. Perfil guarda preferencias en `localStorage`.
 
 Estado actual del backend (30 de noviembre de 2026):
 
 - Supabase tiene **30 lugares activos** (31 registros; el Planetario Ka’Yok’ está inactivo por remodelación) y cinco categorías.
 - El catálogo público usa la RPC `public.buscar_lugares_v2`; la RPC `public.buscar_lugares` se conserva para clientes publicados.
-- `/test` ofrece búsqueda híbrida con pgvector y ranking V2 explicable. Inicio y Plan **no** están conectados a ese recomendador todavía.
+- `/test` ofrece búsqueda híbrida con pgvector y ranking V2 explicable. Plan (¿Qué plan?) usa ese recomendador con respaldo en V2; Inicio usa solo V2 (filtros estructurados, sin cuota).
 - Los embeddings se generan con la Edge Function `generar-embedding-lugar`, una cola en PostgreSQL y un cron cada minuto. La sincronización ante ediciones ya está implementada.
-- No hay cuentas, favoritos persistentes ni recomendaciones del flujo principal calculadas con el backend.
+- No hay cuentas ni favoritos persistentes.
 
 Trata `docs/MVP_QUEPLAN.md` como alcance objetivo, no como evidencia de funcionalidades entregadas. La sección de avances de `README.md` está desactualizada; confirma el comportamiento en `src/` y `supabase/`. `docs/PLAN_DE_COMMITS.md` es una propuesta histórica, no el flujo vigente.
 
@@ -18,9 +18,10 @@ Trata `docs/MVP_QUEPLAN.md` como alcance objetivo, no como evidencia de funciona
 
 - `src/main.tsx` carga Ionic, el tema y React; `src/App.tsx` define el router y `AppShell`; `src/app/tabs/tabs.page.tsx` contiene Explorar, ¿Qué plan? y Mapa.
 - Rutas principales: `/` redirige a `/explore`; `/places/:placeId` muestra la ficha local o, si el ID es un UUID, la remota; `TabsPage` sirve `/explore`, `/plan`, `/map`, `/profile` y `/test`. Perfil y `/test` no tienen tab ni enlace en el sidebar; `/test` se abre por URL.
-- Inicio (`/explore`) llama `searchCatalog` (V2) con los filtros de categoría y presupuesto máximo (`src/app/data/catalog-options.ts`); la búsqueda de texto filtra en local con `matchesCatalogText` y el botón «Zona» no tiene comportamiento. Detalle resuelve primero en `src/app/data/places.ts` y, si el ID parece UUID, consulta Supabase; su botón «Volver» regresa al origen o a `/explore`. Plan usa preferencias de Perfil y opciones locales de `plan-options.ts`; “Sorpréndeme” también selecciona datos locales. No conectes Plan o Sorpréndeme al catálogo remoto por suposición.
+- Inicio (`/explore`) llama `searchCatalog` (V2) con filtros combinables de categoría, intención, compañía, perfil (audiencia) y presupuesto máximo (`src/app/data/catalog-options.ts`); «Restablecer» limpia filtros y texto. La búsqueda de texto filtra en local con `matchesCatalogText`. Detalle resuelve primero en `src/app/data/places.ts` y, si el ID parece UUID, consulta Supabase; su botón «Volver» regresa al origen o a `/explore`. Plan traduce las preferencias de Perfil a slugs (`toCatalogFilters`, mapas de `plan-options.ts`) y llama `loadPlanRecommendations` (`plan-recommendations.service.ts`): búsqueda híbrida (límite 3, `rankingVersion: 2`) y V2 en paralelo; si la híbrida falla (429, red, respuesta) las 3 recomendaciones salen de V2 con motivos verificables. “Sorpréndeme” elige del resultado V2 fuera de las recomendaciones. Plan solo vuelve a consultar si cambian las preferencias o con Reintentar, porque la cuota híbrida es global. Solo, Familia y Explorar no tienen lugares etiquetados: muestran el estado vacío.
 - `/test` llama `catalog.service.ts`, que consulta `public.buscar_lugares_v2` mediante `fetch` y limita la respuesta a 50; la búsqueda textual se aplica localmente sobre esos resultados. El botón de búsqueda híbrida llama `hybrid-search.service.ts` y envía `rankingVersion: 2` a la Edge Function. La pantalla muestra similitud, score y razones.
 - Mapa usa `map.service.ts` y `places.service.ts` para consultar lugares con `ubicacion` en Supabase y dibujarlos con Leaflet/OpenStreetMap. La ficha remota también usa `places.service.ts`.
+- `searchCatalog` descarta en cliente, con `matchesBudget`, filas sin precio o fuera de rango cuando hay presupuesto (misma regla que V2).
 - `catalog-adapter.ts` traduce el DTO remoto al modelo de UI; no inventa rating, reseñas ni distancia. El detalle busca primero en `src/app/data/places.ts` y, si el ID parece UUID, consulta el lugar en Supabase; si no aparece en ninguno, muestra “Lugar no encontrado”.
 - Preferencias y tema persisten en `localStorage`; el tema compartido usa `useSyncExternalStore`. GPS es una lectura puntual tras acción explícita, solo en `/test`; no persiste ni envía coordenadas.
 - Los controles visibles no siempre tienen comportamiento implementado. Revisa handlers antes de ampliar o describir filtros, enlaces, favoritos, compartir, llamadas o carga de fotos como funcionales. `PhotoUploader` es UI sin servicio de cámara.
@@ -114,7 +115,7 @@ Backend: no hay una CLI de Supabase declarada como dependencia ni un esquema bas
 ## Testing & QA
 
 - No hay suite de unit/integration tests ni comando `npm test`, `lint` o `format`. Ejecuta `npm run typecheck` para comprobar tipos y `npm run build` para typecheck + build; el repositorio requiere `npm run build` antes de terminar una tarea.
-- `/test` es una pantalla de QA manual, no una suite. Las pruebas automatizadas son `scripts/catalog-smoke.mjs`, `scripts/home-smoke.mjs`, `scripts/place-detail-smoke.mjs`, `scripts/geolocation-smoke.mjs` y `scripts/hybrid-smoke.mjs`; las que usan navegador requieren Playwright/Chromium instalados aparte y Preview en `127.0.0.1:4173`. `catalog-smoke.mjs` usa el catálogo Supabase real y está acoplada a nombres/datos concretos; `home-smoke.mjs` y `place-detail-smoke.mjs` simulan las respuestas de Supabase.
+- `/test` es una pantalla de QA manual, no una suite. Las pruebas automatizadas son `scripts/catalog-smoke.mjs`, `scripts/home-smoke.mjs`, `scripts/plan-smoke.mjs`, `scripts/place-detail-smoke.mjs`, `scripts/geolocation-smoke.mjs` y `scripts/hybrid-smoke.mjs`; las que usan navegador requieren Playwright/Chromium instalados aparte y Preview en `127.0.0.1:4173`. `catalog-smoke.mjs` usa el catálogo Supabase real y está acoplada a nombres/datos concretos; `home-smoke.mjs`, `plan-smoke.mjs` y `place-detail-smoke.mjs` simulan las respuestas de Supabase (Plan también simula la Edge Function y no consume cuota).
 - `node scripts/ranking-smoke.mjs` prueba el ranking V2 puro, sin red ni cuota. `hybrid-smoke.mjs` consume la Edge Function real y la cuota global; úsalo con moderación.
 - Para las pruebas de navegador, inicia `npm run preview -- --host 127.0.0.1 --port 4173` y ejecuta el script en otra terminal. Si no tienes Chromium de Playwright, define `PLAYWRIGHT_CHROMIUM_EXECUTABLE` con la ruta de Chrome/Chromium. CI instala Playwright ad hoc; no forma parte de las dependencias del proyecto.
 - QA SQL: `probar_sincronizacion_embeddings.sql` es transaccional y no debe persistir datos; `verificar_sincronizacion_embeddings.sql` y `verificar_embeddings.sql` son de solo lectura; `verificar_endurecimiento.sql` comprueba RLS y que la función legacy no reclame trabajos v2, y revierte sus inserts. No los ejecutes en producción sin revisar el alcance.

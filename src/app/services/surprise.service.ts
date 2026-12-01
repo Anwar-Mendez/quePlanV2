@@ -1,17 +1,17 @@
-import { intentionPlaces } from '../data/plan-options';
-import { getAllPlaces } from '../data/places';
-import type { PlaceCatalog } from '../types/place';
+import type { CatalogPlace } from './catalog.service';
 import type { PlanPreferences } from './plan-preferences.service';
 
 /**
- * Elige un lugar "sorpresa" para las preferencias del usuario.
- * Prioriza lugares fuera de las recomendaciones de su intención y nunca repite `excludeId`.
- * Hoy usa los datos locales; se puede sustituir por una consulta al catálogo sin cambiar la UI.
+ * Elige un lugar "sorpresa" del catálogo ya filtrado con las preferencias del usuario.
+ * Prioriza lugares fuera de las recomendaciones y nunca repite `excludeId`.
  */
-export function pickSurprisePlace(preferences: PlanPreferences, excludeId?: string): PlaceCatalog | null {
-  const recommended = intentionPlaces[preferences.intention] ?? [];
-  const available = getAllPlaces().filter((place) => place.id !== excludeId);
-  const unexpected = available.filter((place) => !recommended.includes(place.id));
+export function pickSurprisePlace(
+  pool: CatalogPlace[],
+  recommendedIds: string[],
+  excludeId?: string,
+): CatalogPlace | null {
+  const available = pool.filter((place) => place.id !== excludeId);
+  const unexpected = available.filter((place) => !recommendedIds.includes(place.id));
   const candidates = unexpected.length > 0 ? unexpected : available;
 
   if (candidates.length === 0) return null;

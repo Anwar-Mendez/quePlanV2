@@ -1,4 +1,14 @@
-import { budgets, companions, intentions, profiles } from '../data/plan-options';
+import {
+  budgetRange,
+  budgets,
+  companionSlug,
+  companions,
+  intentionSlug,
+  intentions,
+  profileSlug,
+  profiles,
+} from '../data/plan-options';
+import type { CatalogFilters } from './catalog.service';
 
 const STORAGE_KEY = 'queplan-plan-preferences';
 
@@ -35,6 +45,18 @@ export function loadPlanPreferences(): PlanPreferences | null {
   } catch {
     return null;
   }
+}
+
+/** Traduce las preferencias de Perfil a los filtros del catálogo remoto. */
+export function toCatalogFilters({ profile, companion, intention, budget }: PlanPreferences): CatalogFilters {
+  const range = budgetRange[budget] ?? {};
+  return {
+    audience: profileSlug[profile],
+    company: companionSlug[companion],
+    intention: intentionSlug[intention],
+    minBudget: range.min,
+    maxBudget: range.max,
+  };
 }
 
 export function savePlanPreferences(preferences: PlanPreferences): void {

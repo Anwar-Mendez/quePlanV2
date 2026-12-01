@@ -9,11 +9,22 @@ import {
   IonSelectOption,
   IonSpinner,
 } from '@ionic/react';
-import { chevronDown, locationOutline, moonOutline, sunnyOutline } from 'ionicons/icons';
+import { chevronDown, locationOutline, moonOutline, refreshOutline, sunnyOutline } from 'ionicons/icons';
 import { useTheme } from '../../hooks/use-theme';
-import { matchesCatalogText, searchCatalog, type CatalogPlace } from '../../services/catalog.service';
+import {
+  matchesCatalogText,
+  searchCatalog,
+  type CatalogFilters,
+  type CatalogPlace,
+} from '../../services/catalog.service';
 import { toCatalogCardPlace } from '../../data/catalog-adapter';
-import { BUDGET_OPTIONS, CATALOG_CATEGORIES } from '../../data/catalog-options';
+import {
+  BUDGET_OPTIONS,
+  CATALOG_AUDIENCES,
+  CATALOG_CATEGORIES,
+  CATALOG_COMPANIONS,
+  CATALOG_INTENTIONS,
+} from '../../data/catalog-options';
 import PlaceCard from '../../components/place-card/place-card';
 import BrandLogo from '../../components/brand-logo/brand-logo';
 import { HeroArt } from '../../components/scene-illustrations/scene-illustrations';
@@ -23,10 +34,47 @@ const CITY = 'Cancún';
 
 type CatalogStatus = 'loading' | 'error' | 'ready';
 
+/** Valores de los selects; cadena vacía = sin filtro. */
+interface HomeFilters {
+  category: string;
+  intention: string;
+  company: string;
+  audience: string;
+  maxBudget: string;
+}
+
+type FilterKey = keyof HomeFilters;
+type Options = ReadonlyArray<readonly [value: string | number, label: string]>;
+
+const EMPTY_FILTERS: HomeFilters = { category: '', intention: '', company: '', audience: '', maxBudget: '' };
+
+/** Orden visual de los filtros: placeholder, etiqueta accesible y opciones. */
+const FILTER_FIELDS: ReadonlyArray<{ key: FilterKey; placeholder: string; label: string; options: Options }> = [
+  { key: 'category', placeholder: 'Categoría', label: 'Filtrar por categoría', options: CATALOG_CATEGORIES },
+  { key: 'intention', placeholder: 'Intención', label: 'Filtrar por intención', options: CATALOG_INTENTIONS },
+  { key: 'company', placeholder: 'Compañía', label: 'Filtrar por compañía', options: CATALOG_COMPANIONS },
+  { key: 'audience', placeholder: 'Perfil', label: 'Filtrar por perfil', options: CATALOG_AUDIENCES },
+  {
+    key: 'maxBudget',
+    placeholder: 'Presupuesto',
+    label: 'Filtrar por presupuesto máximo por persona',
+    options: BUDGET_OPTIONS,
+  },
+];
+
+function toCatalogFilters(filters: HomeFilters): CatalogFilters {
+  return {
+    category: filters.category || undefined,
+    intention: filters.intention || undefined,
+    company: filters.company || undefined,
+    audience: filters.audience === 'residente' || filters.audience === 'turista' ? filters.audience : undefined,
+    maxBudget: filters.maxBudget ? Number(filters.maxBudget) : undefined,
+  };
+}
+
 export default function HomePage() {
   const [query, setQuery] = useState('');
-  const [category, setCategory] = useState('');
-  const [maxBudget, setMaxBudget] = useState('');
+  const [filters, setFilters] = useState<HomeFilters>(EMPTY_FILTERS);
   const [places, setPlaces] = useState<CatalogPlace[]>([]);
   const [status, setStatus] = useState<CatalogStatus>('loading');
   const [error, setError] = useState<string | null>(null);
@@ -37,10 +85,7 @@ export default function HomePage() {
     const controller = new AbortController();
     setStatus('loading');
     setError(null);
-    searchCatalog(
-      { category: category || undefined, maxBudget: maxBudget ? Number(maxBudget) : undefined },
-      controller.signal,
-    )
+    searchCatalog(toCatalogFilters(filters), controller.signal)
       .then((result) => {
         if (controller.signal.aborted) return;
         setPlaces(result);
@@ -53,18 +98,27 @@ export default function HomePage() {
         setStatus('error');
       });
     return () => controller.abort();
-  }, [category, maxBudget, retryKey]);
+  }, [filters, retryKey]);
 
   const visiblePlaces = useMemo(
     () => places.filter((place) => matchesCatalogText(place, query)),
     [places, query],
   );
 
-  const hasFilters = category !== '' || maxBudget !== '';
+  const hasFilters = Object.values(filters).some((value) => value !== '');
+  const hasQuery = query.trim() !== '';
+
+  function setFilter(key: FilterKey, value: string) {
+    setFilters((current) => (current[key] === value ? current : { ...current, [key]: value }));
+  }
 
   function clearFilters() {
-    setCategory('');
-    setMaxBudget('');
+    setFilters(EMPTY_FILTERS);
+  }
+
+  function resetSearch() {
+    setFilters(EMPTY_FILTERS);
+    setQuery('');
   }
 
   function renderPlaces() {
@@ -106,7 +160,16 @@ export default function HomePage() {
     }
 
     if (visiblePlaces.length === 0) {
-      return <p className={styles.empty}>No encontramos lugares para «{query}».</p>;
+      return (
+        <div className={styles.feedback}>
+          <p className={styles.empty}>
+            No encontramos lugares para «{query.trim()}»{hasFilters ? ' con estos filtros' : ''}.
+          </p>
+          <IonButton size="small" fill="outline" onClick={resetSearch}>
+            Restablecer búsqueda
+          </IonButton>
+        </div>
+      );
     }
 
     return (
@@ -163,50 +226,40 @@ export default function HomePage() {
           </div>
 
           <div className={styles.filters} role="group" aria-label="Filtros de lugares">
-            <IonSelect
-              className={`${styles.filter} ${styles.filterSelect}`}
-              aria-label="Filtrar por categoría"
-              interface="popover"
-              toggleIcon={chevronDown}
-              value={category}
-              onIonChange={(event) => setCategory(String(event.detail.value ?? ''))}
+            {FILTER_FIELDS.map(({ key, placeholder, label, options }) => (
+              <IonSelect
+                key={key}
+                className={`${styles.filter} ${styles.filterSelect} ${filters[key] ? styles.filterActive : ''}`}
+                aria-label={label}
+                interface="popover"
+                toggleIcon={chevronDown}
+                value={filters[key]}
+                onIonChange={(event) => setFilter(key, String(event.detail.value ?? ''))}
+              >
+                <IonSelectOption value="">{placeholder}</IonSelectOption>
+                {options.map(([value, text]) => (
+                  <IonSelectOption key={value} value={String(value)}>{text}</IonSelectOption>
+                ))}
+              </IonSelect>
+            ))}
+            <button
+              type="button"
+              className={`${styles.filter} ${styles.reset}`}
+              onClick={resetSearch}
+              disabled={!hasFilters && !hasQuery}
             >
-              <IonSelectOption value="">Categoría</IonSelectOption>
-              {CATALOG_CATEGORIES.map(([slug, label]) => (
-                <IonSelectOption key={slug} value={slug}>{label}</IonSelectOption>
-              ))}
-            </IonSelect>
-            <button type="button" className={styles.filter}>
-              Zona
-              <IonIcon icon={chevronDown} className={styles.filterIcon} aria-hidden="true" />
+              <IonIcon icon={refreshOutline} className={styles.resetIcon} aria-hidden="true" />
+              Restablecer
             </button>
-            <IonSelect
-              className={`${styles.filter} ${styles.filterSelect}`}
-              aria-label="Filtrar por presupuesto máximo por persona"
-              interface="popover"
-              toggleIcon={chevronDown}
-              value={maxBudget}
-              onIonChange={(event) => setMaxBudget(String(event.detail.value ?? ''))}
-            >
-              <IonSelectOption value="">Presupuesto</IonSelectOption>
-              {BUDGET_OPTIONS.map(([amount, label]) => (
-                <IonSelectOption key={amount} value={String(amount)}>{label}</IonSelectOption>
-              ))}
-            </IonSelect>
           </div>
-          {maxBudget !== '' && (
+          {filters.maxBudget !== '' && (
             <p className={styles.filterNote}>
               Precio máximo estimado por persona. Solo se muestran lugares con precio registrado.
             </p>
           )}
 
           <section className={styles.section} aria-busy={status === 'loading'}>
-            <div className={styles.sectionHeader}>
-              <h2 className={styles.sectionTitle}>Lugares para descubrir</h2>
-              <IonButton fill="clear" size="small" className={styles.seeAll}>
-                Ver todos ›
-              </IonButton>
-            </div>
+            <h2 className={styles.sectionTitle}>Lugares para descubrir</h2>
             {status === 'ready' && places.length > 0 && (
               <p className={styles.count} aria-live="polite">
                 {visiblePlaces.length} {visiblePlaces.length === 1 ? 'lugar' : 'lugares'}
