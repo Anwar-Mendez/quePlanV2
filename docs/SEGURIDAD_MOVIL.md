@@ -105,5 +105,17 @@ node scripts/geolocation-smoke.mjs
 node --test scripts/place-detail-smoke.mjs
 ```
 
-Las pruebas de navegador requieren Playwright y Chromium instalados aparte. Los
-resultados de la ejecución local se registran en el informe de cierre de la tarea.
+Las pruebas de navegador requieren Playwright y Chromium instalados aparte.
+Resultado local del 1 de diciembre de 2026:
+
+- `npm ci` instaló 197 paquetes; `npm audit` reportó 0 vulnerabilidades.
+- `npm run typecheck` y `npm run build` terminaron correctamente.
+- `geolocation-smoke.mjs`: 12 escenarios (web y Android simulado) correctos.
+- `place-detail-smoke.mjs`: 5/5; `home-smoke.mjs`: 10/10; `plan-smoke.mjs`:
+  7/7; `profile-smoke.mjs`: 6/6.
+- `offline-plan-smoke.mjs`, `offline-plan-ui-smoke.mjs`, `ranking-smoke.mjs`,
+  `hybrid-transport-smoke.mjs`, `backend-smoke.mjs` y `catalog-smoke.mjs`
+  terminaron correctamente.
+
+La prueba real de instalación y permisos en el teléfono queda pendiente y se
+describe en [GUIA_PRUEBA_ANDROID_FISICO.md](GUIA_PRUEBA_ANDROID_FISICO.md).
