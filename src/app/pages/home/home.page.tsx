@@ -1,30 +1,122 @@
-import { useMemo, useState } from 'react';
-import { IonButton, IonContent, IonIcon, IonPage, IonSearchbar } from '@ionic/react';
+import { useEffect, useMemo, useState } from 'react';
+import {
+  IonButton,
+  IonContent,
+  IonIcon,
+  IonPage,
+  IonSearchbar,
+  IonSelect,
+  IonSelectOption,
+  IonSpinner,
+} from '@ionic/react';
 import { chevronDown, locationOutline, moonOutline, sunnyOutline } from 'ionicons/icons';
 import { useTheme } from '../../hooks/use-theme';
-import { recommendedPlaces, trendingPlaces } from '../../data/places';
+import { matchesCatalogText, searchCatalog, type CatalogPlace } from '../../services/catalog.service';
+import { toCatalogCardPlace } from '../../data/catalog-adapter';
+import { BUDGET_OPTIONS, CATALOG_CATEGORIES } from '../../data/catalog-options';
 import PlaceCard from '../../components/place-card/place-card';
 import BrandLogo from '../../components/brand-logo/brand-logo';
 import { HeroArt } from '../../components/scene-illustrations/scene-illustrations';
 import styles from './home.module.css';
 
 const CITY = 'Cancún';
-const places = [...trendingPlaces, ...recommendedPlaces];
-const filters = ['Categoría', 'Zona', 'Presupuesto'];
 
-function normalize(value: string) {
-  return value.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
-}
+type CatalogStatus = 'loading' | 'error' | 'ready';
 
 export default function HomePage() {
   const [query, setQuery] = useState('');
+  const [category, setCategory] = useState('');
+  const [maxBudget, setMaxBudget] = useState('');
+  const [places, setPlaces] = useState<CatalogPlace[]>([]);
+  const [status, setStatus] = useState<CatalogStatus>('loading');
+  const [error, setError] = useState<string | null>(null);
+  const [retryKey, setRetryKey] = useState(0);
   const { isDark, toggleTheme } = useTheme();
 
-  const visiblePlaces = useMemo(() => {
-    const term = normalize(query.trim());
-    if (!term) return places;
-    return places.filter((place) => normalize(`${place.name} ${place.category} ${place.tags}`).includes(term));
-  }, [query]);
+  useEffect(() => {
+    const controller = new AbortController();
+    setStatus('loading');
+    setError(null);
+    searchCatalog(
+      { category: category || undefined, maxBudget: maxBudget ? Number(maxBudget) : undefined },
+      controller.signal,
+    )
+      .then((result) => {
+        if (controller.signal.aborted) return;
+        setPlaces(result);
+        setStatus('ready');
+      })
+      .catch((cause: unknown) => {
+        if (controller.signal.aborted) return;
+        setPlaces([]);
+        setError(cause instanceof Error ? cause.message : 'No se pudo cargar el catálogo.');
+        setStatus('error');
+      });
+    return () => controller.abort();
+  }, [category, maxBudget, retryKey]);
+
+  const visiblePlaces = useMemo(
+    () => places.filter((place) => matchesCatalogText(place, query)),
+    [places, query],
+  );
+
+  const hasFilters = category !== '' || maxBudget !== '';
+
+  function clearFilters() {
+    setCategory('');
+    setMaxBudget('');
+  }
+
+  function renderPlaces() {
+    if (status === 'loading') {
+      return (
+        <div className={styles.feedback} role="status">
+          <IonSpinner name="crescent" aria-hidden="true" />
+          <p className={styles.empty}>Cargando lugares…</p>
+        </div>
+      );
+    }
+
+    if (status === 'error') {
+      return (
+        <div className={styles.feedback}>
+          <p className={styles.empty} role="alert">
+            No pudimos cargar los lugares. {error}
+          </p>
+          <IonButton size="small" onClick={() => setRetryKey((value) => value + 1)}>
+            Reintentar
+          </IonButton>
+        </div>
+      );
+    }
+
+    if (places.length === 0) {
+      return (
+        <div className={styles.feedback}>
+          <p className={styles.empty}>
+            {hasFilters ? 'No hay lugares para estos filtros.' : 'Todavía no hay lugares publicados.'}
+          </p>
+          {hasFilters && (
+            <IonButton size="small" fill="outline" onClick={clearFilters}>
+              Quitar filtros
+            </IonButton>
+          )}
+        </div>
+      );
+    }
+
+    if (visiblePlaces.length === 0) {
+      return <p className={styles.empty}>No encontramos lugares para «{query}».</p>;
+    }
+
+    return (
+      <div className={styles.list}>
+        {visiblePlaces.map((place) => (
+          <PlaceCard key={place.id} place={toCatalogCardPlace(place)} />
+        ))}
+      </div>
+    );
+  }
 
   return (
     <IonPage>
@@ -65,35 +157,62 @@ export default function HomePage() {
               className={styles.search}
               value={query}
               placeholder={`Busca un lugar en ${CITY}`}
+              aria-label={`Buscar lugares en ${CITY}`}
               onIonInput={(event) => setQuery(event.detail.value ?? '')}
             />
           </div>
 
-          <div className={styles.filters}>
-            {filters.map((filter) => (
-              <button key={filter} type="button" className={styles.filter}>
-                {filter}
-                <IonIcon icon={chevronDown} className={styles.filterIcon} aria-hidden="true" />
-              </button>
-            ))}
+          <div className={styles.filters} role="group" aria-label="Filtros de lugares">
+            <IonSelect
+              className={`${styles.filter} ${styles.filterSelect}`}
+              aria-label="Filtrar por categoría"
+              interface="popover"
+              toggleIcon={chevronDown}
+              value={category}
+              onIonChange={(event) => setCategory(String(event.detail.value ?? ''))}
+            >
+              <IonSelectOption value="">Categoría</IonSelectOption>
+              {CATALOG_CATEGORIES.map(([slug, label]) => (
+                <IonSelectOption key={slug} value={slug}>{label}</IonSelectOption>
+              ))}
+            </IonSelect>
+            <button type="button" className={styles.filter}>
+              Zona
+              <IonIcon icon={chevronDown} className={styles.filterIcon} aria-hidden="true" />
+            </button>
+            <IonSelect
+              className={`${styles.filter} ${styles.filterSelect}`}
+              aria-label="Filtrar por presupuesto máximo por persona"
+              interface="popover"
+              toggleIcon={chevronDown}
+              value={maxBudget}
+              onIonChange={(event) => setMaxBudget(String(event.detail.value ?? ''))}
+            >
+              <IonSelectOption value="">Presupuesto</IonSelectOption>
+              {BUDGET_OPTIONS.map(([amount, label]) => (
+                <IonSelectOption key={amount} value={String(amount)}>{label}</IonSelectOption>
+              ))}
+            </IonSelect>
           </div>
+          {maxBudget !== '' && (
+            <p className={styles.filterNote}>
+              Precio máximo estimado por persona. Solo se muestran lugares con precio registrado.
+            </p>
+          )}
 
-          <section className={styles.section}>
+          <section className={styles.section} aria-busy={status === 'loading'}>
             <div className={styles.sectionHeader}>
               <h2 className={styles.sectionTitle}>Lugares para descubrir</h2>
               <IonButton fill="clear" size="small" className={styles.seeAll}>
                 Ver todos ›
               </IonButton>
             </div>
-            {visiblePlaces.length > 0 ? (
-              <div className={styles.list}>
-                {visiblePlaces.map((place) => (
-                  <PlaceCard key={place.id} place={place} preview />
-                ))}
-              </div>
-            ) : (
-              <p className={styles.empty}>No encontramos lugares para «{query}».</p>
+            {status === 'ready' && places.length > 0 && (
+              <p className={styles.count} aria-live="polite">
+                {visiblePlaces.length} {visiblePlaces.length === 1 ? 'lugar' : 'lugares'}
+              </p>
             )}
+            {renderPlaces()}
           </section>
         </div>
       </IonContent>
