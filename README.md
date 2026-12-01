@@ -36,6 +36,13 @@ El objetivo es entregar una **aplicación híbrida funcional en Android**, con u
 
 Para ampliar la implementación actual, consulta [Catálogo y filtros con Supabase](docs/CATALOGO_SUPABASE.md), [plugin nativo de geolocalización](docs/PLUGIN_NATIVO_GEOLOCATION.md) y las guías de [Android](docs/CAPACITOR_ANDROID.md) e [iOS](docs/CAPACITOR_IOS.md).
 
+Documentación de cierre E4:
+
+- [Guía de prueba de mapa y GPS en un teléfono Android](docs/GUIA_PRUEBA_ANDROID_FISICO.md)
+- [Revisión de seguridad móvil, permisos y almacenamiento](docs/SEGURIDAD_MOVIL.md)
+- [Compilación de APK release firmado](docs/APK_RELEASE_ANDROID.md)
+- [APK, AAB y actualizaciones OTA](docs/AAB_Y_ACTUALIZACIONES_OTA.md)
+
 
 ## Requisitos y ejecución local
 
