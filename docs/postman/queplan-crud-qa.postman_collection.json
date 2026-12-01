@@ -1,0 +1,289 @@
+{
+  "info": {
+    "name": "QuéPlan! E3 — CRUD aislado PostgREST",
+    "description": "Solo laboratorio desechable en localhost. No es una API nueva de producción. Token de rol QA temporal.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    {
+      "key": "qa_token",
+      "value": ""
+    },
+    {
+      "key": "qa_id",
+      "value": ""
+    }
+  ],
+  "item": [
+    {
+      "name": "GET 01 — anónimo sin permiso",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"Acceso denegado (401/403)\", function () { pm.expect([401,403]).to.include(pm.response.code); });"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Accept",
+            "value": "application/json"
+          }
+        ],
+        "url": "http://127.0.0.1:54390/qa_registros?select=id"
+      }
+    },
+    {
+      "name": "POST 02 — crear fila QA autorizada",
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.collectionVariables.set('qa_id',pm.variables.replaceIn('{{$guid}}'));"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"HTTP 201\", function () { pm.response.to.have.status(201); });",
+              "pm.test(\"Una fila de prueba\", function () { const d=pm.response.json(); pm.expect(d.length).to.eql(1); pm.expect(d[0].id).to.eql(pm.collectionVariables.get(\"qa_id\")); pm.expect(d[0].descripcion).to.eql(\"QA inicial\"); });"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Accept",
+            "value": "application/json"
+          },
+          {
+            "key": "Authorization",
+            "value": "Bearer {{qa_token}}"
+          },
+          {
+            "key": "Prefer",
+            "value": "return=representation"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "http://127.0.0.1:54390/qa_registros",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"id\": \"{{qa_id}}\",\n  \"descripcion\": \"QA inicial\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "GET 03 — leer fila QA",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"HTTP 200\", function () { pm.response.to.have.status(200); });",
+              "pm.test(\"Una fila de prueba\", function () { const d=pm.response.json(); pm.expect(d.length).to.eql(1); pm.expect(d[0].id).to.eql(pm.collectionVariables.get(\"qa_id\")); pm.expect(d[0].descripcion).to.eql(\"QA inicial\"); });"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Accept",
+            "value": "application/json"
+          },
+          {
+            "key": "Authorization",
+            "value": "Bearer {{qa_token}}"
+          },
+          {
+            "key": "Prefer",
+            "value": "return=representation"
+          }
+        ],
+        "url": "http://127.0.0.1:54390/qa_registros?id=eq.{{qa_id}}"
+      }
+    },
+    {
+      "name": "PUT 04 — reemplazo completo por PK",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"HTTP 200\", function () { pm.response.to.have.status(200); });",
+              "pm.test(\"Una fila de prueba\", function () { const d=pm.response.json(); pm.expect(d.length).to.eql(1); pm.expect(d[0].id).to.eql(pm.collectionVariables.get(\"qa_id\")); pm.expect(d[0].descripcion).to.eql(\"QA PUT\"); });"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "PUT",
+        "header": [
+          {
+            "key": "Accept",
+            "value": "application/json"
+          },
+          {
+            "key": "Authorization",
+            "value": "Bearer {{qa_token}}"
+          },
+          {
+            "key": "Prefer",
+            "value": "return=representation"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "http://127.0.0.1:54390/qa_registros?id=eq.{{qa_id}}",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"id\": \"{{qa_id}}\",\n  \"descripcion\": \"QA PUT\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "PATCH 05 — actualización parcial",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"HTTP 200\", function () { pm.response.to.have.status(200); });",
+              "pm.test(\"Una fila de prueba\", function () { const d=pm.response.json(); pm.expect(d.length).to.eql(1); pm.expect(d[0].id).to.eql(pm.collectionVariables.get(\"qa_id\")); pm.expect(d[0].descripcion).to.eql(\"QA PATCH\"); });"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "PATCH",
+        "header": [
+          {
+            "key": "Accept",
+            "value": "application/json"
+          },
+          {
+            "key": "Authorization",
+            "value": "Bearer {{qa_token}}"
+          },
+          {
+            "key": "Prefer",
+            "value": "return=representation"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "http://127.0.0.1:54390/qa_registros?id=eq.{{qa_id}}",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"descripcion\": \"QA PATCH\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "DELETE 06 — eliminar únicamente fila QA",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"HTTP 200\", function () { pm.response.to.have.status(200); });",
+              "pm.test(\"Una fila de prueba\", function () { const d=pm.response.json(); pm.expect(d.length).to.eql(1); pm.expect(d[0].id).to.eql(pm.collectionVariables.get(\"qa_id\")); pm.expect(d[0].descripcion).to.eql(\"QA PATCH\"); });"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "DELETE",
+        "header": [
+          {
+            "key": "Accept",
+            "value": "application/json"
+          },
+          {
+            "key": "Authorization",
+            "value": "Bearer {{qa_token}}"
+          },
+          {
+            "key": "Prefer",
+            "value": "return=representation"
+          }
+        ],
+        "url": "http://127.0.0.1:54390/qa_registros?id=eq.{{qa_id}}"
+      }
+    },
+    {
+      "name": "GET 07 — verificar limpieza",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"HTTP 200\", function () { pm.response.to.have.status(200); });",
+              "pm.test(\"Fila eliminada\", function () { pm.expect(pm.response.json()).to.eql([]); });"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Accept",
+            "value": "application/json"
+          },
+          {
+            "key": "Authorization",
+            "value": "Bearer {{qa_token}}"
+          },
+          {
+            "key": "Prefer",
+            "value": "return=representation"
+          }
+        ],
+        "url": "http://127.0.0.1:54390/qa_registros?id=eq.{{qa_id}}"
+      }
+    }
+  ]
+}
