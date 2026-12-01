@@ -50,6 +50,7 @@ jobs:
           npm run preview -- --host 127.0.0.1 --port 4173 &
           for i in $(seq 1 40); do curl -sf http://127.0.0.1:4173/ >/dev/null && break; sleep 2; done
           node scripts/catalog-smoke.mjs
+          node --test scripts/home-smoke.mjs
           node --test scripts/place-detail-smoke.mjs
           node scripts/geolocation-smoke.mjs
       - name: Prueba funcional búsqueda híbrida
