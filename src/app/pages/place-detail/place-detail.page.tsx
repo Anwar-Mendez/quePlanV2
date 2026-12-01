@@ -19,7 +19,6 @@ import {
   navigate,
   shareOutline,
 } from 'ionicons/icons';
-import PlaceIllustrationImage from '../../components/place-illustration/place-illustration';
 import PhotoCarousel from '../../components/photo-carousel/photo-carousel';
 import FilterChips from '../../components/filter-chips/filter-chips';
 import RatingDisplay from '../../components/rating-display/rating-display';
@@ -222,8 +221,6 @@ export default function PlaceDetailPage() {
   }
 
   const place = localPlace;
-  // Imágenes 7 y 8; si la galería es más corta, las siguientes disponibles.
-  const sideImages = place.gallery.length >= 8 ? place.gallery.slice(6, 8) : place.gallery.slice(1, 3);
 
   return (
     <IonPage>
@@ -240,15 +237,12 @@ export default function PlaceDetailPage() {
           Volver a explorar
         </IonButton>
 
-        <div className={`${styles.gallery} ${styles.desktopOnly}`}>
-          <PhotoCarousel slides={place.gallery.slice(0, 6)} showArrows className={styles.galleryCarousel} />
-          {sideImages.map((variant, i) => (
-            <PlaceIllustrationImage key={i} variant={variant} className={styles.galleryImage} />
-          ))}
+        <div className={styles.desktopOnly}>
+          <PhotoCarousel photoUrls={[]} placeName={place.name} className={styles.remoteCarousel} />
         </div>
 
         <div className={`${styles.hero} ${styles.mobileOnly}`}>
-          <PhotoCarousel slides={place.gallery} />
+          <PhotoCarousel photoUrls={[]} placeName={place.name} />
           <IonBackButton
             defaultHref="/explore"
             text=""
