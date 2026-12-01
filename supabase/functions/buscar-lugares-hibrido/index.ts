@@ -3,39 +3,183 @@ import { rankResults } from "./ranking.mjs";
 const session = new Supabase.ai.Session("gte-small");
 const url = Deno.env.get("SUPABASE_URL");
 const key = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
-const cors = {"Access-Control-Allow-Origin":"*","Access-Control-Allow-Headers":"apikey, authorization, content-type, x-client-info","Access-Control-Allow-Methods":"POST, OPTIONS"};
-const reply = (status:number, body:unknown) => Response.json(body,{status,headers:cors});
-async function rpc(name:string, args:unknown) {
- if (!url || !key) throw new Error("configuration");
- const r=await fetch(url+"/rest/v1/rpc/"+name,{method:"POST",headers:{apikey:key,Authorization:"Bearer "+key,"Content-Type":"application/json"},body:JSON.stringify(args),signal:AbortSignal.timeout(15000)});
- if (!r.ok) throw new Error("database");
- return await r.json();
+const cors = {
+  "Access-Control-Allow-Origin": "*",
+  "Access-Control-Allow-Headers":
+    "apikey, authorization, content-type, x-client-info",
+  "Access-Control-Allow-Methods": "POST, OPTIONS",
+  "Access-Control-Expose-Headers": "Retry-After",
+};
+const reply = (
+  status: number,
+  body: unknown,
+  headers: Record<string, string> = {},
+) => Response.json(body, { status, headers: { ...cors, ...headers } });
+async function rpc(name: string, args: unknown) {
+  if (!url || !key) throw new Error("configuration");
+  const r = await fetch(url + "/rest/v1/rpc/" + name, {
+    method: "POST",
+    headers: {
+      apikey: key,
+      Authorization: "Bearer " + key,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify(args),
+    signal: AbortSignal.timeout(15000),
+  });
+  if (!r.ok) throw new Error("database");
+  return await r.json();
 }
-const slugs = {category:["cafeterias","restaurantes","playas","experiencias-creativas","naturaleza-aventura"],company:["pareja","amigos","solo","familia"],intention:["comer-conversar","relajarse","crear-aprender","explorar"],audience:["residente","turista"]};
-Deno.serve(async req=>{
- if(req.method==="OPTIONS") return new Response(null,{status:204,headers:cors});
- if(req.method!=="POST") return reply(405,{error:"method"});
- try {
- const reader=req.body?.getReader(); if(!reader) return reply(400,{error:"body"});
- const decoder=new TextDecoder(); let raw="", bytes=0;
- while(true){const {done,value}=await reader.read(); if(done)break; bytes+=value.length; if(bytes>4096){await reader.cancel();return reply(413,{error:"body"});} raw+=decoder.decode(value,{stream:true});} raw+=decoder.decode();
- let input:Record<string,unknown>;try{input=JSON.parse(raw)}catch{return reply(400,{error:"body"})}
- if(!input||typeof input!=="object"||Array.isArray(input))return reply(400,{error:"body"});
- if(Object.keys(input).some(k=>!["category","company","intention","audience","minBudget","maxBudget","query","limit","rankingVersion"].includes(k)))return reply(400,{error:"field"});
- for(const [k,values] of Object.entries(slugs))if(input[k]!=null&&!values.includes(input[k] as string))return reply(400,{error:"filter"});
- for(const k of ["minBudget","maxBudget"])if(input[k]!=null&&(!Number.isInteger(input[k])||Number(input[k])<0||Number(input[k])>2147483647))return reply(400,{error:"budget"});
- if(input.minBudget!=null&&input.maxBudget!=null&&Number(input.minBudget)>Number(input.maxBudget))return reply(400,{error:"budget"});
- if(input.query!=null&&(typeof input.query!=="string"||input.query.length>300))return reply(400,{error:"query"});
- if(input.limit!=null&&(!Number.isInteger(input.limit)||Number(input.limit)<1||Number(input.limit)>50))return reply(400,{error:"limit"});
- if(input.rankingVersion!=null&&input.rankingVersion!==2)return reply(400,{error:"rankingVersion"});
- const rankingV2=input.rankingVersion===2;
- if(!await rpc("reservar_busqueda_hibrida",{}))return reply(429,{error:"quota"});
- const query=typeof input.query==="string"?input.query.normalize("NFC").trim():"";
- const context=[input.audience,input.company,input.intention,input.category,query].filter(Boolean).join(" ").replaceAll("-"," ");
- let vector:number[]|null=null; let inferenceFailed=false;
- if(context)try{const v=Array.from(await session.run(context,{mean_pool:true,normalize:true}) as ArrayLike<number>);if(v.length!==384||!v.every(Number.isFinite)||Math.hypot(...v)<1e-6)throw new Error("vector");vector=v;}catch{inferenceFailed=true;}
- const result=await rpc("buscar_lugares_hibrido",{p_embedding:vector,p_categoria_slug:input.category??null,p_compania_slug:input.company??null,p_intencion_slug:input.intention??null,p_publico_objetivo:input.audience??null,p_presupuesto_min:input.minBudget??null,p_presupuesto_max:input.maxBudget??null,p_limite:rankingV2?50:(input.limit??10)});
- if(inferenceFailed&&result.modo==="catalogo")result.motivo_fallback="inferencia_no_disponible";
- return reply(200,rankingV2?rankResults(result,{...input,query},Number(input.limit??10)):result);
- }catch{return reply(503,{error:"service_unavailable"});}
+const slugs: Record<string, readonly string[]> = {
+  category: [
+    "cafeterias",
+    "restaurantes",
+    "playas",
+    "experiencias-creativas",
+    "naturaleza-aventura",
+  ],
+  company: ["pareja", "amigos", "solo", "familia"],
+  intention: ["comer-conversar", "relajarse", "crear-aprender", "explorar"],
+  audience: ["residente", "turista"],
+};
+Deno.serve(async (req) => {
+  if (req.method === "OPTIONS")
+    return new Response(null, { status: 204, headers: cors });
+  if (req.method !== "POST")
+    return reply(405, { error: "method" }, { Allow: "POST, OPTIONS" });
+  try {
+    const reader = req.body?.getReader();
+    if (!reader) return reply(400, { error: "body" });
+    const decoder = new TextDecoder();
+    let raw = "",
+      bytes = 0;
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      bytes += value.length;
+      if (bytes > 4096) {
+        await reader.cancel();
+        return reply(413, { error: "body" });
+      }
+      raw += decoder.decode(value, { stream: true });
+    }
+    raw += decoder.decode();
+    let input: Record<string, unknown>;
+    try {
+      input = JSON.parse(raw);
+    } catch {
+      return reply(400, { error: "body" });
+    }
+    if (!input || typeof input !== "object" || Array.isArray(input))
+      return reply(400, { error: "body" });
+    if (
+      Object.keys(input).some(
+        (k) =>
+          ![
+            "category",
+            "company",
+            "intention",
+            "audience",
+            "minBudget",
+            "maxBudget",
+            "query",
+            "limit",
+            "rankingVersion",
+          ].includes(k),
+      )
+    )
+      return reply(400, { error: "field" });
+    for (const [k, values] of Object.entries(slugs))
+      if (input[k] != null && !values.includes(input[k] as string))
+        return reply(400, { error: "filter" });
+    for (const k of ["minBudget", "maxBudget"])
+      if (
+        input[k] != null &&
+        (!Number.isInteger(input[k]) ||
+          Number(input[k]) < 0 ||
+          Number(input[k]) > 2147483647)
+      )
+        return reply(400, { error: "budget" });
+    if (
+      input.minBudget != null &&
+      input.maxBudget != null &&
+      Number(input.minBudget) > Number(input.maxBudget)
+    )
+      return reply(400, { error: "budget" });
+    if (
+      input.query != null &&
+      (typeof input.query !== "string" || input.query.length > 300)
+    )
+      return reply(400, { error: "query" });
+    if (
+      input.limit != null &&
+      (!Number.isInteger(input.limit) ||
+        Number(input.limit) < 1 ||
+        Number(input.limit) > 50)
+    )
+      return reply(400, { error: "limit" });
+    if (input.rankingVersion != null && input.rankingVersion !== 2)
+      return reply(400, { error: "rankingVersion" });
+    const rankingV2 = input.rankingVersion === 2;
+    if (!(await rpc("reservar_busqueda_hibrida", {})))
+      return reply(429, { error: "quota" }, { "Retry-After": "60" });
+    const query =
+      typeof input.query === "string"
+        ? input.query.normalize("NFC").trim()
+        : "";
+    const context = [
+      input.audience,
+      input.company,
+      input.intention,
+      input.category,
+      query,
+    ]
+      .filter(Boolean)
+      .join(" ")
+      .replaceAll("-", " ");
+    let vector: number[] | null = null;
+    let inferenceFailed = false;
+    if (context)
+      try {
+        const v = Array.from(
+          (await session.run(context, {
+            mean_pool: true,
+            normalize: true,
+          })) as ArrayLike<number>,
+        );
+        if (
+          v.length !== 384 ||
+          !v.every(Number.isFinite) ||
+          Math.hypot(...v) < 1e-6
+        )
+          throw new Error("vector");
+        vector = v;
+      } catch {
+        inferenceFailed = true;
+      }
+    const result = await rpc("buscar_lugares_hibrido", {
+      p_embedding: vector,
+      p_categoria_slug: input.category ?? null,
+      p_compania_slug: input.company ?? null,
+      p_intencion_slug: input.intention ?? null,
+      p_publico_objetivo: input.audience ?? null,
+      p_presupuesto_min: input.minBudget ?? null,
+      p_presupuesto_max: input.maxBudget ?? null,
+      p_limite: rankingV2 ? 50 : (input.limit ?? 10),
+    });
+    if (inferenceFailed && result.modo === "catalogo")
+      result.motivo_fallback = "inferencia_no_disponible";
+    return reply(
+      200,
+      rankingV2
+        ? rankResults(result, { ...input, query }, Number(input.limit ?? 10))
+        : result,
+    );
+  } catch (error) {
+    console.error(
+      "hybrid search failed",
+      error instanceof Error ? error.message : "unknown",
+    );
+    return reply(503, { error: "service_unavailable" });
+  }
 });

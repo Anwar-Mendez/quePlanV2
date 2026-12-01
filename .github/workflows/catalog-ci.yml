@@ -29,6 +29,8 @@ jobs:
           VITE_SUPABASE_PUBLISHABLE_KEY: sb_publishable_cG-Ym4wEwQ_sZbPlax0dNw_4Pngdhi_
       - name: Prueba de ranking backend
         run: node scripts/ranking-smoke.mjs
+      - name: Sintaxis de Edge Functions
+        run: node scripts/backend-smoke.mjs
       - name: Persistencia y reintentos del plan
         run: node --test scripts/offline-plan-smoke.mjs
       - name: Validar configuración de Supabase
