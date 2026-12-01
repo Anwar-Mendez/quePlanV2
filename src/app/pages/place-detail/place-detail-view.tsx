@@ -31,6 +31,7 @@ export default function PlaceDetailView({
           <IonButton className={styles.back} fill="clear" onClick={onBack}>
             <IonIcon slot="start" icon={chevronBack} aria-hidden="true" />Volver
           </IonButton>
+          <PhotoCarousel photoUrls={photos} placeName={name} showArrows className={styles.gallery} />
           <header className={styles.heading}>
             {preview && <p>Ficha de ejemplo</p>}
             <h1>{name}</h1>
@@ -41,7 +42,6 @@ export default function PlaceDetailView({
             {onRefresh && <IonButton fill="outline" onClick={onRefresh}>Actualizar ficha</IonButton>}
           </div>}
           <div className={styles.layout}>
-            <PhotoCarousel photoUrls={photos} placeName={name} showArrows className={styles.gallery} />
             <div className={styles.details}>
               {description && <p className={styles.paragraph}>{description}</p>}
               {directionsUrl
