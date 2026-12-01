@@ -1,3 +1,4 @@
+import { Capacitor } from '@capacitor/core';
 import { isCatalogList } from '../data/catalog-validation';
 
 /**
@@ -39,10 +40,16 @@ const API_URL = import.meta.env.VITE_SUPABASE_URL;
 const PUBLISHABLE_KEY = import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY;
 
 /** URL pública de un objeto del bucket de imágenes del catálogo. */
+const iosPhotos = import.meta.glob<string>('/src/assets/ios-catalog/*.webp.jpg', {
+  eager: true, import: 'default', query: '?url',
+});
+
 export function getCatalogImageUrl(path: string | null): string | null {
   if (!API_URL || !path) return null;
   const segments = path.split('/');
   if (segments.some((segment) => !segment || segment === '.' || segment === '..')) return null;
+  const iosPhoto = iosPhotos['/src/assets/ios-catalog/' + path + '.jpg'];
+  if (iosPhoto && Capacitor.getPlatform() === 'ios') return iosPhoto;
   return `${API_URL.replace(/\/$/, '')}/storage/v1/object/public/imagenes-lugares/${segments.map(encodeURIComponent).join('/')}`;
 }
 

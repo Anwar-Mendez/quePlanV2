@@ -16,19 +16,19 @@ export class LocationPermissionDeniedError extends Error {
 }
 
 /**
- * Solicita ubicación aproximada SOLO después de una acción del usuario.
+ * Solicita una lectura puntual SOLO después de una acción del usuario.
  * Sin seguimiento en segundo plano, sin almacenamiento y sin envío a Supabase.
  */
-export async function getDeviceLocation(): Promise<DeviceLocation> {
+export async function getDeviceLocation(precise = false): Promise<DeviceLocation> {
   if (Capacitor.isNativePlatform()) {
     const current = await Geolocation.checkPermissions();
     if (current.coarseLocation === 'denied' && current.location === 'denied') {
       throw new LocationPermissionDeniedError();
     }
 
-    const permissions = current.coarseLocation === 'granted' || current.location === 'granted'
+    const permissions = current.location === 'granted' || (!precise && current.coarseLocation === 'granted')
       ? current
-      : await Geolocation.requestPermissions({ permissions: ['coarseLocation'] });
+      : await Geolocation.requestPermissions({ permissions: [precise ? 'location' : 'coarseLocation'] });
 
     if (permissions.coarseLocation !== 'granted' && permissions.location !== 'granted') {
       throw new LocationPermissionDeniedError();
@@ -37,13 +37,13 @@ export async function getDeviceLocation(): Promise<DeviceLocation> {
 
   // En web, el navegador pide el permiso al solicitar la posición.
   const position = await Geolocation.getCurrentPosition({
-    enableHighAccuracy: false,
+    enableHighAccuracy: precise,
     timeout: 15000,
-    maximumAge: 60000,
+    maximumAge: precise ? 0 : 60000,
   });
 
   const { latitude, longitude, accuracy } = position.coords;
-  if (![latitude, longitude, accuracy].every(Number.isFinite)) {
+  if (![latitude, longitude, accuracy].every(Number.isFinite) || Math.abs(latitude) > 90 || Math.abs(longitude) > 180 || accuracy < 0) {
     throw new Error('El dispositivo devolvió coordenadas inválidas.');
   }
   return { latitude, longitude, accuracyMeters: accuracy };

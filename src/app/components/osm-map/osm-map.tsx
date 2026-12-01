@@ -3,6 +3,7 @@ import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 import type { MapDestination, PlaceMarker } from '../../types/destination';
 import { getPlaceMarkers } from '../../services/map.service';
+import type { DeviceLocation } from '../../services/geolocation.service';
 import styles from './osm-map.module.css';
 
 const TILE_URL = 'https://tile.openstreetmap.org/{z}/{x}/{y}.png';
@@ -10,6 +11,7 @@ const ATTRIBUTION = '&copy; <a href="https://www.openstreetmap.org/copyright">Op
 
 interface OsmMapProps {
   center: [number, number];
+  location?: DeviceLocation | null;
   zoom: number;
   markers: MapDestination[];
   className?: string;
@@ -26,7 +28,7 @@ interface OsmMapProps {
  * Mapa de OpenStreetMap (capa estándar) con marcadores decorativos de destinos
  * y pines de los lugares del catálogo que tienen `ubicacion`.
  */
-export default function OsmMap({ center, zoom, markers, className, onPlacesLoad, onPlacesError, onPlaceSelect, onTileErrorChange }: OsmMapProps) {
+export default function OsmMap({ center, location, zoom, markers, className, onPlacesLoad, onPlacesError, onPlaceSelect, onTileErrorChange }: OsmMapProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<L.Map | null>(null);
   const viewRef = useRef({ center, zoom });
@@ -120,13 +122,24 @@ export default function OsmMap({ center, zoom, markers, className, onPlacesLoad,
     return () => { layer.remove(); };
   }, [places, markers]);
 
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !location) return;
+    const point: L.LatLngTuple = [location.latitude, location.longitude];
+    const radius = L.circle(point, { radius: location.accuracyMeters, color: '#176aa1', weight: 1, fillOpacity: 0.1, interactive: false });
+    const marker = L.circleMarker(point, { radius: 8, color: '#fff', weight: 3, fillColor: '#176aa1', fillOpacity: 1 })
+      .bindTooltip('Tu ubicación', { permanent: true, direction: 'top' });
+    const layer = L.layerGroup([radius, marker]).addTo(map);
+    return () => { layer.remove(); };
+  }, [location, markers]);
+
   const [lat, lng] = center;
   useEffect(() => {
     const map = mapRef.current;
-    if (map && !map.getCenter().equals([lat, lng])) {
+    if (map && (!map.getCenter().equals([lat, lng]) || map.getZoom() !== zoom)) {
       map.flyTo([lat, lng], zoom);
     }
-  }, [lat, lng, zoom]);
+  }, [lat, lng, zoom, location]);
 
   return <div ref={containerRef} className={`${styles.map} ${className ?? ''}`} />;
 }

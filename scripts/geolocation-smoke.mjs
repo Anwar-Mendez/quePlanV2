@@ -145,11 +145,43 @@ try {
       await zone.click();
       assert.equal(await zone.getAttribute('aria-pressed'), 'true');
       assert.deepEqual(await page.evaluate(() => window.locationCalls), callsBeforeMap);
+      if (scenario === 'web') {
+        await page.evaluate(() => { window.finishLocation = undefined; });
+        await page.getByRole('button', { name: 'Ver mi ubicación' }).click();
+        await page.waitForFunction(() => typeof window.finishLocation === 'function');
+        await page.evaluate(() => window.finishLocation());
+        await page.getByRole('status').filter({ hasText: /21\.13380, -86\.85130/ }).waitFor();
+        await page.locator('.leaflet-tooltip', { hasText: 'Tu ubicación' }).waitFor();
+        const options = await page.evaluate(() => window.locationCalls.at(-1)[1]);
+        assert.equal(options.enableHighAccuracy, true);
+        assert.equal(options.maximumAge, 0);
+        await page.screenshot({ path: 'artifacts/gps-mapa-posicion.png' });
+        await zone.click();
+        await page.locator('.leaflet-tooltip', { hasText: 'Tu ubicación' }).waitFor({ state: 'detached' });
+      }
       assert.deepEqual(errors, []);
       console.log(`GPS opcional: ${scenario} correcto, catálogo disponible y selección manual de zona.`);
     } finally {
       await page.close();
     }
+  }
+  // Comprueba en el build web la selección de la variante específica del WebView iOS.
+  const iosPage = await browser.newPage();
+  try {
+    await iosPage.addInitScript(() => { window.CapacitorCustomPlatform = { name: 'ios' }; });
+    await iosPage.route('**/rest/v1/rpc/buscar_lugares_v2', route => route.fulfill({
+      json: [{ ...place, portada_ruta: 'sugart.webp', imagenes_rutas: ['sugart.webp'] }],
+    }));
+    await iosPage.goto(baseUrl + '/test');
+    const cover = iosPage.getByRole('article').locator('img[data-ready="true"]').first();
+    await cover.waitFor();
+    const src = await cover.getAttribute('src');
+    assert.match(src, /\.jpg$/);
+    const response = await iosPage.request.get(new URL(src, baseUrl).href);
+    assert.ok(response.ok());
+    assert.deepEqual([...(await response.body()).subarray(0, 3)], [255, 216, 255]);
+  } finally {
+    await iosPage.close();
   }
 } finally {
   await browser.close();
