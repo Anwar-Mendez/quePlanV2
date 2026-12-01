@@ -1,83 +1,134 @@
-import { useState } from 'react';
-import type { KeyboardEvent } from 'react';
-import { IonButton, IonContent, IonIcon, IonPage, useIonRouter, useIonViewWillEnter } from '@ionic/react';
+import { useEffect, useMemo, useState } from 'react';
+import {
+  IonButton,
+  IonContent,
+  IonIcon,
+  IonPage,
+  IonSpinner,
+  useIonRouter,
+  useIonViewWillEnter,
+} from '@ionic/react';
 import BrandLogo from '../../components/brand-logo/brand-logo';
-import { sceneByIllustration } from '../../components/scene-illustrations/scene-illustrations';
-import SurpriseCard from '../../components/surprise-card/surprise-card';
-import { companionPhrase, companions, intentionPlaces } from '../../data/plan-options';
-import { getPlaceById } from '../../data/places';
-import { loadPlanPreferences, type PlanPreferences } from '../../services/plan-preferences.service';
+import RecommendationResults from '../../components/recommendation-results/recommendation-results';
+import SurpriseCard, { type SurprisePlace } from '../../components/surprise-card/surprise-card';
+import { toCatalogCardPlace } from '../../data/catalog-adapter';
+import { companions } from '../../data/plan-options';
+import type { CatalogPlace } from '../../services/catalog.service';
+import {
+  loadPlanPreferences,
+  toCatalogFilters,
+  type PlanPreferences,
+} from '../../services/plan-preferences.service';
+import { loadPlanRecommendations, type PlanRecommendations } from '../../services/plan-recommendations.service';
 import { buildSurpriseReason, pickSurprisePlace } from '../../services/surprise.service';
-import type { PlaceCatalog } from '../../types/place';
 import styles from './what-plan.module.css';
 
-interface Recommendation {
-  rank: number;
-  reason: string;
-  place: PlaceCatalog;
-}
+type PlanStatus = 'loading' | 'error' | 'ready';
 
-function buildRecommendations({ companion, intention, budget }: PlanPreferences): Recommendation[] {
-  const reasons = [
-    `Por tu intención: ${intention.toLowerCase()}.`,
-    `Dentro de tu presupuesto (${budget}).`,
-    `Adecuada para ${companionPhrase[companion]}.`,
-  ];
-  return (intentionPlaces[intention] ?? [])
-    .map(getPlaceById)
-    .filter((place): place is PlaceCatalog => place !== undefined)
-    .map((place, index) => ({ rank: index + 1, reason: reasons[index], place }));
-}
-
-function RecommendationCard({ rank, reason, place }: Recommendation) {
-  const router = useIonRouter();
-  const Art = sceneByIllustration[place.illustration];
-
-  const openPlace = () => router.push(`/places/${place.id}`, 'forward');
-  const handleKeyDown = (event: KeyboardEvent) => {
-    if (event.key === 'Enter' || event.key === ' ') {
-      event.preventDefault();
-      openPlace();
-    }
-  };
-
-  return (
-    <article className={styles.card} role="link" tabIndex={0} onClick={openPlace} onKeyDown={handleKeyDown}>
-      <div className={styles.media}>
-        <Art className={styles.image} />
-        <span className={`${styles.rank} ${rank === 1 ? styles.rankFirst : ''}`}>
-          {String(rank).padStart(2, '0')}
-        </span>
-      </div>
-      <div className={styles.body}>
-        <h2 className={styles.cardTitle}>Opción compatible {rank}</h2>
-        <p className={styles.whyLabel}>Por qué encaja</p>
-        <p className={styles.reason}>{reason}</p>
-        <span className={styles.link}>Ver lugar →</span>
-      </div>
-    </article>
-  );
+function samePreferences(a: PlanPreferences, b: PlanPreferences): boolean {
+  return a.profile === b.profile && a.companion === b.companion
+    && a.intention === b.intention && a.budget === b.budget;
 }
 
 export default function WhatPlanPage() {
   const router = useIonRouter();
   const [preferences, setPreferences] = useState<PlanPreferences | null>(null);
-  const [surprise, setSurprise] = useState<PlaceCatalog | null>(null);
+  const [status, setStatus] = useState<PlanStatus>('loading');
+  const [data, setData] = useState<PlanRecommendations | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [retryKey, setRetryKey] = useState(0);
+  const [surprise, setSurprise] = useState<CatalogPlace | null>(null);
 
   // Sin preferencias guardadas se pide primero el contexto en /profile.
+  // Ionic cachea la página: solo se consulta de nuevo si cambian las preferencias (cuota global).
   useIonViewWillEnter(() => {
     const saved = loadPlanPreferences();
     if (!saved) {
       router.push('/profile', 'none', 'replace');
       return;
     }
-    setPreferences(saved);
-    setSurprise(pickSurprisePlace(saved));
+    setPreferences((current) => (current && samePreferences(current, saved) ? current : saved));
   });
 
-  const openPlace = (place: PlaceCatalog) => router.push(`/places/${place.id}`, 'forward');
+  useEffect(() => {
+    if (!preferences) return;
+    const controller = new AbortController();
+    setStatus('loading');
+    setError(null);
+    setData(null);
+    setSurprise(null);
+    // Diferido: en StrictMode el primer montaje se cancela antes de gastar cuota híbrida.
+    const timer = window.setTimeout(() => {
+      loadPlanRecommendations(toCatalogFilters(preferences), controller.signal)
+        .then((result) => {
+          if (controller.signal.aborted) return;
+          setData(result);
+          setSurprise(pickSurprisePlace(result.pool, result.recommendations.resultados.map(({ id }) => id)));
+          setStatus('ready');
+        })
+        .catch((cause: unknown) => {
+          if (controller.signal.aborted) return;
+          setError(cause instanceof Error ? cause.message : 'No se pudieron cargar tus recomendaciones.');
+          setStatus('error');
+        });
+    }, 0);
+    return () => {
+      window.clearTimeout(timer);
+      controller.abort();
+    };
+  }, [preferences, retryKey]);
+
+  const recommendedIds = useMemo(
+    () => data?.recommendations.resultados.map(({ id }) => id) ?? [],
+    [data],
+  );
+  const surpriseCard = useMemo(() => (surprise ? toCatalogCardPlace(surprise) : null), [surprise]);
+
+  const openPlace = (place: SurprisePlace) => router.push(`/places/${place.id}`, 'forward');
+  const editPreferences = () => router.push('/profile', 'forward');
+  const shuffleSurprise = () => {
+    if (data && surprise) setSurprise(pickSurprisePlace(data.pool, recommendedIds, surprise.id));
+  };
 
   const companionIcon = companions.find((option) => option.label === preferences?.companion)?.icon;
+  const isEmpty = status === 'ready' && data !== null
+    && data.recommendations.resultados.length === 0 && data.pool.length === 0;
+
+  function renderRecommendations() {
+    if (status === 'loading') {
+      return (
+        <div className={styles.feedback} role="status">
+          <IonSpinner name="crescent" aria-hidden="true" />
+          <p className={styles.feedbackText}>Buscando lugares para tu plan…</p>
+        </div>
+      );
+    }
+    if (status === 'error') {
+      return (
+        <div className={styles.feedback}>
+          <p className={styles.feedbackText} role="alert">
+            No pudimos cargar tus recomendaciones. {error}
+          </p>
+          <IonButton size="small" onClick={() => setRetryKey((value) => value + 1)}>
+            Reintentar
+          </IonButton>
+        </div>
+      );
+    }
+    if (isEmpty || !data) {
+      return (
+        <div className={styles.feedback}>
+          <p className={styles.feedbackText}>
+            No hay lugares para tu contexto todavía. Prueba con otra compañía, intención o presupuesto.
+          </p>
+          <IonButton size="small" fill="outline" onClick={editPreferences}>
+            Editar preferencias
+          </IonButton>
+        </div>
+      );
+    }
+    return <RecommendationResults result={data.recommendations} flush />;
+  }
 
   return (
     <IonPage>
@@ -89,12 +140,12 @@ export default function WhatPlanPage() {
               <span className={styles.brandName}>QuePlan!</span>
             </header>
 
-            {surprise && (
+            {status === 'ready' && surpriseCard && (
               <SurpriseCard
-                place={surprise}
+                place={surpriseCard}
                 reason={buildSurpriseReason(preferences)}
                 onViewPlace={openPlace}
-                onShuffle={() => setSurprise(pickSurprisePlace(preferences, surprise.id))}
+                onShuffle={shuffleSurprise}
               />
             )}
 
@@ -111,23 +162,14 @@ export default function WhatPlanPage() {
                   <span className={styles.separator} aria-hidden="true">·</span>
                   {preferences.intention}
                 </p>
-                <IonButton
-                  fill="clear"
-                  size="small"
-                  className={styles.edit}
-                  onClick={() => router.push('/profile', 'forward')}
-                >
+                <IonButton fill="clear" size="small" className={styles.edit} onClick={editPreferences}>
                   Editar
                 </IonButton>
               </div>
               <p className={styles.summaryBudget}>Presupuesto: {preferences.budget} MXN</p>
             </section>
 
-            <div className={styles.list}>
-              {buildRecommendations(preferences).map((recommendation) => (
-                <RecommendationCard key={recommendation.place.id} {...recommendation} />
-              ))}
-            </div>
+            <div aria-busy={status === 'loading'}>{renderRecommendations()}</div>
           </div>
         )}
       </IonContent>
