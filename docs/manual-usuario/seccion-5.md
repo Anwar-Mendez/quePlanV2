@@ -1,0 +1,11 @@
+## 5. Manual de usuario de QuéPlan!
+
+**Instalación y primer acceso.** El equipo distribuye la beta para Android como `app-debug.apk`. Descargue el artefacto `queplan-andy-debug-apk` de la ejecución Android correspondiente a la entrega, extraiga el ZIP y abra el APK en el teléfono. Si Android solicita permiso, autorice a la aplicación desde la que abrió el archivo. Pulse **Instalar** y **Abrir**. Con conexión, **Explorar** carga el catálogo de Cancún.
+
+**Exploración y preferencias.** En **Explorar** escriba parte del nombre del lugar o combine categoría, intención, compañía, perfil y presupuesto máximo por persona. **Restablecer** elimina los filtros y el texto. En **¿Qué plan?**, elija las preferencias útiles para la salida y, si lo desea, describa su idea. **Descubrir mi plan** guarda el contexto en el dispositivo y obtiene hasta tres opciones. Cada resultado explica la coincidencia. **Sorpréndeme otra vez** permite cambiar la sugerencia adicional cuando hay alternativas disponibles.
+
+**Ficha, mapa y GPS.** **Ver ficha** abre los datos publicados del lugar, la portada, la galería disponible, la dirección y los importes estimados. Desde **Mapa**, toque un pin y después **Ver ficha del comercio**. La lectura de ubicación es opcional y se solicita desde **Catálogo y ubicación → Usar mi ubicación (GPS)**. Si no concede permiso, puede elegir una zona manualmente.
+
+**Sin conexión e incidencias.** Una consulta previa puede permanecer disponible hasta 24 horas. El aviso **Datos guardados** identifica su antigüedad. En Plan, **Solicitar plan** guarda los filtros para el reenvío al recuperar conexión. El texto libre se usa solo en línea. Ante una lista vacía, amplíe los filtros. Ante un error de red, recupere conexión y use **Reintentar**. Si una solicitud termina con error y ofrece el descarte, pulse **Descartar solicitud** antes de enviar otra.
+
+**Figuras para integración.** El archivo independiente incluye capturas de la compilación identificada en el pie de página. Las figuras de catálogo, ficha y mapa usan registros de Supabase. Las de preferencias, recomendaciones, falta de red y GPS muestran la interfaz ejecutada con escenarios controlados. Se entregan también las ocho imágenes originales con el manual.
