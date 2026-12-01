@@ -59,6 +59,18 @@ try {
   assert.equal(await page.getByText('Mesa Coral (DEMO)', { exact: true }).count(), 0);
   await mkdir('artifacts', { recursive: true });
   await page.screenshot({ path: 'artifacts/catalogo-andy-movil.png', fullPage: true });
+  const originalViewport = page.viewportSize();
+  for (const width of [360, 1280]) {
+    await page.setViewportSize({ width, height: 800 });
+    await card.scrollIntoViewIfNeeded();
+    assert.ok(await card.evaluate(element => {
+      const bounds = element.getBoundingClientRect();
+      return bounds.width > 0 && bounds.left >= 0 && bounds.right <= window.innerWidth + 1
+        && element.scrollWidth <= element.clientWidth + 1;
+    }), `La tarjeta debe caber a ${width}px`);
+    await card.screenshot({ path: `artifacts/tarjeta-catalogo-${width}.png` });
+  }
+  await page.setViewportSize(originalViewport);
   // Un rango que se superpone no basta: el máximo estimado debe caber en el presupuesto.
   await page.locator('ion-input').nth(1).locator('input').fill('200');
   const strictResponse = catalogResponse();
