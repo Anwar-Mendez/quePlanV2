@@ -2,7 +2,7 @@ import type { PlaceCatalog } from '../types/place';
 import { getCatalogImageUrl, type CatalogPlace } from '../services/catalog.service';
 
 /** Adapta únicamente datos verificables: sin inventar rating o distancia GPS. */
-export interface CatalogCardPlace extends PlaceCatalog {
+export interface CatalogCardPlace extends Omit<PlaceCatalog, 'rating' | 'reviews' | 'distanceKm'> {
   priceLabel: string;
   imageUrl: string | null;
   imageUrls: string[];
@@ -18,9 +18,6 @@ export function toCatalogCardPlace(place: CatalogPlace): CatalogCardPlace {
     category: place.categorias.join(', ') || 'Lugar',
     description: place.descripcion || 'Sin descripción',
     tags: place.direccion,
-    rating: 0,
-    reviews: 0,
-    distanceKm: 0,
     illustration: 'green',
     headline: place.nombre,
     longDescription: place.descripcion || 'Sin descripción',
