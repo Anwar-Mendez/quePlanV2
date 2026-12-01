@@ -60,7 +60,7 @@ try {
         nativePromise: async (plugin, method, options) => {
           window.locationCalls.push([method, options]);
           if (method === 'checkPermissions') {
-            if (scenario === 'android-disabled') throw { code: 'OS-PLUG-GLOC-0007' };
+            if (scenario === 'android-disabled' && !window.gpsEnabled) throw { code: 'OS-PLUG-GLOC-0007' };
             return { coarseLocation: 'prompt', location: 'prompt' };
           }
           if (method === 'requestPermissions') {
@@ -128,13 +128,23 @@ try {
       await page.getByRole('region', { name: 'Ubicación opcional' })
         .screenshot({ path: `artifacts/gps-${scenario}.png` });
 
+      if (scenario === 'android-disabled') {
+        await page.evaluate(() => { window.gpsEnabled = true; });
+        await page.getByRole('button', { name: 'Reintentar ubicación' }).click();
+        await page.waitForFunction(() => typeof window.finishLocation === 'function');
+        await page.evaluate(() => window.finishLocation());
+        await page.getByRole('status').filter({ hasText: /GPS obtenido/ }).waitFor();
+        assert.deepEqual(await page.evaluate(() => window.locationCalls.slice(1).map(([method]) => method)),
+          ['checkPermissions', 'requestPermissions', 'getCurrentPosition']);
+      }
+      const callsBeforeMap = await page.evaluate(() => window.locationCalls);
       await page.getByText('Elegir zona en el mapa', { exact: true }).click();
       await page.waitForURL(baseUrl + '/map');
       const zone = page.getByRole('button', { name: 'Playa del Carmen', exact: true })
         .and(page.locator('button[aria-pressed]'));
       await zone.click();
       assert.equal(await zone.getAttribute('aria-pressed'), 'true');
-      assert.deepEqual(await page.evaluate(() => window.locationCalls), calls);
+      assert.deepEqual(await page.evaluate(() => window.locationCalls), callsBeforeMap);
       assert.deepEqual(errors, []);
       console.log(`GPS opcional: ${scenario} correcto, catálogo disponible y selección manual de zona.`);
     } finally {

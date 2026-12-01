@@ -77,6 +77,8 @@ const detailCache = createCache<RemotePlaceDetail>('places', 50,
   [...placeFields, 'imagenes_lugar', 'ruta_storage', 'es_portada', 'orden'],
 );
 
+export class CatalogConnectionError extends Error {}
+
 async function loadWithCache<T>(cache: Cache<T>, key: string, load: () => Promise<T | null>, signal: AbortSignal) {
   let data: T | null;
   try {
@@ -85,7 +87,7 @@ async function loadWithCache<T>(cache: Cache<T>, key: string, load: () => Promis
     if (signal.aborted || !(error instanceof TypeError)) throw error;
     const entry = await cache.read(key).catch(() => undefined);
     if (entry) return { data: entry.data, savedAt: entry.savedAt };
-    throw new Error('Conexión no disponible. Estás sin una copia guardada vigente.');
+    throw new CatalogConnectionError('Conexión no disponible. Estás sin una copia guardada vigente.');
   }
   signal.throwIfAborted();
   // Un fallo del almacenamiento local no impide consultar datos actuales.

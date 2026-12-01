@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { describeLocationError, getDeviceLocation, type DeviceLocation } from '../../services/geolocation.service';
-import { IonButton, IonContent, IonInput, IonItem, IonList, IonPage, IonSelect, IonSelectOption, IonSpinner } from '@ionic/react';
+import { IonButton, IonContent, IonInput, IonItem, IonList, IonPage, IonSelect, IonSelectOption } from '@ionic/react';
+import FeedbackState from '../../components/feedback-state/feedback-state';
 import PlaceCard from '../../components/place-card/place-card';
 import RecommendationResults from '../../components/recommendation-results/recommendation-results';
 import ThemeToggle from '../../components/theme-toggle/theme-toggle';
@@ -155,7 +156,8 @@ export default function TestPage() {
               <IonButton fill="outline" routerLink="/map">Elegir zona en el mapa</IonButton>
             </div>
             {location && <p className={styles.catalogFeedback} role="status">GPS obtenido: {location.latitude.toFixed(4)}, {location.longitude.toFixed(4)} (precisión aprox. {Math.round(location.accuracyMeters)} m). No guardamos tu ubicación.</p>}
-            {locationError && <p className={styles.catalogFeedback} role="alert">{locationError}</p>}
+            {locationError && <FeedbackState kind="no-gps" message={locationError}
+              action={{ label: 'Reintentar ubicación', onClick: requestDeviceLocation }} />}
           </section>
           <section className={styles.catalogFilters} aria-label="Filtros del catálogo">
             <IonList>
@@ -195,15 +197,18 @@ export default function TestPage() {
             <SectionHeader title="Búsqueda híbrida (QA)" />
             <p className={styles.catalogFeedback}>Usa los filtros actuales y el texto de búsqueda como contexto semántico.</p>
             <IonButton disabled={hybridLoading} onClick={() => { void runHybrid(); }}>Probar búsqueda híbrida</IonButton>
-            {hybridLoading && <IonSpinner aria-label="Buscando por similitud" />}
-            {hybridError && <p role="alert">{hybridError}</p>}
+            {hybridLoading && <FeedbackState kind="loading" message="Buscando por similitud…" />}
+            {hybridError && <FeedbackState kind="error" message={hybridError}
+              action={{ label: 'Reintentar búsqueda híbrida', onClick: runHybrid }} />}
             {hybrid && <RecommendationResults result={hybrid} showDiagnostics />}
           </section>
           <section className={styles.section} aria-label="Resultados del catálogo">
             <SectionHeader title="Lugares del catálogo" />
-            {loading ? <div className={styles.catalogFeedback}><IonSpinner aria-label="Cargando lugares" /></div>
-              : error ? <p className={styles.catalogFeedback} role="alert">{error}</p>
-              : places.length === 0 ? <p className={styles.catalogFeedback}>No encontramos lugares para estos filtros.</p>
+            {loading ? <FeedbackState kind="loading" message="Cargando lugares…" />
+              : error ? <FeedbackState kind={navigator.onLine ? 'error' : 'offline'}
+                message={navigator.onLine ? error : 'Sin conexión. Vuelve a intentar cuando tengas red.'}
+                action={{ label: 'Reintentar catálogo', onClick: () => setApplied({ ...applied }) }} />
+              : places.length === 0 ? <FeedbackState kind="empty" message="No encontramos lugares para estos filtros." />
               : <>
                 <p className={styles.catalogFeedback}>{places.length} resultado(s) · Datos de Supabase</p>
                 <div className={styles.catalogGrid}>
