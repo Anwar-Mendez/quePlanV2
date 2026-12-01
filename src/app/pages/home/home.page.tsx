@@ -7,7 +7,6 @@ import {
   IonSearchbar,
   IonSelect,
   IonSelectOption,
-  IonSpinner,
 } from '@ionic/react';
 import { chevronDown, locationOutline, moonOutline, refreshOutline, sunnyOutline } from 'ionicons/icons';
 import { useTheme } from '../../hooks/use-theme';
@@ -16,7 +15,8 @@ import {
   type CatalogFilters,
   type CatalogPlace,
 } from '../../services/catalog.service';
-import { cachedDataNotice, loadHomeCatalog } from '../../services/catalog-cache.service';
+import FeedbackState from '../../components/feedback-state/feedback-state';
+import { CatalogConnectionError, cachedDataNotice, loadHomeCatalog } from '../../services/catalog-cache.service';
 import { toCatalogCardPlace } from '../../data/catalog-adapter';
 import {
   BUDGET_OPTIONS,
@@ -32,7 +32,7 @@ import styles from './home.module.css';
 
 const CITY = 'Cancún';
 
-type CatalogStatus = 'loading' | 'error' | 'ready';
+type CatalogStatus = 'loading' | 'offline' | 'error' | 'ready';
 
 /** Valores de los selects; cadena vacía = sin filtro. */
 interface HomeFilters {
@@ -98,7 +98,7 @@ export default function HomePage() {
         if (controller.signal.aborted) return;
         setPlaces([]);
         setError(cause instanceof Error ? cause.message : 'No se pudo cargar el catálogo.');
-        setStatus('error');
+        setStatus(cause instanceof CatalogConnectionError ? 'offline' : 'error');
       });
     return () => controller.abort();
   }, [filters, retryKey]);
@@ -124,55 +124,27 @@ export default function HomePage() {
     setQuery('');
   }
 
-  function renderPlaces() {
-    if (status === 'loading') {
-      return (
-        <div className={styles.feedback} role="status">
-          <IonSpinner name="crescent" aria-hidden="true" />
-          <p className={styles.empty}>Cargando lugares…</p>
-        </div>
-      );
-    }
+  const retryCatalog = () => setRetryKey((value) => value + 1);
 
-    if (status === 'error') {
-      return (
-        <div className={styles.feedback}>
-          <p className={styles.empty} role="alert">
-            No pudimos cargar los lugares. {error}
-          </p>
-          <IonButton size="small" onClick={() => setRetryKey((value) => value + 1)}>
-            Reintentar
-          </IonButton>
-        </div>
-      );
+  function renderPlaces() {
+    if (status === 'loading') return <FeedbackState kind="loading" message="Cargando lugares…" />;
+
+    if (status === 'error' || status === 'offline') {
+      return <FeedbackState kind={status}
+        message={status === 'offline' ? error ?? 'Sin conexión.' : `No pudimos cargar los lugares. ${error ?? ''}`.trim()}
+        action={{ label: 'Reintentar', onClick: retryCatalog }} />;
     }
 
     if (places.length === 0) {
-      return (
-        <div className={styles.feedback}>
-          <p className={styles.empty}>
-            {hasFilters ? 'No hay lugares para estos filtros.' : 'Todavía no hay lugares publicados.'}
-          </p>
-          {hasFilters && (
-            <IonButton size="small" fill="outline" onClick={clearFilters}>
-              Quitar filtros
-            </IonButton>
-          )}
-        </div>
-      );
+      return <FeedbackState kind="empty"
+        message={hasFilters ? 'No hay lugares para estos filtros.' : 'Todavía no hay lugares publicados.'}
+        action={hasFilters ? { label: 'Quitar filtros', onClick: clearFilters } : undefined} />;
     }
 
     if (visiblePlaces.length === 0) {
-      return (
-        <div className={styles.feedback}>
-          <p className={styles.empty}>
-            No encontramos lugares para «{query.trim()}»{hasFilters ? ' con estos filtros' : ''}.
-          </p>
-          <IonButton size="small" fill="outline" onClick={resetSearch}>
-            Restablecer búsqueda
-          </IonButton>
-        </div>
-      );
+      return <FeedbackState kind="empty"
+        message={`No encontramos lugares para «${query.trim()}»${hasFilters ? ' con estos filtros' : ''}.`}
+        action={{ label: 'Restablecer búsqueda', onClick: resetSearch }} />;
     }
 
     return (
@@ -266,7 +238,7 @@ export default function HomePage() {
             {savedAt !== null && (
               <div className={styles.feedback}>
                 <p className={styles.filterNote} role="status">{cachedDataNotice(savedAt)}</p>
-                <IonButton size="small" fill="outline" onClick={() => setRetryKey((value) => value + 1)}>
+                <IonButton size="small" fill="outline" onClick={retryCatalog}>
                   Actualizar catálogo
                 </IonButton>
               </div>
