@@ -1,0 +1,44 @@
+name: Postman REST E3
+on:
+  pull_request:
+    branches: [main]
+    paths: ['docs/postman/**', '.github/workflows/postman-rest-ci.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  public-rest:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Newman contra Supabase real
+        env:
+          VITE_SUPABASE_URL: https://trwzekuhympmhtqejwui.supabase.co
+          VITE_SUPABASE_PUBLISHABLE_KEY: sb_publishable_cG-Ym4wEwQ_sZbPlax0dNw_4Pngdhi_
+        run: |
+          mkdir -p artifacts/postman
+          npx --yes newman@6.2.3 run docs/postman/queplan-rest.postman_collection.json -e docs/postman/queplan-public.postman_environment.json --env-var "supabase_url=$VITE_SUPABASE_URL" --env-var "publishable_key=$VITE_SUPABASE_PUBLISHABLE_KEY" -r cli,junit --reporter-junit-export artifacts/postman/rest.xml
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: postman-rest-e3
+          path: artifacts/postman/rest.xml
+  isolated-crud:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: CRUD QA en PostgreSQL desechable
+        run: bash docs/postman/run-crud-qa.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: postman-crud-e3
+          path: artifacts/postman/crud.xml

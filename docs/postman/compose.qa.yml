@@ -1,0 +1,25 @@
+services:
+  db:
+    image: postgres:17.6-alpine
+    environment:
+      POSTGRES_PASSWORD: ${QA_DB_PASSWORD:?required}
+      QA_DB_PASSWORD: ${QA_DB_PASSWORD:?required}
+    volumes:
+      - ./init-qa.sh:/docker-entrypoint-initdb.d/10-qa.sh:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres && psql -U postgres -d postgres -tAc \"SELECT to_regclass('qa.qa_registros') IS NOT NULL\" | grep -qx t"]
+      interval: 2s
+      timeout: 5s
+      retries: 30
+  api:
+    image: postgrest/postgrest:v12.2.3
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      PGRST_DB_URI: postgres://qa_authenticator:${QA_DB_PASSWORD:?required}@db:5432/postgres
+      PGRST_DB_SCHEMAS: qa
+      PGRST_DB_ANON_ROLE: qa_anon
+      PGRST_JWT_SECRET: ${QA_JWT_SECRET:?required}
+    ports:
+      - "127.0.0.1:54390:3000"
