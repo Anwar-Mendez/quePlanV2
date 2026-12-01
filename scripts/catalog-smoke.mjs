@@ -245,6 +245,25 @@ try {
       const url = new URL(await photo.getAttribute('src'));
       assert.equal(decodeURIComponent(url.pathname), '/storage/v1/object/public/imagenes-lugares/' + firstPath, place.nombre);
       assert.ok(await photo.evaluate(img => img.naturalWidth > 0), place.nombre);
+      if (place.nombre === 'Casa de la Cultura de Cancún') {
+        const thumbs = gallery.getByRole('button', { name: /^Ampliar fotografía/ });
+        assert.equal(await thumbs.count(), 2);
+        for (const width of [360, 1024]) {
+          await realDetail.setViewportSize({ width, height: 850 });
+          for (const thumb of await thumbs.all()) await thumb.locator('img[data-ready="true"]').waitFor();
+          const main = await photo.boundingBox();
+          const top = await thumbs.first().boundingBox();
+          const bottom = await thumbs.last().boundingBox();
+          assert.ok(main.width > top.width && top.x >= main.x + main.width - 1);
+          assert.ok(bottom.y >= top.y + top.height - 1);
+          await gallery.screenshot({ path: `artifacts/galeria-casa-cultura-${width}.png` });
+        }
+        const sources = await thumbs.locator('img').evaluateAll(images => images.map(img => img.src));
+        assert.equal(new Set([url.href, ...sources]).size, 3);
+        await thumbs.last().click();
+        await gallery.getByText('3 de 3', { exact: true }).waitFor();
+        assert.equal(await photo.getAttribute('src'), sources[1]);
+      }
       if (place.id === sugart.id) {
         await gallery.screenshot({ path: 'artifacts/carrusel-foto-real.png' });
         const detail = realDetail.getByRole('article', { name: place.nombre, exact: true });
