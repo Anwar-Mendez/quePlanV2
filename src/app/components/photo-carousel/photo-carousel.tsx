@@ -88,8 +88,11 @@ function CarouselTrack({ items, name, showArrows, className }: {
     }
   }
 
+  const previews = items.slice(1, 3).map((_, offset) => (index + offset + 1) % items.length);
+
   return (
     <section className={`${styles.carousel} ${className}`} aria-label={`Galería de ${name}`}>
+      <div className={styles.frame}>
       {items.length === 0 ? <PhotoPlaceholder /> : (
         <>
           <div ref={trackRef} className={styles.track} onScroll={handleScroll}
@@ -118,6 +121,15 @@ function CarouselTrack({ items, name, showArrows, className }: {
           </IonBadge>
         </>
       )}
+      </div>
+      {previews.length > 0 && <div className={styles.previews}>
+        {previews.map((target, slot) => (
+          <button key={slot} type="button" className={styles.preview}
+            onClick={() => goTo(target)} aria-label={`Ampliar fotografía ${target + 1} de ${name}`}>
+            <RealPhoto key={items[target]} url={items[target]} name={name} index={target} active />
+          </button>
+        ))}
+      </div>}
     </section>
   );
 }

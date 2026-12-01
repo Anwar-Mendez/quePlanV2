@@ -1,315 +1,94 @@
-.hero {
-  position: relative;
-}
-
-.circle {
-  position: absolute;
-  top: calc(var(--space-4) + env(safe-area-inset-top));
-  width: var(--size-control);
-  height: var(--size-control);
-  margin: 0;
-  --padding-start: 0;
-  --padding-end: 0;
-  --border-radius: 50%;
-  --background: var(--qp-surface-base);
-  --color: var(--qp-text-heading);
-  --ripple-color: var(--qp-text-accent);
-}
-
-.back {
-  left: var(--space-4);
-}
-
-.share {
-  right: var(--space-4);
-}
-
-.sheet {
-  position: relative;
-  margin-top: calc(var(--space-6) * -1);
-  padding: var(--space-4);
-  border-radius: var(--radius-sheet) var(--radius-sheet) 0 0;
-  background: var(--qp-bg-app);
-}
-
-.titleRow {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-}
-
-.title {
-  margin: 0;
-  font-size: var(--font-size-title);
-  font-weight: var(--font-weight-bold);
-  letter-spacing: -0.5px;
-  color: var(--qp-text-heading);
-}
-
-.favorite {
-  flex: none;
-  width: var(--size-control);
-  height: var(--size-control);
-  margin: 0;
-  --padding-start: 0;
-  --padding-end: 0;
-  --border-radius: 50%;
-  --background: var(--qp-surface-raised);
-  --color: var(--qp-text-accent);
-}
-
-.chips {
-  margin: var(--space-3) calc(var(--space-4) * -1) 0;
-}
-
-.ratingRow {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  margin-top: var(--space-3);
-  padding: var(--space-3) 0;
-  border-bottom: 1px solid var(--qp-border-default);
-}
-
-.reviewsLink {
-  --padding-end: 0;
-  --color: var(--qp-text-link);
-  margin: 0;
-  text-transform: none;
-  font-size: var(--font-size-sm);
-  font-weight: var(--font-weight-semibold);
-}
-
-.sectionTitle {
-  margin: var(--space-4) 0 var(--space-2);
-  font-size: var(--font-size-lg);
-  font-weight: var(--font-weight-bold);
-  color: var(--qp-text-heading);
-}
-
-.paragraph {
-  margin: 0 0 var(--space-4);
-  font-size: var(--font-size-sm);
-  line-height: 1.5;
-  color: var(--qp-text-secondary);
-}
-
-.reviews {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-3);
-}
-
-.footer {
-  padding: var(--space-3) var(--space-4) calc(var(--space-3) + env(safe-area-inset-bottom));
-  border-top: 1px solid var(--qp-border-divider);
-  background: var(--qp-surface-base);
-  box-shadow: none;
-}
-
-.actions {
-  display: flex;
-  gap: var(--space-3);
-}
-
-.call,
-.directions {
-  margin: 0;
-  height: 44px;
-  --border-radius: var(--radius-button);
-  text-transform: none;
-  font-weight: var(--font-weight-bold);
-}
-
-.call {
-  --background: var(--qp-surface-raised);
-  --background-activated: var(--qp-surface-raised);
-  --color: var(--qp-text-primary);
-  --border-width: 1px;
-  --border-style: solid;
-  --border-color: var(--qp-border-default);
-  --box-shadow: none;
-}
-
-.directions {
-  flex: 1;
-  --box-shadow: none;
-}
-
-/* Botón primario de marca: con color="primary" Ionic ignora --background, se cambia el color base */
-.directions:global(.ion-color) {
-  --ion-color-base: var(--qp-brand-green);
-  --ion-color-contrast: var(--qp-text-on-accent);
-  --ion-color-shade: var(--qp-brand-green);
-  --ion-color-tint: var(--qp-brand-green);
-}
-
-.notFound {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  padding: var(--space-6);
-  text-align: center;
-}
-
-.notFoundTitle {
-  margin: var(--space-6) 0 var(--space-2);
-  font-size: var(--font-size-heading);
-  color: var(--qp-text-heading);
-}
-
-.remotePage {
-  max-width: 1100px;
-  margin: 0 auto;
-  padding: var(--space-4);
-}
-
-.remoteSheet {
-  margin-top: var(--space-4);
-}
-
-.remoteMeta {
-  display: grid;
-  gap: var(--space-2);
-  margin: var(--space-4) 0 0;
-  padding: 0;
-}
-
-.remoteMetaRow {
-  display: grid;
-  grid-template-columns: minmax(88px, 0.35fr) 1fr;
-  gap: var(--space-3);
-  padding-top: var(--space-2);
-  border-top: 1px solid var(--qp-border-default);
-}
-
-.remoteMetaRow dt {
-  margin: 0;
-  font-size: var(--font-size-xs);
-  font-weight: var(--font-weight-semibold);
-  color: var(--qp-text-muted);
-}
-
-.remoteMetaRow dd {
-  margin: 0;
-  font-size: var(--font-size-sm);
-  line-height: 1.5;
+.page, .notFound {
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 64rem;
+  margin-inline: auto;
+  padding: calc(var(--space-4) + env(safe-area-inset-top)) var(--space-4) calc(var(--space-6) + env(safe-area-inset-bottom));
   color: var(--qp-text-primary);
+  overflow-wrap: anywhere;
 }
 
-.desktopOnly {
-  display: none;
+.page, .details, .notFound {
+  display: grid;
+  gap: var(--space-4);
+  align-content: start;
 }
 
-.backLink {
-  --padding-start: 0;
-  --color: var(--qp-text-link);
-  margin: 0 0 var(--space-3);
-  text-transform: none;
-  font-size: var(--font-size-sm);
-  font-weight: var(--font-weight-semibold);
+.back, .notFound ion-button {
+  justify-self: start;
+  min-height: 44px;
+  margin: 0;
+}
+
+.heading h1, .notFoundTitle {
+  margin: 0;
+  font-size: clamp(1.5rem, 4vw, 2.25rem);
+  line-height: 1.15;
+  color: var(--qp-text-heading);
+}
+
+.heading p, .paragraph, .facts dd {
+  margin: 0;
+  line-height: 1.55;
+}
+
+.heading p {
+  color: var(--qp-text-secondary);
+  margin-block: var(--space-1);
+}
+
+.layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: start;
+  gap: var(--space-4);
 }
 
 .gallery {
-  grid-template-columns: 2fr 1fr;
-  grid-template-rows: repeat(2, 1fr);
-  gap: var(--space-3);
-  height: 300px;
-}
-
-.galleryImage {
-  display: block;
-  width: 100%;
-  height: 100%;
-  border-radius: var(--radius-card);
-}
-
-.galleryCarousel {
-  --carousel-height: 100%;
-  grid-row: span 2;
+  min-width: 0;
+  --carousel-height: clamp(180px, 62vw, 380px);
   border-radius: var(--radius-card);
   overflow: hidden;
 }
 
-.chipsText {
-  margin: var(--space-2) 0 0;
-  font-size: var(--font-size-xs);
-  font-weight: var(--font-weight-semibold);
-  color: var(--qp-text-accent);
-}
+.details { min-width: 0; }
 
-.meta {
-  flex-wrap: wrap;
+.directions {
+  display: inline-flex;
   align-items: center;
+  justify-content: center;
   gap: var(--space-2);
-  margin: var(--space-3) 0 var(--space-4);
-  font-size: var(--font-size-xs);
-  color: var(--qp-text-primary);
+  min-height: 44px;
+  padding: var(--space-2) var(--space-3);
+  border: 0;
+  border-radius: var(--radius-button);
+  color: var(--qp-text-on-accent);
+  background: var(--qp-brand-turquoise);
+  font: inherit;
+  font-weight: var(--font-weight-semibold);
+  text-decoration: none;
 }
 
-.actionsPanel {
-  gap: var(--space-3);
-  margin-bottom: var(--space-6);
-  padding: var(--space-3);
-  border: 1px solid var(--qp-border-default);
-  border-radius: var(--radius-card-compact);
+.directions:focus-visible { outline: 2px solid var(--qp-text-primary); outline-offset: 3px; }
+.directions:disabled { color: var(--qp-text-secondary); background: var(--qp-surface-raised); }
+
+.facts {
+  margin: 0;
+  padding-inline: var(--space-4);
   background: var(--qp-surface-card);
-}
-
-/* Tablet y desktop (md): galería en rejilla, acciones en línea, sin barra inferior */
-@media (min-width: 768px) {
-  .mobileOnly {
-    display: none;
-  }
-
-  .desktopOnly {
-    display: block;
-  }
-
-  .gallery {
-    display: grid;
-  }
-
-  .actionsPanel,
-  .meta {
-    display: flex;
-    flex-wrap: wrap;
-  }
-
-  .page {
-    max-width: 1100px;
-    margin: 0 auto;
-    padding: var(--space-6);
-  }
-
-  .remotePage {
-    padding: var(--space-6);
-  }
-
-  .sheet {
-    margin-top: var(--space-4);
-    padding: 0;
-    border-radius: 0;
-    background: transparent;
-  }
-
-  .title {
-    font-size: var(--font-size-heading);
-  }
-
-  .reviews {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-
-  .directions {
-    flex: none;
-  }
-}
-
-/* Galería remota: misma proporción en móvil, con altura acotada en escritorio. */
-.remoteCarousel {
-  --carousel-height: clamp(180px, 56vw, 420px);
   border-radius: var(--radius-card);
-  overflow: hidden;
+}
+
+.facts > div {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
+  gap: var(--space-3);
+  padding-block: var(--space-3);
+}
+
+.facts > div + div { border-top: 1px solid var(--qp-border-default); }
+.facts dt { color: var(--qp-text-secondary); }
+
+@media (min-width: 768px) {
+  .page { padding-inline: var(--space-6); }
 }

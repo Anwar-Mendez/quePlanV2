@@ -1,6 +1,39 @@
 .carousel {
-  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
   height: var(--carousel-height, var(--hero-height));
+}
+
+.carousel:has(.previews) {
+  grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
+  gap: clamp(4px, 1vw, 12px);
+}
+
+.frame, .preview {
+  position: relative;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  border-radius: var(--radius-card);
+}
+
+.previews {
+  display: grid;
+  grid-auto-rows: minmax(0, 1fr);
+  gap: clamp(4px, 1vw, 12px);
+  min-height: 0;
+}
+
+.preview {
+  padding: 0;
+  border: 0;
+  background: var(--qp-surface-raised);
+  cursor: pointer;
+}
+
+.preview:focus-visible {
+  outline: 3px solid var(--qp-text-primary);
+  outline-offset: -3px;
 }
 
 .track {
