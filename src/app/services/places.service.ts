@@ -1,3 +1,4 @@
+import { isRemotePlaceDetail } from '../data/catalog-validation';
 import type { Category } from '../types/category';
 import type { Place, PlaceSummary } from '../types/place';
 
@@ -57,11 +58,15 @@ export default class PlacesService {
         }
 
         const data: unknown = await res.json();
-        if (!Array.isArray(data)) {
+        if (!Array.isArray(data) || data.length > 1) {
             throw new Error('Supabase devolvió una respuesta inesperada.');
         }
-
-        return (data[0] as RemotePlaceDetail | undefined) ?? null;
+        if (!data.length) return null;
+        const place: unknown = data[0];
+        if (!isRemotePlaceDetail(place) || place.id.toLowerCase() !== id.toLowerCase()) {
+            throw new Error('Supabase devolvió una ficha inesperada.');
+        }
+        return place;
     }
 
     parsePoint(value: unknown): { lat: number; lng: number } | null {

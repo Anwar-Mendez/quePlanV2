@@ -10,10 +10,17 @@ const place = {
   direccion: 'Cancún',
   categorias: ['Cafetería'],
   etiquetas: [],
+  categorias_slugs: ['cafeterias'],
+  etiquetas_slugs: [],
   imagenes_rutas: [],
   portada_ruta: null,
   precio_min_mxn: 150,
   precio_max_mxn: 200,
+  duracion_minutos: 60,
+  horarios_texto: null,
+  publico_objetivo: 'ambos',
+  latitud: 21.1338,
+  longitud: -86.8513,
 };
 const executablePath = process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE;
 const browser = await chromium.launch(executablePath ? { executablePath } : {});

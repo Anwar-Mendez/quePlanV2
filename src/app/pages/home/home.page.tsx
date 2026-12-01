@@ -13,10 +13,10 @@ import { chevronDown, locationOutline, moonOutline, refreshOutline, sunnyOutline
 import { useTheme } from '../../hooks/use-theme';
 import {
   matchesCatalogText,
-  searchCatalog,
   type CatalogFilters,
   type CatalogPlace,
 } from '../../services/catalog.service';
+import { cachedDataNotice, loadHomeCatalog } from '../../services/catalog-cache.service';
 import { toCatalogCardPlace } from '../../data/catalog-adapter';
 import {
   BUDGET_OPTIONS,
@@ -76,6 +76,7 @@ export default function HomePage() {
   const [query, setQuery] = useState('');
   const [filters, setFilters] = useState<HomeFilters>(EMPTY_FILTERS);
   const [places, setPlaces] = useState<CatalogPlace[]>([]);
+  const [savedAt, setSavedAt] = useState<number | null>(null);
   const [status, setStatus] = useState<CatalogStatus>('loading');
   const [error, setError] = useState<string | null>(null);
   const [retryKey, setRetryKey] = useState(0);
@@ -85,10 +86,12 @@ export default function HomePage() {
     const controller = new AbortController();
     setStatus('loading');
     setError(null);
-    searchCatalog(toCatalogFilters(filters), controller.signal)
+    setSavedAt(null);
+    loadHomeCatalog(toCatalogFilters(filters), controller.signal)
       .then((result) => {
         if (controller.signal.aborted) return;
-        setPlaces(result);
+        setPlaces(result.places);
+        setSavedAt(result.savedAt);
         setStatus('ready');
       })
       .catch((cause: unknown) => {
@@ -260,6 +263,14 @@ export default function HomePage() {
 
           <section className={styles.section} aria-busy={status === 'loading'}>
             <h2 className={styles.sectionTitle}>Lugares para descubrir</h2>
+            {savedAt !== null && (
+              <div className={styles.feedback}>
+                <p className={styles.filterNote} role="status">{cachedDataNotice(savedAt)}</p>
+                <IonButton size="small" fill="outline" onClick={() => setRetryKey((value) => value + 1)}>
+                  Actualizar catálogo
+                </IonButton>
+              </div>
+            )}
             {status === 'ready' && places.length > 0 && (
               <p className={styles.count} aria-live="polite">
                 {visiblePlaces.length} {visiblePlaces.length === 1 ? 'lugar' : 'lugares'}

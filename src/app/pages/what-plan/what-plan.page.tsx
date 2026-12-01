@@ -23,6 +23,7 @@ import {
 } from '../../services/plan-preferences.service';
 import { loadPlanRecommendations, type PlanRecommendations } from '../../services/plan-recommendations.service';
 import { buildSurpriseReason, pickSurprisePlace } from '../../services/surprise.service';
+import CatalogPlanRequest from './catalog-plan-request';
 import styles from './what-plan.module.css';
 
 type PlanStatus = 'loading' | 'error' | 'ready';
@@ -54,6 +55,12 @@ export default function WhatPlanPage() {
     setError(null);
     setData(null);
     setSurprise(null);
+    // Sin red no se gasta una llamada: la cola persistente permite guardar el plan.
+    if (typeof navigator !== 'undefined' && !navigator.onLine) {
+      setStatus('error');
+      setError('Sin conexión. Guarda la solicitud para enviarla cuando vuelvas a tener red.');
+      return () => controller.abort();
+    }
     // Diferido: en StrictMode el primer montaje se cancela antes de gastar cuota híbrida.
     const timer = window.setTimeout(() => {
       loadPlanRecommendations(toCatalogFilters(preferences), controller.signal)
@@ -176,6 +183,9 @@ export default function WhatPlanPage() {
             </section>
 
             <div aria-busy={status === 'loading'}>{renderRecommendations()}</div>
+            {status === 'error' && (
+              <CatalogPlanRequest key={JSON.stringify(preferences)} preferences={preferences} />
+            )}
           </div>
         )}
       </IonContent>

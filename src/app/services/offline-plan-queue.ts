@@ -1,0 +1,170 @@
+import type { CatalogFilters } from './catalog.service';
+import { HybridSearchError, type HybridResult } from './hybrid-search.service';
+import { MAX_ATTEMPTS, MAX_REQUESTS, PLAN_TTL, normalizePlan, restorePlans, type PendingPlan, type StoredPlans } from './offline-plan-state';
+
+interface QueueDependencies {
+  load(): Promise<string | null>;
+  save(serialized: string): Promise<void>;
+  send(filters: CatalogFilters, signal: AbortSignal): Promise<HybridResult>;
+}
+
+const backoff = [5000, 15000, 60000, 120000];
+
+export class OfflinePlanQueue {
+  private state: StoredPlans = { version: 1, requests: [], results: [] };
+  private connected = false;
+  private notice: string | null = null;
+  private snapshot = this.view();
+  private listeners = new Set<() => void>();
+  private operations: Promise<void> = Promise.resolve();
+  private loaded = false;
+  private running = false;
+  private timer?: ReturnType<typeof setTimeout>;
+
+  constructor(private readonly io: QueueDependencies) {}
+
+  private view() {
+    return { requests: this.state.requests as readonly PendingPlan[], results: this.state.results, latest: this.state.results[0] ?? null,
+      connected: this.connected, notice: this.notice };
+  }
+
+  readonly getSnapshot = () => this.snapshot;
+  readonly subscribe = (listener: () => void) => {
+    this.listeners.add(listener);
+    return () => { this.listeners.delete(listener); };
+  };
+
+  private publish() {
+    this.snapshot = this.view();
+    this.listeners.forEach(listener => listener());
+  }
+
+  report(message: string) {
+    this.notice = message;
+    this.publish();
+  }
+
+  private async commit(next: StoredPlans) {
+    await this.io.save(JSON.stringify(next));
+    this.state = next;
+    this.publish();
+  }
+
+  // Solo las transiciones en disco toman el bloqueo. La red puede tardar un minuto.
+  private serialize<T>(action: () => Promise<T>): Promise<T> {
+    const task = this.operations.then(async () => {
+      if (!this.loaded) {
+        const raw = await this.io.load();
+        const { state, discarded } = restorePlans(raw);
+        if (discarded) this.notice = 'Se descartaron datos de planes vencidos o ilegibles.';
+        if (raw !== null) await this.commit(state);
+        this.loaded = true;
+      }
+      const now = Date.now();
+      const requests = this.state.requests.filter(r => r.createdAt + PLAN_TTL > now);
+      const results = this.state.results.filter(r => r.createdAt + PLAN_TTL > now);
+      if (requests.length !== this.state.requests.length || results.length !== this.state.results.length) {
+        this.notice = 'Los datos de planes de hace más de 24 horas caducaron.';
+        await this.commit({ ...this.state, requests, results });
+      }
+      return action();
+    });
+    this.operations = task.then(() => {}, () => {});
+    return task;
+  }
+
+  setConnected(value: boolean) {
+    this.connected = value;
+    this.publish();
+    this.wake();
+  }
+
+  async submit(input: CatalogFilters) {
+    const filters = normalizePlan(input);
+    if (!filters) throw new Error('Revisa el contexto y el presupuesto del plan.');
+    const id = await this.serialize(async () => {
+      const existing = this.state.requests.find(r => r.status !== 'failed' && JSON.stringify(filters) === JSON.stringify(r.filters));
+      if (existing) return existing.requestId;
+      if (this.state.requests.length >= MAX_REQUESTS) throw new Error('La cola está llena. Revisa las solicitudes pendientes.');
+      const request: PendingPlan = { requestId: crypto.randomUUID(), createdAt: Date.now(), nextAttemptAt: Date.now(),
+        attempts: 0, filters, status: 'pending' };
+      await this.commit({ ...this.state, requests: [...this.state.requests, request] });
+      return request.requestId;
+    });
+    this.wake();
+    return id;
+  }
+
+  async dismiss(id: string) {
+    await this.serialize(async () => {
+      const requests = this.state.requests.filter(r => r.requestId !== id || r.status !== 'failed');
+      await this.commit({ ...this.state, requests });
+    });
+    this.wake();
+  }
+
+  private replace(request: PendingPlan) {
+    return this.commit({ ...this.state, requests: this.state.requests.map(r => r.requestId === request.requestId ? request : r) });
+  }
+
+  private async take() {
+    const pending = this.connected && this.state.requests.find(r => r.status === 'pending' && r.nextAttemptAt <= Date.now());
+    if (!pending) return null;
+    const sending: PendingPlan = { ...pending, status: 'sending', attempts: pending.attempts + 1 };
+    await this.replace(sending);
+    return sending;
+  }
+
+  private async deliver(request: PendingPlan) {
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(new DOMException('Tiempo agotado', 'TimeoutError')), 60000);
+    let result: HybridResult;
+    try {
+      result = await this.io.send(request.filters, controller.signal);
+    } catch (error) {
+      const failure = error instanceof HybridSearchError ? error : null;
+      const retry = failure?.retryable && request.attempts < MAX_ATTEMPTS;
+      const delay = Math.max(backoff[Math.min(request.attempts - 1, backoff.length - 1)] + Math.random() * 1000,
+        failure?.retryAfterMs ?? 0, failure?.status === 429 ? 60000 : 0);
+      await this.serialize(() => this.replace({ ...request, status: retry ? 'pending' : 'failed',
+        error: failure?.message ?? 'No se pudo enviar el plan.', nextAttemptAt: Date.now() + Math.ceil(delay) }));
+      return;
+    } finally { clearTimeout(timeout); }
+
+    await this.serialize(async () => {
+      if (!this.state.requests.some(r => r.requestId === request.requestId)) return;
+      const latest = { requestId: request.requestId, filters: request.filters, result, createdAt: Date.now() };
+      const previous = this.state.results.filter(r => JSON.stringify(r.filters) !== JSON.stringify(request.filters));
+      await this.commit({ ...this.state, requests: this.state.requests.filter(r => r.requestId !== request.requestId),
+        results: [latest, ...previous].slice(0, MAX_REQUESTS) });
+    });
+  }
+
+  private schedule() {
+    const deadlines = this.state.requests.map(r => r.createdAt + PLAN_TTL);
+    for (const result of this.state.results) deadlines.push(result.createdAt + PLAN_TTL);
+    if (this.connected) {
+      for (const r of this.state.requests) if (r.status === 'pending') deadlines.push(r.nextAttemptAt);
+    }
+    if (deadlines.length) this.timer = setTimeout(() => this.wake(), Math.max(0, Math.min(...deadlines) - Date.now()));
+  }
+
+  wake() {
+    clearTimeout(this.timer);
+    if (this.running) return;
+    this.running = true;
+    void this.drain();
+  }
+
+  private async drain() {
+    try {
+      let request;
+      while ((request = await this.serialize(() => this.take()))) await this.deliver(request);
+      this.schedule();
+    } catch {
+      this.loaded = false;
+      this.report('No se pudo acceder al almacenamiento de planes. Revisa el espacio disponible.');
+      this.timer = setTimeout(() => this.wake(), 60000);
+    } finally { this.running = false; }
+  }
+}

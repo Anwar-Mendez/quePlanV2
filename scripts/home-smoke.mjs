@@ -4,7 +4,7 @@ import { after, test } from 'node:test';
 import { chromium } from 'playwright';
 
 // Home (/explore) contra respuestas simuladas de Supabase: no depende de nombres del catálogo real.
-const PREVIEW_URL = 'http://127.0.0.1:4173';
+const PREVIEW_URL = process.env.PREVIEW_URL ?? 'http://127.0.0.1:4173';
 const TRANSPARENT_PNG = Buffer.from(
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=',
   'base64',
@@ -290,4 +290,33 @@ test('Con presupuesto no aparecen lugares sin precio o fuera de rango', async t 
     assert.equal(await page.getByRole('heading', { name: leak.nombre, exact: true }).count(), 0, leak.nombre);
   }
   assert.equal(await page.getByText('Precio no disponible').count(), 0);
+});
+
+test('sin conexión reabre catálogo y ficha consultados, aísla filtros y descarta copias vencidas', async t => {
+  const { page } = await openHome(t);
+  const { nombre, id } = places[1];
+  const heading = page.getByRole('heading', { name: nombre, exact: true });
+  const saved = page.getByRole('status').filter({ hasText: 'Datos guardados' });
+  await heading.waitFor();
+  await page.getByRole('link', { name: `Ver ficha de ${nombre}` }).click();
+  await page.getByRole('heading', { name: nombre, level: 1 }).waitFor();
+  await page.route('**/rest/v1/**', route => route.abort('internetdisconnected'));
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await saved.waitFor();
+  await heading.waitFor();
+  await page.goto(`${PREVIEW_URL}/places/${places[0].id}`);
+  await page.getByRole('alert').filter({ hasText: 'sin una copia guardada' }).waitFor();
+  await page.goto(`${PREVIEW_URL}/explore`);
+  await saved.waitFor();
+  assert.equal(await cards(page).count(), places.length);
+  await chooseOption(page, 'Filtrar por categoría', 'Playas');
+  await page.getByRole('alert').filter({ hasText: 'sin una copia guardada' }).waitFor();
+  assert.equal(await cards(page).count(), 0);
+
+  await page.clock.setFixedTime(new Date(Date.now() + 25 * 60 * 60 * 1000));
+  for (const path of ['/explore', `/places/${id}`]) {
+    await page.goto(`${PREVIEW_URL}${path}`);
+    await page.getByRole('alert').filter({ hasText: 'sin una copia guardada' }).waitFor();
+    assert.equal(await heading.count(), 0);
+  }
 });

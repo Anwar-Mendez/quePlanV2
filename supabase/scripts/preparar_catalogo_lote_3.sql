@@ -1,5 +1,7 @@
 -- Lote 3: registros en preparación; no publicar sin completar datos y fotos.
 BEGIN;
+SET LOCAL lock_timeout = '5s';
+LOCK TABLE public.lugares IN SHARE ROW EXCLUSIVE MODE;
 DO $guard$ BEGIN
 IF EXISTS(SELECT 1 FROM public.lugares l JOIN (VALUES ('40a613b3-bc21-4f17-a711-68b965e69a01'::uuid,'BattleKart Cancún'),('40a613b3-bc21-4f17-a711-68b965e69a02'::uuid,'Acuario Interactivo de Cancún'),('40a613b3-bc21-4f17-a711-68b965e69a03'::uuid,'Teatro 8 de Octubre'),('40a613b3-bc21-4f17-a711-68b965e69a04'::uuid,'Parque de la Equidad'),('40a613b3-bc21-4f17-a711-68b965e69a05'::uuid,'Playa del Niño'),('40a613b3-bc21-4f17-a711-68b965e69a06'::uuid,'Playa Marlín')) v(id,nombre) ON lower(l.nombre)=lower(v.nombre) WHERE l.id<>v.id) THEN RAISE EXCEPTION 'Lugar duplicado'; END IF;
 IF EXISTS(SELECT 1 FROM public.lugares l JOIN (VALUES ('40a613b3-bc21-4f17-a711-68b965e69a01'::uuid,'BattleKart Cancún'),('40a613b3-bc21-4f17-a711-68b965e69a02'::uuid,'Acuario Interactivo de Cancún'),('40a613b3-bc21-4f17-a711-68b965e69a03'::uuid,'Teatro 8 de Octubre'),('40a613b3-bc21-4f17-a711-68b965e69a04'::uuid,'Parque de la Equidad'),('40a613b3-bc21-4f17-a711-68b965e69a05'::uuid,'Playa del Niño'),('40a613b3-bc21-4f17-a711-68b965e69a06'::uuid,'Playa Marlín')) v(id,nombre) ON l.id=v.id WHERE l.nombre<>v.nombre) THEN RAISE EXCEPTION 'UUID ocupado'; END IF;

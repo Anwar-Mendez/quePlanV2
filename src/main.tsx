@@ -2,6 +2,7 @@ import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { setupIonicReact } from '@ionic/react';
 import App from './App';
+import { startOfflinePlans } from './app/services/offline-plan.service';
 import { applyTheme, getInitialTheme } from './app/services/theme.service';
 
 import '@ionic/react/css/core.css';
@@ -18,6 +19,7 @@ import './app/theme/variables.css';
 
 applyTheme(getInitialTheme());
 setupIonicReact();
+void startOfflinePlans();
 
 const root = document.getElementById('root');
 if (!root) {
