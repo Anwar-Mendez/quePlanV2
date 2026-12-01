@@ -39,7 +39,7 @@ La respuesta conserva id (UUID real), nombre, descripcion, direccion, precio_min
 | imagenes_rutas | string[], portada primero y luego orden/id |
 | categorias_slugs, etiquetas_slugs | string[], ordenados por slug; etiquetas de todos los tipos |
 
-`getCatalogImageUrl` construye la URL pública del bucket; `toCatalogCardPlace` expone imageUrl, imageUrls, latitude y longitude sin cambiar la navegación. No inventar fotos, coordenadas ni precios. Un lugar sin portada debe usar el estado vacío de la UI. Los módulos Inicio y Plan aún requieren integración independiente.
+`getCatalogImageUrl` construye la URL pública del bucket; `toCatalogCardPlace` expone imageUrl, imageUrls, latitude y longitude sin cambiar la navegación. No inventar fotos, coordenadas ni precios. Un lugar sin portada debe usar el estado vacío de la UI. Inicio (`/explore`) ya consume `buscar_lugares_v2` con filtros de categoría y presupuesto máximo; Plan aún requiere integración independiente.
 
 Ejemplo de petición: `{"p_publico_objetivo":"residente","p_compania_slug":"pareja","p_intencion_slug":"comer-conversar","p_presupuesto_min":150,"p_presupuesto_max":400,"p_limite":50}`. Con los datos al 29 de noviembre se obtuvieron cinco coincidencias, todas con máximo <= 400. Con máximo 200 solo coincidió Macchinetta Art & Coffee. Son filtros estructurados, no ranking vectorial.
 
