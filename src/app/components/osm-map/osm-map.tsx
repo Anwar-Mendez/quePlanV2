@@ -93,7 +93,8 @@ export default function OsmMap({ destination, location, zoom, markers, className
       })
       .catch((error: unknown) => {
         if (!active) return;
-        console.error('No se pudieron cargar los lugares del mapa:', error);
+        // No se registran objetos crudos: podrían incluir detalles de la petición.
+        console.error('No se pudieron cargar los lugares del mapa:', error instanceof Error ? error.message : 'Error desconocido');
         callbacksRef.current.onPlacesError?.();
       });
     return () => { active = false; };

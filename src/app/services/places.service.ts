@@ -1,4 +1,4 @@
-import { isRemotePlaceDetail } from '../data/catalog-validation';
+import { isRecord, isRemotePlaceDetail, UUID_PATTERN } from '../data/catalog-validation';
 import type { Category } from '../types/category';
 import type { Place, PlaceSummary } from '../types/place';
 
@@ -21,12 +21,30 @@ export type RemotePlaceDetail = Pick<
     imagenes_lugar?: { id: string; ruta_storage: string; es_portada: boolean; orden: number }[];
 };
 
+const nullableInteger = (value: unknown) => value === null ||
+    (typeof value === 'number' && Number.isSafeInteger(value) && value >= 0);
+
+/** Comprueba solo los campos que solicita `searchPlaces`; las filas inválidas se descartan. */
+function isPlaceSummary(value: unknown): value is PlaceSummary {
+    return isRecord(value) &&
+        typeof value.id === 'string' && UUID_PATTERN.test(value.id) &&
+        typeof value.nombre === 'string' && value.nombre.trim().length > 0 &&
+        (value.ubicacion === null || typeof value.ubicacion === 'string') &&
+        nullableInteger(value.precio_min_mxn) &&
+        Array.isArray(value.categorias) &&
+        value.categorias.every(category => isRecord(category) && typeof category.nombre === 'string');
+}
+
 export default class PlacesService {
     
     constructor() {}
 
     async searchPlaces(): Promise<PlaceSummary[]> {
-    const res = await fetch(`${API_URL}/rest/v1/lugares?select=id,nombre,ubicacion,precio_min_mxn,categorias(nombre)`, {
+    if (!API_URL || !PUBLISHABLE_KEY) {
+        throw new Error('Falta configurar VITE_SUPABASE_URL o VITE_SUPABASE_PUBLISHABLE_KEY.');
+    }
+
+    const res = await fetch(`${API_URL.replace(/\/$/, '')}/rest/v1/lugares?select=id,nombre,ubicacion,precio_min_mxn,categorias(nombre)`, {
         headers: { apikey: PUBLISHABLE_KEY },
     });
 
@@ -34,8 +52,12 @@ export default class PlacesService {
         throw new Error(`No fue posible consultar los lugares (HTTP ${res.status}).`);
     }
 
-    const places: PlaceSummary[] = await res.json();
-    return places;
+    const data: unknown = await res.json();
+    if (!Array.isArray(data)) {
+        throw new Error('Supabase devolvió una respuesta inesperada.');
+    }
+
+    return data.filter(isPlaceSummary);
     }
 
     async getPlaceById(id: string, signal?: AbortSignal): Promise<RemotePlaceDetail | null> {
