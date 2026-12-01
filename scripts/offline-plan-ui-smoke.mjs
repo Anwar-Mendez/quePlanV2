@@ -84,6 +84,7 @@ try {
   await submit.click();
   const pending = plan.getByText('Solicitud guardada. Se enviará cuando vuelva la conexión.');
   await pending.waitFor();
+  await plan.screenshot({ path: 'artifacts/manual-offline.png' });
   await waitButtonState(true);
   assert.equal(await submit.isDisabled(), true);
   assert.equal(requests.length, 0);
