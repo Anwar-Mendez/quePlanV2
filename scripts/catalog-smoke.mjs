@@ -184,13 +184,21 @@ try {
   // Validación real de la relación de imágenes en la ficha (sin interceptar Supabase).
   const realDetail = await browser.newPage({ viewport: { width: 393, height: 852 } });
   try {
-    await realDetail.goto(`http://127.0.0.1:4173/places/${sugart.id}`);
-    const gallery = realDetail.getByRole('region', { name: `Galería de ${sugart.nombre}` });
-    const photo = gallery.locator('img[data-ready="true"]').first();
-    await photo.waitFor({ timeout: 20000 });
-    assert.ok(decodeURIComponent(await photo.getAttribute('src')).endsWith(sugart.portada_ruta));
-    assert.ok(await photo.evaluate(img => img.naturalWidth > 0));
-    await gallery.screenshot({ path: 'artifacts/carrusel-foto-real.png' });
+    for (const place of allPlaces) {
+      await realDetail.goto(`http://127.0.0.1:4173/places/${place.id}`);
+      const gallery = realDetail.getByRole('region', { name: `Galería de ${place.nombre}`, exact: true });
+      const firstPath = place.portada_ruta ?? place.imagenes_rutas[0];
+      if (!firstPath) {
+        await gallery.getByText('Fotografía no disponible', { exact: true }).waitFor();
+        continue;
+      }
+      const photo = gallery.locator('[aria-hidden="false"] img[data-ready="true"]');
+      await photo.waitFor({ timeout: 20000 });
+      const url = new URL(await photo.getAttribute('src'));
+      assert.equal(decodeURIComponent(url.pathname), '/storage/v1/object/public/imagenes-lugares/' + firstPath, place.nombre);
+      assert.ok(await photo.evaluate(img => img.naturalWidth > 0), place.nombre);
+      if (place.id === sugart.id) await gallery.screenshot({ path: 'artifacts/carrusel-foto-real.png' });
+    }
   } finally {
     await realDetail.close();
   }
