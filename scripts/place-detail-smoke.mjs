@@ -116,6 +116,10 @@ test('conserva los pines válidos y abre la ficha del pin seleccionado', async t
   await page.getByRole('heading', { name: 'Lugar Beta', level: 1 }).waitFor({ timeout: 5000 });
   await page.getByText('Un lugar beta de prueba.', { exact: true }).waitFor();
   await page.getByText('Calle Beta 123', { exact: true }).waitFor();
+  const link = page.getByRole('link', { name: 'Cómo llegar en Google Maps' });
+  const url = new URL(await link.getAttribute('href'));
+  assert.equal(url.origin + url.pathname, 'https://www.google.com/maps/dir/');
+  assert.equal(url.searchParams.get('destination'), 'Lugar Beta, Calle Beta 123, Cancún, México');
   await mkdir('artifacts', { recursive: true });
   await page.screenshot({ path: 'artifacts/ficha-remota.png', fullPage: true });
   assert.deepEqual(errors, []);
@@ -125,6 +129,9 @@ test('conserva la ficha local y maneja IDs inválidos o inexistentes', async t =
   const { page, errors } = await openPage(t);
   await page.goto(`${PREVIEW_URL}/places/cafe-nomada`, { waitUntil: 'networkidle' });
   await page.getByRole('heading', { name: 'Café Nómada', level: 1 }).waitFor();
+
+  assert.ok(await page.getByRole('button', { name: 'Cómo llegar · Sin dirección' }).isDisabled());
+  assert.equal(await page.getByText(/reseñas|opiniones de la comunidad/i).count(), 0);
 
   for (const id of ['id-invalido', '99999999-9999-4999-8999-999999999999']) {
     await page.goto(`${PREVIEW_URL}/places/${id}`, { waitUntil: 'domcontentloaded' });
