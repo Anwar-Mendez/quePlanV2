@@ -245,7 +245,15 @@ try {
       const url = new URL(await photo.getAttribute('src'));
       assert.equal(decodeURIComponent(url.pathname), '/storage/v1/object/public/imagenes-lugares/' + firstPath, place.nombre);
       assert.ok(await photo.evaluate(img => img.naturalWidth > 0), place.nombre);
-      if (place.id === sugart.id) await gallery.screenshot({ path: 'artifacts/carrusel-foto-real.png' });
+      if (place.id === sugart.id) {
+        await gallery.screenshot({ path: 'artifacts/carrusel-foto-real.png' });
+        const detail = realDetail.getByRole('article', { name: place.nombre, exact: true });
+        for (const width of [320, 360, 390, 430, 768, 1024]) {
+          await realDetail.setViewportSize({ width, height: 900 });
+          assert.ok(await detail.evaluate(el => el.scrollWidth <= el.clientWidth + 1 && el.getBoundingClientRect().right <= window.innerWidth + 1));
+          await detail.screenshot({ path: `artifacts/ficha-real-${width}.png` });
+        }
+      }
     }
   } finally {
     await realDetail.close();
