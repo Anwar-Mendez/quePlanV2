@@ -149,3 +149,7 @@ Después de cambios en plugins o código web, usa `npm run ios:sync`.
 Consulta [configuración y pruebas iOS](docs/CAPACITOR_IOS.md). GitHub Actions
 compila la app para el simulador en macOS sin certificados de firma;
 no genera IPA para instalar en un iPhone físico.
+
+
+
+.
