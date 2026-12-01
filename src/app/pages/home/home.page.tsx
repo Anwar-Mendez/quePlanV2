@@ -11,7 +11,8 @@ import {
 } from '@ionic/react';
 import { chevronDown, locationOutline, moonOutline, sunnyOutline } from 'ionicons/icons';
 import { useTheme } from '../../hooks/use-theme';
-import { matchesCatalogText, searchCatalog, type CatalogPlace } from '../../services/catalog.service';
+import { matchesCatalogText, type CatalogPlace } from '../../services/catalog.service';
+import { cachedDataNotice, loadHomeCatalog } from '../../services/catalog-cache.service';
 import { toCatalogCardPlace } from '../../data/catalog-adapter';
 import { BUDGET_OPTIONS, CATALOG_CATEGORIES } from '../../data/catalog-options';
 import PlaceCard from '../../components/place-card/place-card';
@@ -28,6 +29,7 @@ export default function HomePage() {
   const [category, setCategory] = useState('');
   const [maxBudget, setMaxBudget] = useState('');
   const [places, setPlaces] = useState<CatalogPlace[]>([]);
+  const [savedAt, setSavedAt] = useState<number | null>(null);
   const [status, setStatus] = useState<CatalogStatus>('loading');
   const [error, setError] = useState<string | null>(null);
   const [retryKey, setRetryKey] = useState(0);
@@ -37,13 +39,15 @@ export default function HomePage() {
     const controller = new AbortController();
     setStatus('loading');
     setError(null);
-    searchCatalog(
+    setSavedAt(null);
+    loadHomeCatalog(
       { category: category || undefined, maxBudget: maxBudget ? Number(maxBudget) : undefined },
       controller.signal,
     )
       .then((result) => {
         if (controller.signal.aborted) return;
-        setPlaces(result);
+        setPlaces(result.places);
+        setSavedAt(result.savedAt);
         setStatus('ready');
       })
       .catch((cause: unknown) => {
@@ -207,6 +211,14 @@ export default function HomePage() {
                 Ver todos ›
               </IonButton>
             </div>
+            {savedAt !== null && (
+              <div className={styles.feedback}>
+                <p className={styles.filterNote} role="status">{cachedDataNotice(savedAt)}</p>
+                <IonButton size="small" fill="outline" onClick={() => setRetryKey(value => value + 1)}>
+                  Actualizar catálogo
+                </IonButton>
+              </div>
+            )}
             {status === 'ready' && places.length > 0 && (
               <p className={styles.count} aria-live="polite">
                 {visiblePlaces.length} {visiblePlaces.length === 1 ? 'lugar' : 'lugares'}

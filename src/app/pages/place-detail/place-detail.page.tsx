@@ -27,11 +27,10 @@ import PhotoUploader from '../../components/photo-uploader/photo-uploader';
 import ReviewCard from '../../components/review-card/review-card';
 import { getPlaceById } from '../../data/places';
 import { getCatalogImageUrl } from '../../services/catalog.service';
-import PlacesService, { type RemotePlaceDetail } from '../../services/places.service';
+import type { RemotePlaceDetail } from '../../services/places.service';
+import { cachedDataNotice, loadPlaceDetail } from '../../services/catalog-cache.service';
+import { UUID_PATTERN } from '../../data/catalog-validation';
 import styles from './place-detail.module.css';
-
-const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const placesService = new PlacesService();
 
 function formatPriceRange(min: number | null, max: number | null): string | null {
   const format = (value: number) => `$${value.toLocaleString('es-MX')} MXN`;
@@ -62,6 +61,8 @@ export default function PlaceDetailPage() {
   const localPlace = placeId ? getPlaceById(placeId) : undefined;
   const [isFavorite, setIsFavorite] = useState(false);
   const [remotePlace, setRemotePlace] = useState<RemotePlaceDetail | null>(null);
+  const [savedAt, setSavedAt] = useState<number | null>(null);
+  const [errorMessage, setErrorMessage] = useState('');
   const [remoteStatus, setRemoteStatus] = useState<'idle' | 'loading' | 'error' | 'not-found'>('idle');
   const [retryKey, setRetryKey] = useState(0);
   const hasLocalPlace = localPlace !== undefined;
@@ -89,14 +90,17 @@ export default function PlaceDetailPage() {
     const controller = new AbortController();
     setRemotePlace(null);
     setRemoteStatus('loading');
-    placesService.getPlaceById(placeId, controller.signal)
-      .then((place) => {
+    setSavedAt(null);
+    loadPlaceDetail(placeId, controller.signal)
+      .then(({ data: place, savedAt: timestamp }) => {
         if (controller.signal.aborted) return;
         setRemotePlace(place);
+        setSavedAt(timestamp);
         setRemoteStatus(place ? 'idle' : 'not-found');
       })
-      .catch(() => {
+      .catch((error: unknown) => {
         if (controller.signal.aborted) return;
+        setErrorMessage(error instanceof Error ? error.message : 'Revisa tu conexión e inténtalo de nuevo.');
         setRemoteStatus('error');
       });
 
@@ -111,7 +115,7 @@ export default function PlaceDetailPage() {
             <div className={styles.notFound}>
               <h1 className={styles.notFoundTitle}>No se pudo cargar el lugar</h1>
               <p className={styles.paragraph} role="alert">
-                Revisa tu conexión e inténtalo de nuevo.
+                {errorMessage}
               </p>
               <IonButton onClick={() => setRetryKey((value) => value + 1)}>Reintentar</IonButton>
               <IonButton fill="clear" onClick={goBack}>
@@ -153,6 +157,14 @@ export default function PlaceDetailPage() {
                 <div className={styles.titleRow}>
                   <h1 className={styles.title}>{remotePlace.nombre}</h1>
                 </div>
+                {savedAt !== null && (
+                  <>
+                    <p className={styles.paragraph} role="status">{cachedDataNotice(savedAt)}</p>
+                    <IonButton size="small" fill="outline" onClick={() => setRetryKey(value => value + 1)}>
+                      Actualizar ficha
+                    </IonButton>
+                  </>
+                )}
 
                 {remoteCategories.length > 0 && (
                   <p className={styles.chipsText}>{remoteCategories.join(' • ')}</p>

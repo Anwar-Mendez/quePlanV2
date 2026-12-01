@@ -9,6 +9,7 @@ import { getPlaceById } from '../../data/places';
 import { loadPlanPreferences, type PlanPreferences } from '../../services/plan-preferences.service';
 import { buildSurpriseReason, pickSurprisePlace } from '../../services/surprise.service';
 import type { PlaceCatalog } from '../../types/place';
+import CatalogPlanRequest from './catalog-plan-request';
 import styles from './what-plan.module.css';
 
 interface Recommendation {
@@ -89,18 +90,8 @@ export default function WhatPlanPage() {
               <span className={styles.brandName}>QuePlan!</span>
             </header>
 
-            {surprise && (
-              <SurpriseCard
-                place={surprise}
-                reason={buildSurpriseReason(preferences)}
-                onViewPlace={openPlace}
-                onShuffle={() => setSurprise(pickSurprisePlace(preferences, surprise.id))}
-              />
-            )}
-
             <section className={styles.intro}>
-              <h2 className={styles.title}>Tus recomendaciones</h2>
-              <p className={styles.subtitle}>Hasta tres ideas basadas en tu contexto</p>
+              <h1 className={styles.title}>Tu plan en Cancún</h1>
             </section>
 
             <section className={styles.summary} aria-label="Resumen de tu plan">
@@ -121,8 +112,23 @@ export default function WhatPlanPage() {
                 </IonButton>
               </div>
               <p className={styles.summaryBudget}>Presupuesto: {preferences.budget} MXN</p>
+              <p className={styles.subtitle}>{preferences.profile}</p>
             </section>
 
+            <CatalogPlanRequest key={JSON.stringify(preferences)} preferences={preferences} />
+
+            <section className={styles.intro}>
+              <h2 className={styles.title}>Ideas de ejemplo</h2>
+              <p className={styles.subtitle}>Sugerencias locales que puedes explorar sin conexión.</p>
+            </section>
+            {surprise && (
+              <SurpriseCard
+                place={surprise}
+                reason={buildSurpriseReason(preferences)}
+                onViewPlace={openPlace}
+                onShuffle={() => setSurprise(pickSurprisePlace(preferences, surprise.id))}
+              />
+            )}
             <div className={styles.list}>
               {buildRecommendations(preferences).map((recommendation) => (
                 <RecommendationCard key={recommendation.place.id} {...recommendation} />

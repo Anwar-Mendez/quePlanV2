@@ -2,15 +2,15 @@
 
 ## Project Overview
 
-QuePlan! es un prototipo de app híbrida para descubrir lugares en Cancún, construido con Ionic React, React, TypeScript, Vite y Capacitor. El frontend está parcialmente integrado: Inicio, Mapa y `/test` consultan Supabase; Plan usa datos locales; Detalle resuelve primero los datos locales y, si el ID es un UUID, consulta el catálogo remoto. Perfil guarda preferencias en `localStorage`.
+QuePlan! es un prototipo de app híbrida para descubrir lugares en Cancún, construido con Ionic React, React, TypeScript, Vite y Capacitor. El frontend está parcialmente integrado: Inicio, Mapa y `/test` consultan Supabase; Plan combina sugerencias locales con solicitudes explícitas al recomendador; Detalle resuelve primero los datos locales y, si el ID es un UUID, consulta el catálogo remoto. Perfil guarda preferencias en `localStorage`.
 
 Estado actual del backend (30 de noviembre de 2026):
 
 - Supabase tiene **30 lugares activos** (31 registros; el Planetario Ka’Yok’ está inactivo por remodelación) y cinco categorías.
 - El catálogo público usa la RPC `public.buscar_lugares_v2`; la RPC `public.buscar_lugares` se conserva para clientes publicados.
-- `/test` ofrece búsqueda híbrida con pgvector y ranking V2 explicable. Inicio y Plan **no** están conectados a ese recomendador todavía.
+- `/test` ofrece búsqueda híbrida con pgvector y ranking V2 explicable. Plan también permite solicitar recomendaciones mediante una cola persistente.
 - Los embeddings se generan con la Edge Function `generar-embedding-lugar`, una cola en PostgreSQL y un cron cada minuto. La sincronización ante ediciones ya está implementada.
-- No hay cuentas, favoritos persistentes ni recomendaciones del flujo principal calculadas con el backend.
+- No hay cuentas, favoritos persistentes ni historial de planes en el servidor.
 
 Trata `docs/MVP_QUEPLAN.md` como alcance objetivo, no como evidencia de funcionalidades entregadas. La sección de avances de `README.md` está desactualizada; confirma el comportamiento en `src/` y `supabase/`. `docs/PLAN_DE_COMMITS.md` es una propuesta histórica, no el flujo vigente.
 
@@ -18,11 +18,11 @@ Trata `docs/MVP_QUEPLAN.md` como alcance objetivo, no como evidencia de funciona
 
 - `src/main.tsx` carga Ionic, el tema y React; `src/App.tsx` define el router y `AppShell`; `src/app/tabs/tabs.page.tsx` contiene Explorar, ¿Qué plan? y Mapa.
 - Rutas principales: `/` redirige a `/explore`; `/places/:placeId` muestra la ficha local o, si el ID es un UUID, la remota; `TabsPage` sirve `/explore`, `/plan`, `/map`, `/profile` y `/test`. Perfil y `/test` no tienen tab ni enlace en el sidebar; `/test` se abre por URL.
-- Inicio (`/explore`) llama `searchCatalog` (V2) con los filtros de categoría y presupuesto máximo (`src/app/data/catalog-options.ts`); la búsqueda de texto filtra en local con `matchesCatalogText` y el botón «Zona» no tiene comportamiento. Detalle resuelve primero en `src/app/data/places.ts` y, si el ID parece UUID, consulta Supabase; su botón «Volver» regresa al origen o a `/explore`. Plan usa preferencias de Perfil y opciones locales de `plan-options.ts`; “Sorpréndeme” también selecciona datos locales. No conectes Plan o Sorpréndeme al catálogo remoto por suposición.
+- Inicio (`/explore`) llama `searchCatalog` (V2) con los filtros de categoría y presupuesto máximo (`src/app/data/catalog-options.ts`); la búsqueda de texto filtra en local con `matchesCatalogText` y el botón «Zona» no tiene comportamiento. Detalle resuelve primero en `src/app/data/places.ts` y, si el ID parece UUID, consulta Supabase; su botón «Volver» regresa al origen o a `/explore`. Plan usa preferencias de Perfil y opciones locales de `plan-options.ts`; “Sorpréndeme” también selecciona datos locales. «Solicitar plan» encola el contexto en Preferences y consulta el recomendador V2 al disponer de red.
 - `/test` llama `catalog.service.ts`, que consulta `public.buscar_lugares_v2` mediante `fetch` y limita la respuesta a 50; la búsqueda textual se aplica localmente sobre esos resultados. El botón de búsqueda híbrida llama `hybrid-search.service.ts` y envía `rankingVersion: 2` a la Edge Function. La pantalla muestra similitud, score y razones.
 - Mapa usa `map.service.ts` y `places.service.ts` para consultar lugares con `ubicacion` en Supabase y dibujarlos con Leaflet/OpenStreetMap. La ficha remota también usa `places.service.ts`.
 - `catalog-adapter.ts` traduce el DTO remoto al modelo de UI; no inventa rating, reseñas ni distancia. El detalle busca primero en `src/app/data/places.ts` y, si el ID parece UUID, consulta el lugar en Supabase; si no aparece en ninguno, muestra “Lugar no encontrado”.
-- Preferencias y tema persisten en `localStorage`; el tema compartido usa `useSyncExternalStore`. GPS es una lectura puntual tras acción explícita, solo en `/test`; no persiste ni envía coordenadas.
+- Preferencias y tema persisten en `localStorage`; el tema compartido usa `useSyncExternalStore`. GPS es una lectura puntual tras acción explícita en `/test`; en Mapa la zona se elige manualmente. No persiste ni envía coordenadas.
 - Los controles visibles no siempre tienen comportamiento implementado. Revisa handlers antes de ampliar o describir filtros, enlaces, favoritos, compartir, llamadas o carga de fotos como funcionales. `PhotoUploader` es UI sin servicio de cámara.
 
 ### Backend

@@ -34,13 +34,12 @@ Ejemplo de solicitud guardable:
 
 Respuesta HTTP 200: `modo` (hibrido/catalogo/vacio), `motivo_fallback` (string o null), `version_ranking: 2`, `resultados` (0–3 IDs únicos y datos de CatalogPlace, similitud, score, razones). Ver [BUSQUEDA_HIBRIDA.md](BUSQUEDA_HIBRIDA.md). Un 200 vacío o fallback válido también finaliza la solicitud; no reintentar para forzar resultados. No presentar fallback como IA vectorial ni inventar candidatos. Las razones deben provenir de la respuesta.
 
-## 3. Contrato local v1 (propuesta para integrar)
+## 3. Contrato local v1
 
-Un registro de cola en Preferences, separado de la petición HTTP:
+Preferences guarda un documento con `version: 1`, `requests` y `results`. Cada entrada de `requests` contiene:
 
 ```ts
 type PendingPlanV1 = {
-  version: 1;
   requestId: string; // UUID local, nunca se transmite
   filters: {
     audience: 'residente' | 'turista';
@@ -185,3 +184,12 @@ Se acepta la estrategia de solicitud local y reenvío al recomendador existente,
 El PR #53 fue integrado en main. GitHub Actions completó [catálogo web, typecheck, build, ranking y smoke HTTP real](https://github.com/ANDY-TONDERSON/quePlan/actions/runs/46551922208) y [compilación Android debug](https://github.com/ANDY-TONDERSON/quePlan/actions/runs/46551923688) con éxito. La limitación DNS del entorno original queda superada mediante CI. No se encontró una aprobación independiente registrada en el PR #53. La prueba Android de desconexión/reconexión sigue correspondiendo a Anwar/Abad/Bryan.
 
 Esta revisión incorpora transporte con errores tipados y smoke sin red (`node scripts/hybrid-transport-smoke.mjs`), ejecutado también al inicio de `scripts/hybrid-smoke.mjs`. El nuevo PR debe tener revisión y checks verdes; no equivale a la implementación de la cola ni del filtro por zona.
+
+
+## 7. Implementación en la rama de sincronización
+
+En **¿Qué plan? → Solicitar plan**, la app guarda los filtros estructurados en Preferences y usa Network para activar el envío al iniciar la sesión y al reconectar. El botón usa las preferencias de Perfil. Al completar, el procesador guarda el resultado y retira la solicitud en una sola escritura local. Conserva hasta diez resultados de contextos distintos por 24 horas. Una solicitud fallida se puede descartar y volver a crear. Un cierre tras el POST y antes de guardar el resultado puede consumir cuota de nuevo.
+
+Inicio conserva hasta diez consultas por categoría y presupuesto. Las fichas se guardan por UUID al abrirlas, hasta cincuenta. Tras un error de conexión se indica la fecha de la copia disponible. Las fotos y las teselas de OpenStreetMap requieren conectividad si el navegador no las tiene. El procesador funciona mientras la app está en ejecución y recupera las solicitudes al abrirla de nuevo.
+
+Para repetir la verificación de la cola ejecuta `node --test scripts/offline-plan-smoke.mjs`. Con Preview configurado y Playwright instalado, ejecuta `node scripts/offline-plan-ui-smoke.mjs` y `node --test scripts/home-smoke.mjs`. Los escenarios simulan desconexión y respuestas HTTP. La instalación y las pruebas físicas Android continúan a cargo de QA.

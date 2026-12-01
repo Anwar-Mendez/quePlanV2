@@ -1,3 +1,5 @@
+import { isCatalogList } from '../data/catalog-validation';
+
 /**
  * Acceso al catálogo público de QuéPlan!.
  * Solo utiliza la publishable key; las políticas RLS se aplican en PostgreSQL.
@@ -96,8 +98,8 @@ export async function searchCatalog(
   }
 
   const data: unknown = await response.json();
-  if (!Array.isArray(data)) {
+  if (!isCatalogList(data)) {
     throw new Error('Supabase devolvió una respuesta inesperada.');
   }
-  return (data as CatalogPlace[]).filter((place) => matchesCatalogText(place, filters.query));
+  return data.filter((place) => matchesCatalogText(place, filters.query));
 }

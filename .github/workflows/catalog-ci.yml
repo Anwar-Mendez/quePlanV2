@@ -29,6 +29,8 @@ jobs:
           VITE_SUPABASE_PUBLISHABLE_KEY: sb_publishable_cG-Ym4wEwQ_sZbPlax0dNw_4Pngdhi_
       - name: Prueba de ranking backend
         run: node scripts/ranking-smoke.mjs
+      - name: Persistencia y reintentos del plan
+        run: node --test scripts/offline-plan-smoke.mjs
       - name: Validar configuración de Supabase
         run: |
           python3 - <<'PY'
@@ -53,6 +55,7 @@ jobs:
           node --test scripts/home-smoke.mjs
           node --test scripts/place-detail-smoke.mjs
           node scripts/geolocation-smoke.mjs
+          node scripts/offline-plan-ui-smoke.mjs
       - name: Prueba funcional búsqueda híbrida
         env:
           VITE_SUPABASE_URL: https://trwzekuhympmhtqejwui.supabase.co

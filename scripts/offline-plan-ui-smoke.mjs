@@ -1,0 +1,117 @@
+import assert from 'node:assert/strict';
+import { chromium } from 'playwright';
+
+// Simula conectividad y respuestas en el navegador. La prueba no consume cuota.
+const baseUrl = process.env.PREVIEW_URL ?? 'http://127.0.0.1:4173';
+const executablePath = process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE;
+const browser = await chromium.launch(executablePath ? { executablePath } : {});
+try {
+  const page = await browser.newPage({ viewport: { width: 393, height: 852 } });
+  page.setDefaultTimeout(10000);
+  const errors = [];
+  const requests = [];
+  page.on('pageerror', error => errors.push(error.message));
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, 'onLine', {
+      get: () => sessionStorage.getItem('test-connected') === 'yes',
+    });
+  });
+  await page.route('**/rest/v1/**', route => route.fulfill({ json: [] }));
+  let failNext = false;
+  await page.route('**/functions/v1/buscar-lugares-hibrido', route => {
+    const body = route.request().postDataJSON();
+    requests.push(body);
+    if (failNext) {
+      failNext = false;
+      return route.fulfill({ status: 400, json: { error: 'Solicitud inválida' } });
+    }
+    if (body.company === 'solo') {
+      return route.fulfill({ json: {
+        version_ranking: 2, modo: 'vacio', motivo_fallback: 'sin_candidatos', resultados: [],
+      } });
+    }
+    return route.fulfill({ json: {
+      version_ranking: 2,
+      modo: 'catalogo',
+      motivo_fallback: 'sin_vector',
+      resultados: [{
+        id: '11111111-1111-4111-8111-111111111111', nombre: 'Café del catálogo',
+        descripcion: 'Café de prueba', direccion: 'Cancún', categorias: ['Cafeterías'],
+        categorias_slugs: ['cafeterias'], etiquetas: [], etiquetas_slugs: [], publico_objetivo: 'ambos',
+        precio_min_mxn: 150, precio_max_mxn: 400, duracion_minutos: 60, horarios_texto: null,
+        latitud: null, longitud: null, portada_ruta: null, imagenes_rutas: [],
+        razones: ['Dentro de tu presupuesto'], score: null, similitud: null,
+      }],
+    } });
+  });
+
+  await page.goto(baseUrl + '/profile');
+  await page.getByRole('button', { name: 'Visitante', exact: true }).click();
+  await page.getByRole('button', { name: 'Descubrir mi plan' }).click();
+  const plan = page.getByRole('region', { name: 'Solicitud al catálogo' });
+  const submit = plan.getByRole('button', { name: 'Solicitar plan' });
+  const waitButtonState = disabled => page.waitForFunction((expected) => {
+    const host = document.querySelector('section[aria-label="Solicitud al catálogo"] ion-button');
+    const button = host?.shadowRoot?.querySelector('button');
+    return button instanceof HTMLButtonElement && button.disabled === expected;
+  }, disabled);
+  await plan.getByText(/sin conexión/i).waitFor();
+  await submit.click();
+  const pending = plan.getByText('Solicitud guardada. Se enviará cuando vuelva la conexión.');
+  await pending.waitFor();
+  await waitButtonState(true);
+  assert.equal(await submit.isDisabled(), true);
+  assert.equal(requests.length, 0);
+
+  await page.reload();
+  await pending.waitFor();
+  assert.equal(requests.length, 0);
+  await page.evaluate(() => {
+    sessionStorage.setItem('test-connected', 'yes');
+    window.dispatchEvent(new Event('online'));
+    window.dispatchEvent(new Event('online'));
+  });
+  const place = plan.getByRole('heading', { name: 'Café del catálogo' });
+  await place.waitFor();
+  await plan.getByText('Dentro de tu presupuesto', { exact: true }).waitFor();
+  assert.deepEqual(requests, [{
+    audience: 'turista', company: 'pareja', intention: 'comer-conversar',
+    minBudget: 150, maxBudget: 400, limit: 3, rankingVersion: 2,
+  }]);
+  await page.reload();
+  await place.waitFor();
+  assert.equal(requests.length, 1);
+
+  await page.getByRole('button', { name: 'Editar', exact: true }).click();
+  await page.getByRole('button', { name: 'Solo', exact: true }).click();
+  await page.getByRole('button', { name: '$400+', exact: true }).click();
+  await page.getByRole('button', { name: 'Descubrir mi plan' }).click();
+  await submit.waitFor();
+  assert.equal(await place.isVisible(), false);
+  failNext = true;
+  await submit.click();
+  const dismiss = plan.getByRole('button', { name: 'Descartar solicitud' });
+  await dismiss.waitFor();
+  assert.deepEqual(requests[1], {
+    audience: 'turista', company: 'solo', intention: 'comer-conversar',
+    minBudget: 400, limit: 3, rankingVersion: 2,
+  });
+  await dismiss.click();
+  await plan.getByText('Consulta hasta tres lugares del catálogo para este plan.').waitFor();
+  await waitButtonState(false);
+  assert.equal(await submit.isEnabled(), true);
+  assert.equal(requests.length, 2);
+  await submit.click();
+  await plan.getByText('No encontramos lugares para este contexto.').waitFor();
+
+  await page.getByRole('button', { name: 'Editar', exact: true }).click();
+  await page.getByRole('button', { name: 'Pareja', exact: true }).click();
+  await page.getByRole('button', { name: '$150 – $400', exact: true }).click();
+  await page.getByRole('button', { name: 'Descubrir mi plan' }).click();
+  await place.waitFor();
+  assert.equal(requests.length, 3);
+  assert.deepEqual(errors, []);
+  console.log('Plan offline: persistencia, reconexión, respuesta del catálogo y descarte verificados.');
+} finally {
+  await browser.close();
+}

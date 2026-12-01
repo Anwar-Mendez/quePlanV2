@@ -1,3 +1,4 @@
+import { isCatalogPlace } from '../data/catalog-validation';
 import type { CatalogFilters, CatalogPlace } from './catalog.service';
 
 export interface HybridPlace extends CatalogPlace {
@@ -66,7 +67,7 @@ function validScore(value: unknown, min: number, max: number): boolean {
   return value === null || (typeof value === 'number' && Number.isFinite(value) && value >= min && value <= max);
 }
 
-function isHybridResult(data: unknown, limit: number): data is HybridResult {
+export function isHybridResult(data: unknown, limit: number): data is HybridResult {
   if (!isRecord(data) || data.version_ranking !== 2 ||
       (data.modo !== 'hibrido' && data.modo !== 'catalogo' && data.modo !== 'vacio') ||
       (data.motivo_fallback !== null && typeof data.motivo_fallback !== 'string') ||
@@ -75,11 +76,11 @@ function isHybridResult(data: unknown, limit: number): data is HybridResult {
   const ids = new Set<string>();
   let hasVector = false;
   for (const place of data.resultados) {
-    if (!isRecord(place) || typeof place.id !== 'string' || !place.id.trim() || ids.has(place.id) ||
+    if (!isRecord(place) || !isCatalogPlace(place) || ids.has(place.id.toLowerCase()) ||
         !validScore(place.similitud, -1, 1) || !validScore(place.score, 0, 1) ||
         !Array.isArray(place.razones) || !place.razones.every((reason: unknown) => typeof reason === 'string') ||
         (place.similitud === null) !== (place.score === null)) return false;
-    ids.add(place.id);
+    ids.add(place.id.toLowerCase());
     if (place.similitud !== null) hasVector = true;
   }
   return (data.modo === 'hibrido') === hasVector;
