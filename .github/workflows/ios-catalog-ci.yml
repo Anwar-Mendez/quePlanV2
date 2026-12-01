@@ -10,6 +10,12 @@ on:
       - 'src/**'
       - 'scripts/configure-ios-location.mjs'
       - '.github/workflows/ios-catalog-ci.yml'
+  pull_request:
+    branches: [main]
+    paths:
+      - 'src/assets/ios-catalog/**'
+      - 'src/app/services/geolocation.service.ts'
+      - 'scripts/configure-ios-location.mjs'
   workflow_dispatch:
 
 permissions:
@@ -21,7 +27,8 @@ concurrency:
 
 jobs:
   ios-simulator-build:
-    runs-on: macos-26
+    # Usa el pool Intel estándar para evitar la saturación de macOS ARM64.
+    runs-on: macos-26-intel
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
@@ -39,7 +46,11 @@ jobs:
           VITE_SUPABASE_PUBLISHABLE_KEY: sb_publishable_cG-Ym4wEwQ_sZbPlax0dNw_4Pngdhi_
         run: |
           npm ci
-          npm run ios:init
+          if test -f ios/App/App.xcodeproj/project.pbxproj; then
+            npm run ios:sync
+          else
+            npm run ios:init
+          fi
           test -f ios/App/App.xcodeproj/project.pbxproj
           test -f ios/App/App/Info.plist
           plutil -lint ios/App/App/Info.plist

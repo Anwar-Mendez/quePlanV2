@@ -1,5 +1,6 @@
-import { useState } from 'react';
-import { IonButton, IonChip, IonContent, IonPage, useIonRouter } from '@ionic/react';
+import { useRef, useState } from 'react';
+import { IonButton, IonChip, IonContent, IonPage, useIonRouter, useIonViewWillLeave } from '@ionic/react';
+import { describeLocationError, getDeviceLocation, type DeviceLocation } from '../../services/geolocation.service';
 import OsmMap from '../../components/osm-map/osm-map';
 import { MAP_INITIAL_ZOOM, mapCategories, mapDestinations } from '../../data/map';
 import type { PlaceMarker } from '../../types/destination';
@@ -17,6 +18,44 @@ export default function MapPage() {
   const [placesError, setPlacesError] = useState(false);
   const [hasTileErrors, setHasTileErrors] = useState(false);
   const router = useIonRouter();
+
+  const [location, setLocation] = useState<DeviceLocation | null>(null);
+  const [locating, setLocating] = useState(false);
+  const [locationError, setLocationError] = useState('');
+  const request = useRef(0);
+  const pending = useRef(false);
+
+  function clearLocation() {
+    request.current++;
+    pending.current = false;
+    setLocating(false);
+    setLocation(null);
+    setLocationError('');
+  }
+
+  useIonViewWillLeave(clearLocation);
+
+  async function locate() {
+    if (pending.current) return;
+    pending.current = true;
+    const current = ++request.current;
+    setLocating(true);
+    setLocationError('');
+    try {
+      const fix = await getDeviceLocation(true);
+      if (current === request.current) setLocation(fix);
+    } catch (error) {
+      if (current === request.current) {
+        setLocation(null);
+        setLocationError(describeLocationError(error));
+      }
+    } finally {
+      if (current === request.current) {
+        pending.current = false;
+        setLocating(false);
+      }
+    }
+  }
 
   const openBusiness = () => {
     if (!place?.id) return;
@@ -39,6 +78,11 @@ export default function MapPage() {
           <section className={styles.hero}>
             <h1 className={styles.title}>Explora el mapa.</h1>
             <p className={styles.subtitle}>Quintana Roo - selecciona un destino</p>
+            <IonButton disabled={locating} onClick={locate}>
+              {locating ? 'Buscando tu ubicación…' : 'Ver mi ubicación'}
+            </IonButton>
+            {location && <p role="status">Tu ubicación: {location.latitude.toFixed(5)}, {location.longitude.toFixed(5)} · Precisión aproximada: {Math.round(location.accuracyMeters)} m</p>}
+            {locationError && <p role="alert">{locationError}</p>}
             <IonButton fill="clear" routerLink="/test">Catálogo y ubicación</IonButton>
           </section>
 
@@ -52,8 +96,9 @@ export default function MapPage() {
 
           <OsmMap
             className={styles.map}
-            center={[selected.lat, selected.lng]}
-            zoom={MAP_INITIAL_ZOOM}
+            location={location}
+            center={location ? [location.latitude, location.longitude] : [selected.lat, selected.lng]}
+            zoom={location ? 16 : MAP_INITIAL_ZOOM}
             markers={mapDestinations}
             onPlacesLoad={(loaded) => {
               setPlace((current) => loaded.find(({ id }) => id === current?.id) ?? loaded[0] ?? null);
@@ -81,9 +126,9 @@ export default function MapPage() {
                 {index > 0 && ' · '}
                 <button
                   type="button"
-                  className={`${styles.destination} ${destination.id === selected.id ? styles.active : ''}`}
-                  aria-pressed={destination.id === selected.id}
-                  onClick={() => setSelected(destination)}
+                  className={`${styles.destination} ${!location && destination.id === selected.id ? styles.active : ''}`}
+                  aria-pressed={!location && destination.id === selected.id}
+                  onClick={() => { clearLocation(); setSelected(destination); }}
                 >
                   {destination.name}
                 </button>
