@@ -173,9 +173,16 @@ try {
       json: [{ ...place, portada_ruta: 'sugart.webp', imagenes_rutas: ['sugart.webp'] }],
     }));
     await iosPage.goto(baseUrl + '/test');
-    const cover = iosPage.getByRole('article').locator('img[data-ready="true"]').first();
-    await cover.waitFor();
+    // La foto está debajo de los filtros y usa loading="lazy": en CI no se
+    // descarga hasta que se desplaza al área visible de la página.
+    const card = iosPage.getByRole('article').filter({
+      has: iosPage.getByRole('heading', { name: place.nombre, exact: true }),
+    });
+    const cover = card.locator('img');
+    await cover.scrollIntoViewIfNeeded();
+    await card.locator('img[data-ready="true"]').waitFor();
     const src = await cover.getAttribute('src');
+    assert.ok(src, 'La portada debe tener una ruta de imagen');
     assert.match(src, /\.jpg$/);
     const response = await iosPage.request.get(new URL(src, baseUrl).href);
     assert.ok(response.ok());
