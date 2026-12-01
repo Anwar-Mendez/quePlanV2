@@ -8,6 +8,7 @@ import {
   IonIcon,
   IonPage,
   IonSpinner,
+  useIonRouter,
 } from '@ionic/react';
 import {
   arrowBack,
@@ -64,6 +65,13 @@ export default function PlaceDetailPage() {
   const [remoteStatus, setRemoteStatus] = useState<'idle' | 'loading' | 'error' | 'not-found'>('idle');
   const [retryKey, setRetryKey] = useState(0);
   const hasLocalPlace = localPlace !== undefined;
+  const router = useIonRouter();
+
+  /** Regresa al origen real (Explorar o Mapa); si se abrió por URL, cae en Explorar. */
+  function goBack() {
+    if (router.canGoBack()) router.goBack();
+    else router.push('/explore', 'back');
+  }
 
   useEffect(() => {
     if (hasLocalPlace || !placeId) {
@@ -106,8 +114,8 @@ export default function PlaceDetailPage() {
                 Revisa tu conexión e inténtalo de nuevo.
               </p>
               <IonButton onClick={() => setRetryKey((value) => value + 1)}>Reintentar</IonButton>
-              <IonButton fill="clear" routerLink="/map" routerDirection="back">
-                Volver al mapa
+              <IonButton fill="clear" onClick={goBack}>
+                Volver
               </IonButton>
             </div>
           </IonContent>
@@ -131,12 +139,11 @@ export default function PlaceDetailPage() {
               <IonButton
                 fill="clear"
                 size="small"
-                routerLink="/map"
-                routerDirection="back"
+                onClick={goBack}
                 className={styles.backLink}
               >
                 <IonIcon slot="start" icon={chevronBack} />
-                Volver al mapa
+                Volver
               </IonButton>
 
               <PhotoCarousel key={remotePlace.id} photoUrls={photoUrls} placeName={remotePlace.nombre}

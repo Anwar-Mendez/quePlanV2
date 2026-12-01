@@ -45,7 +45,7 @@ export function getCatalogImageUrl(path: string | null): string | null {
 }
 
 /** Búsqueda textual local para el pequeño catálogo del MVP (máximo 50 lugares). */
-function matchesText(place: CatalogPlace, query?: string): boolean {
+export function matchesCatalogText(place: CatalogPlace, query?: string): boolean {
   const normalize = (value: string) =>
     value.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
   const term = normalize(query?.trim() ?? '');
@@ -99,5 +99,5 @@ export async function searchCatalog(
   if (!Array.isArray(data)) {
     throw new Error('Supabase devolvió una respuesta inesperada.');
   }
-  return (data as CatalogPlace[]).filter((place) => matchesText(place, filters.query));
+  return (data as CatalogPlace[]).filter((place) => matchesCatalogText(place, filters.query));
 }

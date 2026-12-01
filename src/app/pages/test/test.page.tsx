@@ -10,6 +10,7 @@ import SectionHeader from '../../components/section-header/section-header';
 import { searchCatalog, type CatalogFilters, type CatalogPlace } from '../../services/catalog.service';
 import { searchHybrid, type HybridResult } from '../../services/hybrid-search.service';
 import { toCatalogCardPlace } from '../../data/catalog-adapter';
+import { CATALOG_CATEGORIES } from '../../data/catalog-options';
 import styles from './test.module.css';
 
 const initialFilters: CatalogFilters = {
@@ -163,11 +164,9 @@ export default function TestPage() {
               <IonItem><IonSelect label="Categoría" labelPlacement="stacked" value={filters.category ?? ''}
                 onIonChange={(event) => change('category', event.detail.value)}>
                 <IonSelectOption value="">Todas</IonSelectOption>
-                <IonSelectOption value="cafeterias">Cafeterías</IonSelectOption>
-                <IonSelectOption value="restaurantes">Restaurantes</IonSelectOption>
-                <IonSelectOption value="playas">Playas</IonSelectOption>
-                <IonSelectOption value="experiencias-creativas">Experiencias creativas</IonSelectOption>
-                <IonSelectOption value="naturaleza-aventura">Naturaleza y aventura</IonSelectOption>
+                {CATALOG_CATEGORIES.map(([slug, label]) => (
+                  <IonSelectOption key={slug} value={slug}>{label}</IonSelectOption>
+                ))}
               </IonSelect></IonItem>
               <ChipGroup label="Compañía" name="company" value={filters.company ?? ''}
                 options={[["","Cualquiera"],["pareja","Pareja"],["amigos","Amigos"]]} onChange={(value) => change('company', value)} />
