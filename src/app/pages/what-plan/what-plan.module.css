@@ -51,7 +51,7 @@
 .summary {
   display: flex;
   flex-direction: column;
-  gap: var(--space-1);
+  gap: var(--space-2);
   padding: var(--space-3) var(--space-3);
   border: 1px solid var(--qp-border-default);
   border-radius: var(--radius-card-compact);
@@ -79,32 +79,50 @@
   font-weight: var(--font-weight-semibold);
 }
 
-.summaryContext {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-1);
-  min-width: 0;
+.summaryTitle {
   margin: 0;
   font-size: var(--font-size-sm);
   font-weight: var(--font-weight-semibold);
   color: var(--qp-text-primary);
 }
 
-.summaryIcon {
-  color: var(--qp-brand-coral);
-}
-
-.separator {
-  margin: 0 var(--space-2);
-  color: var(--qp-text-secondary);
-}
-
-.summaryBudget {
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
   margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  max-width: 100%;
+  padding: var(--space-1) var(--space-3);
+  border-radius: var(--radius-chip);
+  background: var(--qp-surface-raised);
+  color: var(--qp-text-primary);
   font-size: var(--font-size-xs);
   font-weight: var(--font-weight-semibold);
-  color: var(--qp-text-accent);
+  overflow-wrap: anywhere;
+}
+
+.chipQuery {
+  border: 1px solid var(--qp-border-selected);
+  background: transparent;
+}
+
+.chipQuery ion-icon {
+  flex: none;
+  color: var(--qp-icon-active);
+}
+
+.summaryEmpty {
+  margin: 0;
+  font-size: var(--font-size-xs);
+  color: var(--qp-text-muted);
 }
 
 /* Estados de carga, error y vacío */

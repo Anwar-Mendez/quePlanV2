@@ -56,6 +56,7 @@ jobs:
           node scripts/catalog-smoke.mjs
           node --test scripts/home-smoke.mjs
           node --test scripts/plan-smoke.mjs
+          node --test scripts/profile-smoke.mjs
           node --test scripts/place-detail-smoke.mjs
           node scripts/geolocation-smoke.mjs
           node scripts/offline-plan-ui-smoke.mjs

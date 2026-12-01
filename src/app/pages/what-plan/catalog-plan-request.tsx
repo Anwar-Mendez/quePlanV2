@@ -19,7 +19,16 @@ export default function CatalogPlanRequest({ preferences }: { preferences: PlanP
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [selectedId, setSelectedId] = useState<string | null>(null);
-  const filters = toCatalogFilters(preferences);
+  const source = toCatalogFilters(preferences);
+  // El texto libre no se persiste offline (contrato): la cola guarda solo filtros estructurados.
+  const filters: CatalogFilters = {
+    category: source.category,
+    intention: source.intention,
+    company: source.company,
+    audience: source.audience,
+    minBudget: source.minBudget,
+    maxBudget: source.maxBudget,
+  };
   const request = requests.find((item) => sameContext(filters, item.filters));
   const result = results.find((item) => sameContext(filters, item.filters) &&
     (!selectedId || item.requestId === selectedId))?.result;
@@ -59,6 +68,11 @@ export default function CatalogPlanRequest({ preferences }: { preferences: PlanP
   return (
     <section className={styles.request} aria-label="Solicitud al catálogo">
       <p className={styles.requestStatus} role="status">{status}</p>
+      {preferences.query && (
+        <p className={styles.requestStatus}>
+          El texto «{preferences.query}» se aplica solo en línea; la solicitud offline conserva los filtros.
+        </p>
+      )}
       {notice && <p className={styles.requestStatus} role="status">{notice}</p>}
       {error && <p className={styles.requestStatus} role="alert">{error}</p>}
       <IonButton expand="block" className={styles.submit} onClick={handleAction}

@@ -3,21 +3,40 @@ import { chromium } from 'playwright';
 
 // Simula conectividad y respuestas en el navegador. La prueba no consume cuota.
 const baseUrl = process.env.PREVIEW_URL ?? 'http://127.0.0.1:4173';
+const PREFERENCES_KEY = 'queplan-plan-preferences-v2';
+const DEFAULT_PREFERENCES = {
+  audience: 'turista',
+  company: 'pareja',
+  intention: 'comer-conversar',
+  maxBudget: 500,
+};
+const SOLO_PREFERENCES = {
+  audience: 'turista',
+  company: 'solo',
+  intention: 'comer-conversar',
+  maxBudget: 500,
+};
 const executablePath = process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE;
 const browser = await chromium.launch(executablePath ? { executablePath } : {});
+
 try {
   const page = await browser.newPage({ viewport: { width: 393, height: 852 } });
   page.setDefaultTimeout(10000);
   const errors = [];
   const requests = [];
+  let failNext = false;
   page.on('pageerror', error => errors.push(error.message));
+  await page.addInitScript(([key, preferences]) => {
+    if (sessionStorage.getItem('offline-seeded')) return;
+    sessionStorage.setItem('offline-seeded', '1');
+    localStorage.setItem(key, JSON.stringify(preferences));
+  }, [PREFERENCES_KEY, DEFAULT_PREFERENCES]);
   await page.addInitScript(() => {
     Object.defineProperty(navigator, 'onLine', {
       get: () => sessionStorage.getItem('test-connected') === 'yes',
     });
   });
   await page.route('**/rest/v1/**', route => route.fulfill({ json: [] }));
-  let failNext = false;
   await page.route('**/functions/v1/buscar-lugares-hibrido', route => {
     const body = route.request().postDataJSON();
     requests.push(body);
@@ -45,9 +64,7 @@ try {
     } });
   });
 
-  await page.goto(baseUrl + '/profile');
-  await page.getByRole('button', { name: 'Visitante', exact: true }).click();
-  await page.getByRole('button', { name: 'Descubrir mi plan' }).click();
+  await page.goto(baseUrl + '/plan', { waitUntil: 'domcontentloaded' });
   const plan = page.getByRole('region', { name: 'Solicitud al catálogo' });
   const submit = plan.getByRole('button', { name: 'Solicitar plan' });
   const waitButtonState = disabled => page.waitForFunction((expected) => {
@@ -59,6 +76,10 @@ try {
     sessionStorage.setItem('test-connected', value ? 'yes' : 'no');
     window.dispatchEvent(new Event(value ? 'online' : 'offline'));
   }, connected);
+  const setPreferences = preferences => page.evaluate(([key, value]) => {
+    localStorage.setItem(key, JSON.stringify(value));
+  }, [PREFERENCES_KEY, preferences]);
+
   await plan.getByText(/sin conexión/i).waitFor();
   await submit.click();
   const pending = plan.getByText('Solicitud guardada. Se enviará cuando vuelva la conexión.');
@@ -67,7 +88,7 @@ try {
   assert.equal(await submit.isDisabled(), true);
   assert.equal(requests.length, 0);
 
-  await page.reload();
+  await page.reload({ waitUntil: 'domcontentloaded' });
   await pending.waitFor();
   assert.equal(requests.length, 0);
   await setConnectivity(true);
@@ -76,14 +97,12 @@ try {
   await plan.getByText('Dentro de tu presupuesto', { exact: true }).waitFor();
   assert.deepEqual(requests, [{
     audience: 'turista', company: 'pareja', intention: 'comer-conversar',
-    minBudget: 150, maxBudget: 400, limit: 3, rankingVersion: 2,
+    maxBudget: 500, limit: 3, rankingVersion: 2,
   }]);
 
   await setConnectivity(false);
-  await page.getByRole('button', { name: 'Editar', exact: true }).click();
-  await page.getByRole('button', { name: 'Solo', exact: true }).click();
-  await page.getByRole('button', { name: '$400+', exact: true }).click();
-  await page.getByRole('button', { name: 'Descubrir mi plan' }).click();
+  await setPreferences(SOLO_PREFERENCES);
+  await page.reload({ waitUntil: 'domcontentloaded' });
   await submit.waitFor();
   assert.equal(await place.isVisible(), false);
   await setConnectivity(true);
@@ -93,7 +112,7 @@ try {
   await dismiss.waitFor();
   assert.deepEqual(requests[1], {
     audience: 'turista', company: 'solo', intention: 'comer-conversar',
-    minBudget: 400, limit: 3, rankingVersion: 2,
+    maxBudget: 500, limit: 3, rankingVersion: 2,
   });
   await dismiss.click();
   await plan.getByText('Consulta hasta tres lugares del catálogo para este plan.').waitFor();
@@ -105,10 +124,8 @@ try {
   assert.equal(requests.length, 3);
 
   await setConnectivity(false);
-  await page.getByRole('button', { name: 'Editar', exact: true }).click();
-  await page.getByRole('button', { name: 'Pareja', exact: true }).click();
-  await page.getByRole('button', { name: '$150 – $400', exact: true }).click();
-  await page.getByRole('button', { name: 'Descubrir mi plan' }).click();
+  await setPreferences(DEFAULT_PREFERENCES);
+  await page.reload({ waitUntil: 'domcontentloaded' });
   await place.waitFor();
   assert.equal(requests.length, 3);
   assert.deepEqual(errors, []);

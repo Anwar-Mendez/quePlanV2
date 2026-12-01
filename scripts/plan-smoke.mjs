@@ -6,12 +6,12 @@ import { chromium } from 'playwright';
 // ¿Qué plan? (/plan) contra respuestas simuladas: búsqueda híbrida, respaldo V2 y Sorpréndeme.
 // No consume la cuota global de la Edge Function ni depende de nombres del catálogo real.
 const PREVIEW_URL = 'http://127.0.0.1:4173';
-const PREFERENCES_KEY = 'queplan-plan-preferences';
+const PREFERENCES_KEY = 'queplan-plan-preferences-v2';
 const DEFAULT_PREFERENCES = {
-  profile: 'Residente',
-  companion: 'Pareja',
-  intention: 'Comer y conversar',
-  budget: '$150 – $400',
+  audience: 'residente',
+  company: 'pareja',
+  intention: 'comer-conversar',
+  maxBudget: 500,
 };
 
 function catalogPlace(index, overrides = {}) {
@@ -38,14 +38,17 @@ function catalogPlace(index, overrides = {}) {
 }
 
 // Cinco coincidencias: tres recomendaciones y dos candidatos para «Sorpréndeme».
-const places = [1, 2, 3, 4, 5].map(index => catalogPlace(index));
+// Solo el último menciona «playa», para comprobar el orden del respaldo con texto.
+const places = [1, 2, 3, 4, 5].map(index => catalogPlace(index,
+  index === 5 ? { descripcion: 'Frente a la playa, ideal para conversar.' } : {}));
 const LOCAL_NAMES = ['Café Nómada', 'Rincón del Sol', 'Mirador de los Sueños', 'Jardín del Mar', 'Sendero Escondido'];
 
 /** Mismos filtros que `buscar_lugares_v2`. */
 function filterLikeV2(filters) {
   const hasBudget = filters.minBudget != null || filters.maxBudget != null;
   return places.filter(place =>
-    (!filters.company || place.etiquetas_slugs.includes(filters.company))
+    (!filters.category || place.categorias_slugs.includes(filters.category))
+    && (!filters.company || place.etiquetas_slugs.includes(filters.company))
     && (!filters.intention || place.etiquetas_slugs.includes(filters.intention))
     && (!filters.audience || ['ambos', filters.audience].includes(place.publico_objetivo))
     && (!hasBudget || ((filters.minBudget == null || place.precio_max_mxn >= filters.minBudget)
@@ -91,6 +94,7 @@ async function openPlan(t, { preferences = DEFAULT_PREFERENCES, hybrid = 'ok', f
     if (state.failCatalog) return route.fulfill({ status: 503, json: { message: 'caído' } });
     return route.fulfill({
       json: filterLikeV2({
+        category: body.p_categoria_slug,
         company: body.p_compania_slug,
         intention: body.p_intencion_slug,
         audience: body.p_publico_objetivo,
@@ -122,14 +126,16 @@ test('Plan muestra recomendaciones híbridas con las preferencias de Perfil', as
     audience: 'residente',
     company: 'pareja',
     intention: 'comer-conversar',
-    minBudget: 150,
-    maxBudget: 400,
+    maxBudget: 500,
     limit: 3,
     rankingVersion: 2,
   });
   assert.equal(catalogRequests.length, 1);
-  assert.equal(catalogRequests[0].p_presupuesto_min, 150);
-  assert.equal(catalogRequests[0].p_presupuesto_max, 400);
+  assert.equal(catalogRequests[0].p_presupuesto_min, null);
+  assert.equal(catalogRequests[0].p_presupuesto_max, 500);
+  for (const label of ['Comer y conversar', 'Pareja', 'Residente', 'Hasta $500']) {
+    await activePage(page).locator('ul li', { hasText: label }).first().waitFor();
+  }
 
   for (const place of places.slice(0, 3)) {
     await page.getByText(`Razón híbrida de ${place.nombre}`).waitFor();
@@ -178,7 +184,7 @@ test('Si fallan híbrida y catálogo hay alerta y Reintentar recupera', async t 
 
 test('Contexto sin lugares muestra vacío y permite editar preferencias', async t => {
   const { page, hybridRequests } = await openPlan(t, {
-    preferences: { ...DEFAULT_PREFERENCES, companion: 'Familia' },
+    preferences: { ...DEFAULT_PREFERENCES, company: 'familia' },
   });
   await page.getByText('No hay lugares para tu contexto todavía.', { exact: false }).waitFor();
   assert.equal(hybridRequests[0].company, 'familia');
@@ -196,4 +202,32 @@ test('Volver a la pestaña sin cambiar preferencias no repite la búsqueda híbr
   await page.waitForURL('**/plan');
   await page.getByText('3 recomendación(es) según tu contexto').waitFor();
   assert.equal(hybridRequests.length, 1);
+});
+
+test('Sin filtros guardados la búsqueda va sin filtros y el resumen lo indica', async t => {
+  const { page, hybridRequests, catalogRequests } = await openPlan(t, { preferences: {} });
+  await page.getByText('3 recomendación(es) según tu contexto').waitFor();
+  await page.getByText('Sin filtros: todo el catálogo').waitFor();
+  assert.deepEqual(hybridRequests[0], { limit: 3, rankingVersion: 2 });
+  for (const param of ['p_categoria_slug', 'p_compania_slug', 'p_intencion_slug', 'p_publico_objetivo',
+    'p_presupuesto_min', 'p_presupuesto_max']) {
+    assert.equal(catalogRequests[0][param], null, param);
+  }
+  await activePage(page).getByText('Elegida al azar del catálogo.').waitFor();
+});
+
+test('El texto libre va a la híbrida y en el respaldo V2 sube el lugar que lo menciona', async t => {
+  const { page, hybridRequests, catalogRequests } = await openPlan(t, {
+    preferences: { ...DEFAULT_PREFERENCES, category: 'cafeterias', query: 'playa' },
+    hybrid: 'quota',
+  });
+  await page.getByText('3 opción(es) del catálogo, sin similitud vectorial').waitFor();
+  assert.equal(hybridRequests[0].query, 'playa');
+  assert.equal(hybridRequests[0].category, 'cafeterias');
+  assert.equal(catalogRequests[0].p_categoria_slug, 'cafeterias');
+  // V2 no filtra por texto: el pool conserva los cinco lugares y el que menciona «playa» va primero.
+  const names = await activePage(page).locator('[aria-label="Resultados de recomendaciones"] h3').allTextContents();
+  assert.deepEqual(names, ['Lugar 5', 'Lugar 1', 'Lugar 2']);
+  await page.getByText('Menciona «playa» en su ficha.').waitFor();
+  await activePage(page).locator('ul li', { hasText: '“playa”' }).waitFor();
 });
