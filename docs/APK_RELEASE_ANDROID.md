@@ -1,0 +1,142 @@
+# APK release firmado de QuéPlan!
+
+Fecha: 1 de diciembre de 2026. Aplicación: **QuéPlan!** (`com.queplan.app`).
+Versión nativa de la plantilla Capacitor: **`versionName "1.0"`,
+`versionCode 1`**. `minSdk 24` (Android 7.0), `compileSdk`/`targetSdk` 36.
+La versión de `package.json` (`0.1.0`) es independiente; si quieres que el APK
+use otra, cambia `versionName`/`versionCode` en `android/app/build.gradle`.
+
+## Requisitos
+
+- **JDK 21 completo**, con `javac`. Este equipo tiene OpenJDK 21 **JRE**
+  (`openjdk 21.0.13`), pero no el compilador: Gradle falla con
+  `Toolchain installation '/usr/lib/jvm/java-21-openjdk-amd64' does not provide
+  the required capabilities: [JAVA_COMPILER]`. Instala `openjdk-21-jdk` o usa el
+  JDK incluido con Android Studio y define `JAVA_HOME`.
+- Android SDK con **Platform 36**, **Build-Tools 36.0.0** y **platform-tools**
+  (`adb`, `apksigner`, `aapt2`).
+- Variable `ANDROID_HOME` (o `ANDROID_SDK_ROOT`) apuntando al SDK.
+- Un keystore de release y sus contraseñas, fuera de Git.
+
+**Estado de este equipo:** el SDK Android no está instalado (`ANDROID_HOME`
+vacío, `sdkmanager`/`adb` no disponibles) y falta el compilador de Java. Por eso
+el APK release **no se compiló aquí**. Gradle sí configuró el proyecto y reconoció
+la configuración de firma con un keystore temporal; la compilación se detuvo antes
+de llegar a las tareas de Android. Los requisitos exactos que faltan son JDK 21
+con `javac`, Android SDK Platform 36, Build-Tools 36.0.0 y platform-tools.
+Android Studio 2025.2.1+ o los command-line tools oficiales permiten instalarlos.
+
+## 1. Crear el keystore (una sola vez)
+
+Guarda el archivo fuera del repositorio, por ejemplo en
+`~/.android/keystores/queplan-release.jks`. `keytool` pedirá las contraseñas de
+forma interactiva; no las escribas en el comando ni en el historial.
+
+```bash
+mkdir -p "$HOME/.android/keystores"
+chmod 700 "$HOME/.android/keystores"
+keytool -genkeypair -v \
+  -keystore "$HOME/.android/keystores/queplan-release.jks" \
+  -alias queplan \
+  -keyalg RSA -keysize 2048 -validity 10000
+chmod 600 "$HOME/.android/keystores/queplan-release.jks"
+```
+
+Respalda el `.jks` y las contraseñas en un lugar seguro. Si pierdes la clave de
+subida de Google Play, puedes solicitar su restablecimiento; si pierdes la clave
+de firma de la app (sin Play App Signing), no podrás actualizarla.
+
+## 2. Configurar la firma en local
+
+Crea `android/keystore.properties` (está en `.gitignore`) con esta forma:
+
+```properties
+storeFile=/home/TU_USUARIO/.android/keystores/queplan-release.jks
+storePassword=TU_CONTRASEÑA
+keyAlias=queplan
+keyPassword=TU_CONTRASEÑA
+```
+
+Protégelo:
+
+```bash
+chmod 600 android/keystore.properties
+git check-ignore -v android/keystore.properties   # debe imprimir una regla de .gitignore
+```
+
+No subas el `.jks`, el `.properties` ni captures con contraseñas. El script de
+release solo comprueba que las claves existan y que el archivo `storeFile` sea
+accesible; nunca imprime su contenido.
+
+## 3. Preparar y compilar
+
+Desde la raíz del repositorio:
+
+```bash
+cp .env.example .env          # solo claves públicas; .env está ignorado
+npm ci
+npm run android:init          # primera vez: crea android/
+npm run android:release:prepare
+cd android
+./gradlew --no-daemon clean assembleRelease
+```
+
+`android:release:prepare` ejecuta `android:sync` (build web + `cap sync` +
+permisos) y luego `scripts/configure-android-release.mjs`, que añade la firma
+condicional a `android/app/build.gradle`. Si `android/` ya existe, puedes usar
+`npm run android:sync` antes del script.
+
+Rutas del artefacto:
+
+- APK firmado: `android/app/build/outputs/apk/release/app-release.apk`
+- APK sin firmar (si falta `keystore.properties`):
+  `android/app/build/outputs/apk/release/app-release-unsigned.apk`
+- AAB firmado: `android/app/build/outputs/bundle/release/app-release.aab`
+
+## 4. Verificar firma, versión y SHA-256
+
+```bash
+export BUILD_TOOLS="${ANDROID_HOME}/build-tools/36.0.0"
+APK=android/app/build/outputs/apk/release/app-release.apk
+
+"$BUILD_TOOLS/apksigner" verify --verbose --print-certs "$APK"
+"$BUILD_TOOLS/aapt2" dump badging "$APK" | grep -E 'package:|versionCode|versionName|sdkVersion|targetSdkVersion'
+sha256sum "$APK"
+```
+
+Resultado esperado:
+
+- `apksigner verify` termina con `Verified using v2 scheme (APK Signature Scheme v2): true`.
+- `package: name='com.queplan.app' versionCode='1' versionName='1.0'`.
+- `minSdkVersion:'24'`, `targetSdkVersion:'36'`.
+- Un SHA-256 de 64 caracteres hexadecimales.
+
+Guarda el SHA-256 junto al commit y la fecha de compilación. Para verificar un
+AAB:
+
+```bash
+AAB=android/app/build/outputs/bundle/release/app-release.aab
+jarsigner -verify -verbose -certs "$AAB"
+sha256sum "$AAB"
+```
+
+## 5. Instalar en el teléfono
+
+Con un solo teléfono conectado, depuración USB aceptada y `adb devices` mostrando
+el dispositivo:
+
+```bash
+adb install -r android/app/build/outputs/apk/release/app-release.apk
+adb shell am start -W -n com.queplan.app/.MainActivity
+```
+
+Si Android responde `INSTALL_FAILED_UPDATE_INCOMPATIBLE`, la instalación previa
+está firmada con otra clave. Desinstala y vuelve a instalar:
+
+```bash
+adb uninstall com.queplan.app
+adb install android/app/build/outputs/apk/release/app-release.apk
+```
+
+La instalación y las pruebas en el teléfono quedan **pendientes** de que las
+ejecutes tú. Este documento no afirma que el APK se haya instalado.

@@ -56,16 +56,23 @@ En Windows usa `gradlew.bat assembleDebug`.
 Si la compilación finaliza correctamente, el APK debug se encuentra en
 `android/app/build/outputs/apk/debug/app-debug.apk`.
 
+Para un APK release firmado, el AAB y la verificación de firma/SHA-256, consulta
+[APK release firmado](APK_RELEASE_ANDROID.md). El comando
+`npm run android:release:prepare` sincroniza la app y aplica la configuración de
+firma desde `android/keystore.properties` (ignorado por Git).
+
 ## Permisos nativos
 
 El script de sincronización conserva el permiso
 `android.permission.INTERNET` de la plantilla de Android, y agrega, cuando
 faltan:
 
+- `android.permission.ACCESS_NETWORK_STATE` (también lo declara el plugin Network)
 - `android.permission.ACCESS_COARSE_LOCATION`
 - `android.permission.ACCESS_FINE_LOCATION`
 
-La ubicación es opcional y se solicita al usuario durante la ejecución.
+Además declara `android:usesCleartextTraffic="false"` para bloquear HTTP. La
+ubicación es opcional y se solicita al usuario durante la ejecución.
 Si la persona rechaza el permiso, la app debe permitir explorar el catálogo
 sin GPS. Consulta `docs/PLUGIN_NATIVO_GEOLOCATION.md` para la prueba funcional.
 
