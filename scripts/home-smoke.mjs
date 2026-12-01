@@ -320,3 +320,45 @@ test('sin conexión reabre catálogo y ficha consultados, aísla filtros y desca
     assert.equal(await heading.count(), 0);
   }
 });
+
+test('los estados distinguen carga, desconexión, error y vacío y reintentan la RPC', async t => {
+  const { page } = await openHome(t);
+  await page.getByRole('heading', { name: 'Café Alfa', exact: true }).waitFor();
+  const rpc = '**/rest/v1/rpc/buscar_lugares_v2';
+  let release;
+  const pending = new Promise(resolve => { release = resolve; });
+  let calls = 0;
+  await page.route(rpc, async route => {
+    calls++;
+    if (calls === 1) {
+      await pending;
+      return route.abort('internetdisconnected');
+    }
+    if (calls === 2) return route.fulfill({ status: 503, json: {} });
+    return route.fulfill({ json: [] });
+  });
+
+  await mkdir('artifacts', { recursive: true });
+  async function capture(kind) {
+    const panel = page.locator(`[data-feedback="${kind}"]`);
+    await panel.screenshot({ path: `artifacts/estado-${kind}.png` });
+    return panel;
+  }
+  // Una combinación nueva no tiene copia local que oculte la desconexión.
+  await chooseOption(page, 'Filtrar por categoría', 'Playas');
+  try {
+    await capture('loading');
+  } finally {
+    release();
+  }
+  for (const kind of ['offline', 'error']) {
+    const panel = await capture(kind);
+    await panel.getByRole('button', { name: 'Reintentar' }).click();
+  }
+  await capture('empty');
+  assert.equal(calls, 3);
+  await page.unroute(rpc);
+  await page.route(rpc, route => route.fulfill({ json: places }));
+  await page.getByRole('button', { name: 'Quitar filtros' }).click();
+  await page.getByRole('heading', { name: 'Café Alfa', exact: true }).waitFor();
+});
