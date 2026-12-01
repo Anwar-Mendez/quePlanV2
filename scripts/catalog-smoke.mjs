@@ -17,6 +17,26 @@ try {
   const initial = await initialResponse;
   assert.equal(initial.ok(), true);
   const initialPlaces = await initial.json();
+  const filterPanel = page.getByRole('region', { name: 'Filtros del catálogo' });
+  const resident = filterPanel.getByRole('radio', { name: 'Residente', exact: true });
+  await resident.focus();
+  await resident.press('ArrowRight');
+  assert.ok(await filterPanel.getByRole('radio', { name: 'Turista' }).isChecked());
+  await filterPanel.getByRole('radio', { name: 'Turista' }).press('ArrowLeft');
+  assert.ok(await resident.isChecked());
+  await mkdir('artifacts', { recursive: true });
+  const initialViewport = page.viewportSize();
+  for (const width of [320, 360, 390]) {
+    await page.setViewportSize({ width, height: 844 });
+    for (const target of await filterPanel.locator('label:has(input[type="radio"]), ion-input').all()) {
+      const box = await target.boundingBox();
+      assert.ok(box && box.width >= 44 && box.height >= 44 && box.x >= 0 && box.x + box.width <= width + 1,
+        `El control debe caber y ser táctil a ${width}px`);
+    }
+    assert.equal(await resident.evaluate(input => getComputedStyle(input.closest('label')).outlineStyle), 'solid');
+    await filterPanel.screenshot({ path: `artifacts/filtros-${width}.png` });
+  }
+  await page.setViewportSize(initialViewport);
   assert.ok(initialPlaces.length > 0);
   for (const place of initialPlaces) {
     assert.ok(Number.isInteger(place.precio_min_mxn));
