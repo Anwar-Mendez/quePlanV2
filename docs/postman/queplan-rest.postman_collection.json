@@ -1,0 +1,496 @@
+{
+  "info": {
+    "name": "QuéPlan! E3 — REST público y seguridad",
+    "description": "Pruebas reales del proyecto. No escriben datos de negocio. PATCH/DELETE negativos filtran id IS NULL (PK no nula). Reenvío es POST de cálculo, no persistencia en servidor.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    {
+      "key": "supabase_url",
+      "value": "https://trwzekuhympmhtqejwui.supabase.co"
+    },
+    {
+      "key": "publishable_key",
+      "value": ""
+    },
+    {
+      "key": "place_id",
+      "value": ""
+    }
+  ],
+  "event": [
+    {
+      "listen": "prerequest",
+      "script": {
+        "type": "text/javascript",
+        "exec": [
+          "const base = pm.variables.get('supabase_url');",
+          "const key = pm.variables.get('publishable_key');",
+          "if (!/^https:\\/\\/[a-z0-9-]+\\.supabase\\.co$/.test(base) || !/^sb_publishable_[A-Za-z0-9_-]+$/.test(key)) { pm.execution.skipRequest(); throw new Error('Configura URL Supabase HTTPS y publishable key, nunca una clave privada.'); }"
+        ]
+      }
+    }
+  ],
+  "item": [
+    {
+      "name": "GET 01 — catálogo activo",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"HTTP 200\", function () { pm.response.to.have.status(200); });",
+              "pm.test(\"30+ lugares activos únicos\", function () { const d=pm.response.json(); pm.expect(d.length).to.be.at.least(30); pm.expect(new Set(d.map(p=>p.id)).size).to.eql(d.length); pm.expect(d.every(p=>p.activo===true)).to.eql(true); pm.collectionVariables.set(\"place_id\",d[0].id); });"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Accept",
+            "value": "application/json"
+          },
+          {
+            "key": "apikey",
+            "value": "{{publishable_key}}"
+          }
+        ],
+        "url": "{{supabase_url}}/rest/v1/lugares?select=id,nombre,activo&activo=eq.true&limit=50"
+      }
+    },
+    {
+      "name": "GET 02 — ficha del primer lugar real",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"HTTP 200\", function () { pm.response.to.have.status(200); });",
+              "pm.test(\"Ficha por ID y portada\", function () { const d=pm.response.json(); pm.expect(d.length).to.eql(1); pm.expect(d[0].id).to.eql(pm.collectionVariables.get(\"place_id\")); pm.expect(d[0].imagenes_lugar.some(p=>p.es_portada&&p.ruta_storage)).to.eql(true); });"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Accept",
+            "value": "application/json"
+          },
+          {
+            "key": "apikey",
+            "value": "{{publishable_key}}"
+          }
+        ],
+        "url": "{{supabase_url}}/rest/v1/lugares?select=id,nombre,descripcion,direccion,precio_min_mxn,precio_max_mxn,duracion_minutos,horarios_texto,publico_objetivo,categorias(nombre),imagenes_lugar(id,ruta_storage,es_portada,orden)&id=eq.{{place_id}}&limit=1"
+      }
+    },
+    {
+      "name": "GET 03 — ID inexistente (PK no nula)",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"HTTP 200\", function () { pm.response.to.have.status(200); });",
+              "pm.test(\"Sin filas\", function () { pm.expect(pm.response.json()).to.eql([]); });"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Accept",
+            "value": "application/json"
+          },
+          {
+            "key": "apikey",
+            "value": "{{publishable_key}}"
+          }
+        ],
+        "url": "{{supabase_url}}/rest/v1/lugares?select=id&id=is.null"
+      }
+    },
+    {
+      "name": "POST 04 — RPC catálogo con filtros",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"HTTP 200\", function () { pm.response.to.have.status(200); });",
+              "pm.test(\"Filtros y máximo estricto\", function () { const d=pm.response.json(); pm.expect(d.length).to.be.above(0); d.forEach(p=>{pm.expect(p.precio_max_mxn).to.be.within(150,400); pm.expect(p.etiquetas_slugs).to.include(\"pareja\"); pm.expect(p.etiquetas_slugs).to.include(\"comer-conversar\");}); });"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Accept",
+            "value": "application/json"
+          },
+          {
+            "key": "apikey",
+            "value": "{{publishable_key}}"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{supabase_url}}/rest/v1/rpc/buscar_lugares_v2",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"p_categoria_slug\": null,\n  \"p_compania_slug\": \"pareja\",\n  \"p_intencion_slug\": \"comer-conversar\",\n  \"p_publico_objetivo\": \"residente\",\n  \"p_presupuesto_min\": 150,\n  \"p_presupuesto_max\": 400,\n  \"p_limite\": 50\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "POST 05 — recomendación real V2",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"HTTP 200\", function () { pm.response.to.have.status(200); });",
+              "pm.test(\"V2, hasta 3 lugares únicos y dentro del presupuesto\", function () { const d=pm.response.json(); pm.expect(d.version_ranking).to.eql(2); pm.expect(d.modo).to.eql(\"hibrido\"); pm.expect(d.resultados.length).to.be.within(1,3); pm.expect(new Set(d.resultados.map(p=>p.id)).size).to.eql(d.resultados.length); d.resultados.forEach(p=>{pm.expect(p.precio_max_mxn).to.be.within(150,400); pm.expect(p.etiquetas_slugs).to.include(\"pareja\"); pm.expect(p.etiquetas_slugs).to.include(\"comer-conversar\"); pm.expect(p.similitud).to.be.within(-1,1); pm.expect(p.score).to.be.within(0,1); pm.expect(p.razones).to.be.an(\"array\");}); });"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Accept",
+            "value": "application/json"
+          },
+          {
+            "key": "apikey",
+            "value": "{{publishable_key}}"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{supabase_url}}/functions/v1/buscar-lugares-hibrido",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"audience\": \"residente\",\n  \"company\": \"pareja\",\n  \"intention\": \"comer-conversar\",\n  \"minBudget\": 150,\n  \"maxBudget\": 400,\n  \"limit\": 3,\n  \"rankingVersion\": 2\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "POST 06 — reenvío de contexto offline",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"HTTP 200\", function () { pm.response.to.have.status(200); });",
+              "pm.test(\"V2, hasta 3 lugares únicos y dentro del presupuesto\", function () { const d=pm.response.json(); pm.expect(d.version_ranking).to.eql(2); pm.expect(d.modo).to.eql(\"hibrido\"); pm.expect(d.resultados.length).to.be.within(1,3); pm.expect(new Set(d.resultados.map(p=>p.id)).size).to.eql(d.resultados.length); d.resultados.forEach(p=>{pm.expect(p.precio_max_mxn).to.be.within(150,400); pm.expect(p.etiquetas_slugs).to.include(\"pareja\"); pm.expect(p.etiquetas_slugs).to.include(\"comer-conversar\"); pm.expect(p.similitud).to.be.within(-1,1); pm.expect(p.score).to.be.within(0,1); pm.expect(p.razones).to.be.an(\"array\");}); });"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Accept",
+            "value": "application/json"
+          },
+          {
+            "key": "apikey",
+            "value": "{{publishable_key}}"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{supabase_url}}/functions/v1/buscar-lugares-hibrido",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"audience\": \"residente\",\n  \"company\": \"pareja\",\n  \"intention\": \"comer-conversar\",\n  \"minBudget\": 150,\n  \"maxBudget\": 400,\n  \"limit\": 3,\n  \"rankingVersion\": 2\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "POST 07 — presupuesto invertido",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"HTTP 400\", function () { pm.response.to.have.status(400); });",
+              "pm.test(\"Error budget\", function () { pm.expect(pm.response.json().error).to.eql('budget'); });"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Accept",
+            "value": "application/json"
+          },
+          {
+            "key": "apikey",
+            "value": "{{publishable_key}}"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{supabase_url}}/functions/v1/buscar-lugares-hibrido",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"audience\": \"residente\",\n  \"company\": \"pareja\",\n  \"intention\": \"comer-conversar\",\n  \"minBudget\": 400,\n  \"maxBudget\": 150,\n  \"limit\": 3,\n  \"rankingVersion\": 2\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "POST 08 — rechazar campo local requestId",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"HTTP 400\", function () { pm.response.to.have.status(400); });",
+              "pm.test(\"Error field\", function () { pm.expect(pm.response.json().error).to.eql('field'); });"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Accept",
+            "value": "application/json"
+          },
+          {
+            "key": "apikey",
+            "value": "{{publishable_key}}"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{supabase_url}}/functions/v1/buscar-lugares-hibrido",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"audience\": \"residente\",\n  \"company\": \"pareja\",\n  \"intention\": \"comer-conversar\",\n  \"minBudget\": 150,\n  \"maxBudget\": 400,\n  \"limit\": 3,\n  \"rankingVersion\": 2,\n  \"requestId\": \"local-demo\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "POST 09 — resultado vacío",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"HTTP 200\", function () { pm.response.to.have.status(200); });",
+              "pm.test(\"Vacío explícito\", function () { const d=pm.response.json(); pm.expect(d.modo).to.eql(\"vacio\"); pm.expect(d.resultados).to.eql([]); });"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Accept",
+            "value": "application/json"
+          },
+          {
+            "key": "apikey",
+            "value": "{{publishable_key}}"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{supabase_url}}/functions/v1/buscar-lugares-hibrido",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"category\": \"cafeterias\",\n  \"maxBudget\": 0,\n  \"limit\": 3,\n  \"rankingVersion\": 2\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "GET 10 — sin API key",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"Acceso denegado (401/403)\", function () { pm.expect([401,403]).to.include(pm.response.code); });"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Accept",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{supabase_url}}/rest/v1/lugares?select=id&limit=1"
+      }
+    },
+    {
+      "name": "GET 11 — embeddings privados",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"Acceso denegado (401/403)\", function () { pm.expect([401,403]).to.include(pm.response.code); });"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Accept",
+            "value": "application/json"
+          },
+          {
+            "key": "apikey",
+            "value": "{{publishable_key}}"
+          }
+        ],
+        "url": "{{supabase_url}}/rest/v1/embeddings_lugar?select=lugar_id&limit=1"
+      }
+    },
+    {
+      "name": "PATCH 12 — escritura pública denegada (sin filas)",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"Acceso denegado (401/403)\", function () { pm.expect([401,403]).to.include(pm.response.code); });"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "PATCH",
+        "header": [
+          {
+            "key": "Accept",
+            "value": "application/json"
+          },
+          {
+            "key": "apikey",
+            "value": "{{publishable_key}}"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{supabase_url}}/rest/v1/lugares?id=is.null",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"nombre\": \"QA nunca aplicado\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "DELETE 13 — escritura pública denegada (sin filas)",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"Acceso denegado (401/403)\", function () { pm.expect([401,403]).to.include(pm.response.code); });"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "DELETE",
+        "header": [
+          {
+            "key": "Accept",
+            "value": "application/json"
+          },
+          {
+            "key": "apikey",
+            "value": "{{publishable_key}}"
+          }
+        ],
+        "url": "{{supabase_url}}/rest/v1/lugares?id=is.null"
+      }
+    }
+  ]
+}
