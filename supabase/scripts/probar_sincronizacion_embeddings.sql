@@ -4,7 +4,8 @@ BEGIN;
 DO $test$
 DECLARE p uuid:=gen_random_uuid(); rev uuid; old_rev uuid; j uuid; v extensions.vector; c uuid; e uuid;
 BEGIN
- SELECT embedding INTO v FROM public.embeddings_lugar LIMIT 1;
+ SELECT embedding INTO v FROM public.embeddings_lugar
+ WHERE extensions.vector_dims(embedding)=384 LIMIT 1;
  SELECT id INTO c FROM public.categorias ORDER BY id LIMIT 1;
  SELECT id INTO e FROM public.etiquetas ORDER BY id LIMIT 1;
  IF v IS NULL OR c IS NULL OR e IS NULL THEN RAISE EXCEPTION 'faltan datos seed'; END IF;

@@ -1,5 +1,7 @@
 -- Preparar seis lugares para publicación y un séptimo cerrado temporalmente.
 BEGIN;
+SET LOCAL lock_timeout = '5s';
+LOCK TABLE public.lugares IN SHARE ROW EXCLUSIVE MODE;
 DO $guard$ BEGIN
 IF EXISTS(SELECT 1 FROM public.lugares l JOIN (VALUES ('40a613b4-bc21-4f17-a711-68b965e69a01'::uuid,'Mayan Bowl Cancún'),('40a613b4-bc21-4f17-a711-68b965e69a02'::uuid,'Casa de la Cultura de Cancún'),('40a613b4-bc21-4f17-a711-68b965e69a03'::uuid,'Malecón Tajamar'),('40a613b4-bc21-4f17-a711-68b965e69a04'::uuid,'Jardín del Arte'),('40a613b4-bc21-4f17-a711-68b965e69a05'::uuid,'Taquería Coapeñitos — Nader'),('40a613b4-bc21-4f17-a711-68b965e69a06'::uuid,'Lonchería El Pocito — Centro'),('40a613b4-bc21-4f17-a711-68b965e69a07'::uuid,'Planetario Ka’Yok’ Cancún')) v(id,nombre) ON lower(l.nombre)=lower(v.nombre) WHERE l.id<>v.id) THEN RAISE EXCEPTION 'Lugar duplicado'; END IF;
 IF EXISTS(SELECT 1 FROM public.lugares l JOIN (VALUES ('40a613b4-bc21-4f17-a711-68b965e69a01'::uuid,'Mayan Bowl Cancún'),('40a613b4-bc21-4f17-a711-68b965e69a02'::uuid,'Casa de la Cultura de Cancún'),('40a613b4-bc21-4f17-a711-68b965e69a03'::uuid,'Malecón Tajamar'),('40a613b4-bc21-4f17-a711-68b965e69a04'::uuid,'Jardín del Arte'),('40a613b4-bc21-4f17-a711-68b965e69a05'::uuid,'Taquería Coapeñitos — Nader'),('40a613b4-bc21-4f17-a711-68b965e69a06'::uuid,'Lonchería El Pocito — Centro'),('40a613b4-bc21-4f17-a711-68b965e69a07'::uuid,'Planetario Ka’Yok’ Cancún')) v(id,nombre) ON l.id=v.id WHERE l.nombre<>v.nombre) THEN RAISE EXCEPTION 'UUID ocupado'; END IF;

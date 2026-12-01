@@ -18,6 +18,7 @@ RESET ROLE;
 DO $check$
 DECLARE
   client_role text;
+  table_name text;
   place_id uuid := gen_random_uuid();
   legacy_hash text := encode(extensions.gen_random_bytes(32), 'hex');
   sync_hash text := encode(extensions.gen_random_bytes(32), 'hex');
@@ -26,9 +27,23 @@ DECLARE
 BEGIN
   FOREACH client_role IN ARRAY ARRAY['anon', 'authenticated'] LOOP
     IF pg_catalog.has_function_privilege(client_role, 'public.reclamar_trabajo_embedding(text)', 'EXECUTE')
-      OR pg_catalog.has_function_privilege(client_role, 'public.reclamar_trabajo_embedding_v2(text)', 'EXECUTE') THEN
-      RAISE EXCEPTION 'El rol % tiene acceso a una función interna de la cola', client_role;
+      OR pg_catalog.has_function_privilege(client_role, 'public.reclamar_trabajo_embedding_v2(text)', 'EXECUTE')
+      OR pg_catalog.has_function_privilege(client_role, 'public.buscar_lugares_hibrido(extensions.vector,text,text,text,text,integer,integer,integer)', 'EXECUTE')
+      OR pg_catalog.has_function_privilege(client_role, 'public.reservar_busqueda_hibrida()', 'EXECUTE')
+      OR pg_catalog.has_function_privilege(client_role, 'public.despachar_embeddings(text)', 'EXECUTE')
+      OR pg_catalog.has_function_privilege(client_role, 'public.invalidar_embedding(uuid)', 'EXECUTE')
+      OR pg_catalog.has_function_privilege(client_role, 'public.finalizar_embedding_sync(uuid,uuid,uuid,text,extensions.vector)', 'EXECUTE')
+      OR pg_catalog.has_function_privilege(client_role, 'public.fuente_embedding_lugar(uuid)', 'EXECUTE') THEN
+      RAISE EXCEPTION 'El rol % tiene acceso a una función interna del backend', client_role;
     END IF;
+    FOREACH table_name IN ARRAY ARRAY['trabajos_embeddings', 'cola_embeddings', 'cuota_busqueda_hibrida', 'embeddings_lugar'] LOOP
+      IF pg_catalog.has_table_privilege(client_role, 'public.' || table_name, 'SELECT')
+        OR pg_catalog.has_table_privilege(client_role, 'public.' || table_name, 'INSERT')
+        OR pg_catalog.has_table_privilege(client_role, 'public.' || table_name, 'UPDATE')
+        OR pg_catalog.has_table_privilege(client_role, 'public.' || table_name, 'DELETE') THEN
+        RAISE EXCEPTION 'El rol % tiene acceso a la tabla privada %', client_role, table_name;
+      END IF;
+    END LOOP;
   END LOOP;
 
   INSERT INTO public.lugares (id, nombre, descripcion, activo)
