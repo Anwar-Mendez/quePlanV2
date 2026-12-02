@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   IonButton,
   IonContent,
@@ -23,6 +23,7 @@ import {
 } from '../../services/plan-preferences.service';
 import { loadPlanRecommendations, type PlanRecommendations } from '../../services/plan-recommendations.service';
 import { buildSurpriseReason, pickSurprisePlace } from '../../services/surprise.service';
+import { describeLocationError, getDeviceLocation, type DeviceLocation } from '../../services/geolocation.service';
 import CatalogPlanRequest from './catalog-plan-request';
 import styles from './what-plan.module.css';
 
@@ -36,6 +37,25 @@ export default function WhatPlanPage() {
   const [error, setError] = useState<string | null>(null);
   const [retryKey, setRetryKey] = useState(0);
   const [surprise, setSurprise] = useState<CatalogPlace | null>(null);
+  const [location, setLocation] = useState<DeviceLocation | null>(null);
+  const [locating, setLocating] = useState(false);
+  const [locationError, setLocationError] = useState('');
+  const locationPending = useRef(false);
+
+  async function activateLocation() {
+    if (locationPending.current) return;
+    locationPending.current = true;
+    setLocating(true);
+    setLocationError('');
+    try {
+      setLocation(await getDeviceLocation(true));
+    } catch (cause) {
+      setLocationError(describeLocationError(cause));
+    } finally {
+      locationPending.current = false;
+      setLocating(false);
+    }
+  }
 
   // Sin preferencias guardadas se pide primero el contexto en /profile.
   // Ionic cachea la página: solo se consulta de nuevo si cambian las preferencias (cuota global).
@@ -63,7 +83,7 @@ export default function WhatPlanPage() {
     }
     // Diferido: en StrictMode el primer montaje se cancela antes de gastar cuota híbrida.
     const timer = window.setTimeout(() => {
-      loadPlanRecommendations(toCatalogFilters(preferences), controller.signal)
+      loadPlanRecommendations(toCatalogFilters(preferences), controller.signal, location)
         .then((result) => {
           if (controller.signal.aborted) return;
           setData(result);
@@ -80,7 +100,7 @@ export default function WhatPlanPage() {
       window.clearTimeout(timer);
       controller.abort();
     };
-  }, [preferences, retryKey]);
+  }, [preferences, retryKey, location]);
 
   const recommendedIds = useMemo(
     () => data?.recommendations.resultados.map(({ id }) => id) ?? [],
@@ -182,6 +202,21 @@ export default function WhatPlanPage() {
               )}
             </section>
 
+            <section className={styles.summary} aria-label="Cercanía de recomendaciones">
+              <IonButton size="small" fill="outline" disabled={locating || status === 'loading'} onClick={() => { void activateLocation(); }}>
+                {locating ? 'Buscando tu ubicación…' : location ? 'Actualizar ubicación' : 'Priorizar lugares cercanos'}
+              </IonButton>
+              {location && (
+                <>
+                  <p role="status" className={styles.subtitle}>Cercanía activada · precisión aproximada {Math.round(location.accuracyMeters)} m. Distancias en línea recta.</p>
+                  <IonButton size="small" fill="clear" disabled={locating} onClick={() => { setLocation(null); setLocationError(''); }}>
+                    No usar ubicación
+                  </IonButton>
+                </>
+              )}
+              {locationError && <p role="alert" className={styles.subtitle}>{locationError}</p>}
+              {!location && <p className={styles.subtitle}>Opcional. Tu ubicación no se guarda ni se envía al servidor.</p>}
+            </section>
             <div aria-busy={status === 'loading'}>{renderRecommendations()}</div>
             {status === 'error' && (
               <CatalogPlanRequest key={JSON.stringify(preferences)} preferences={preferences} />

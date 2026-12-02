@@ -8,6 +8,17 @@ export interface DeviceLocation {
   accuracyMeters: number;
 }
 
+class LocationUnavailableError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'LocationUnavailableError';
+  }
+}
+
+function locationErrorCode(error: unknown): string {
+  return typeof error === 'object' && error !== null && 'code' in error ? String(error.code) : '';
+}
+
 export class LocationPermissionDeniedError extends Error {
   constructor() {
     super('Permiso de ubicación denegado. Puedes continuar explorando sin GPS.');
@@ -21,7 +32,8 @@ export class LocationPermissionDeniedError extends Error {
  */
 export async function getDeviceLocation(precise = false): Promise<DeviceLocation> {
   let enableHighAccuracy = precise;
-  if (Capacitor.isNativePlatform()) {
+  const native = Capacitor.isNativePlatform();
+  if (native) {
     const current = await Geolocation.checkPermissions();
     if (current.coarseLocation === 'denied' && current.location === 'denied') {
       throw new LocationPermissionDeniedError();
@@ -39,12 +51,27 @@ export async function getDeviceLocation(precise = false): Promise<DeviceLocation
     enableHighAccuracy = precise && permissions.location === 'granted';
   }
 
-  // En web, el navegador pide el permiso al solicitar la posición.
-  const position = await Geolocation.getCurrentPosition({
-    enableHighAccuracy,
-    timeout: 15000,
-    maximumAge: precise ? 0 : 60000,
-  });
+  // Web: evitar depender de Permissions API (no disponible en todos los Safari).
+  if (!native && (!window.isSecureContext || !navigator.geolocation)) {
+    throw new LocationUnavailableError('La ubicación web requiere HTTPS o localhost y un navegador compatible.');
+  }
+  const readPosition = (highAccuracy: boolean) => {
+    const options = { enableHighAccuracy: highAccuracy, timeout: 30000, maximumAge: highAccuracy || precise ? 0 : 60000 };
+    if (native) return Geolocation.getCurrentPosition(options);
+    return new Promise<{ coords: { latitude: number; longitude: number; accuracy: number } }>((resolve, reject) => {
+      navigator.geolocation.getCurrentPosition(resolve, reject, options);
+    });
+  };
+
+  // Si el GPS preciso no obtiene señal, intentar una lectura aproximada de la red.
+  // No repetir ante permisos denegados ni servicios desactivados.
+  let position;
+  try {
+    position = await readPosition(enableHighAccuracy);
+  } catch (error) {
+    if (!enableHighAccuracy || !['2', '3', 'OS-PLUG-GLOC-0002', 'OS-PLUG-GLOC-0010'].includes(locationErrorCode(error))) throw error;
+    position = await readPosition(false);
+  }
 
   const { latitude, longitude, accuracy } = position.coords;
   if (![latitude, longitude, accuracy].every(Number.isFinite) || Math.abs(latitude) > 90 || Math.abs(longitude) > 180 || accuracy < 0) {
@@ -55,17 +82,24 @@ export async function getDeviceLocation(precise = false): Promise<DeviceLocation
 
 /** Mensajes simples sin filtrar coordenadas ni errores internos de los plugins. */
 export function describeLocationError(error: unknown): string {
-  if (error instanceof LocationPermissionDeniedError) return error.message;
-  const code = typeof error === 'object' && error !== null && 'code' in error
-    ? String(error.code) : '';
+  if (error instanceof LocationPermissionDeniedError || error instanceof LocationUnavailableError) return error.message;
+  const code = locationErrorCode(error);
   switch (code) {
     case '1':
+    case 'OS-PLUG-GLOC-0008':
     case 'OS-PLUG-GLOC-0003':
       return 'Permiso denegado. Puedes seguir usando QuéPlan! sin ubicación.';
     case 'OS-PLUG-GLOC-0007':
     case 'OS-PLUG-GLOC-0009':
     case 'OS-PLUG-GLOC-0017':
       return 'Activa la ubicación del dispositivo para intentarlo de nuevo.';
+    case 'OS-PLUG-GLOC-0018':
+      return 'Esta instalación no tiene los permisos de ubicación configurados. Actualiza la aplicación.';
+    case 'OS-PLUG-GLOC-0014':
+    case 'OS-PLUG-GLOC-0015':
+      return 'Los servicios de ubicación de Android no están disponibles. Revisa Google Play Services.';
+    case '2':
+      return 'No hay señal de ubicación disponible. Intenta en un lugar abierto.';
     case '3':
     case 'OS-PLUG-GLOC-0010':
       return 'No se obtuvo la ubicación a tiempo. Intenta nuevamente.';

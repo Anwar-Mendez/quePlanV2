@@ -11,6 +11,8 @@ import {
   type CatalogFilters,
   type CatalogPlace,
 } from './catalog.service';
+import type { DeviceLocation } from './geolocation.service';
+import { rankByProximity } from './distance-ranking';
 import { searchHybrid, type HybridPlace, type HybridResult } from './hybrid-search.service';
 
 /** Recomendaciones que ve el usuario (máximo 3) y lugares candidatos para «Sorpréndeme». */
@@ -92,10 +94,11 @@ function isAbort(reason: unknown, signal?: AbortSignal): boolean {
 export async function loadPlanRecommendations(
   filters: CatalogFilters,
   signal?: AbortSignal,
+  location?: DeviceLocation | null,
 ): Promise<PlanRecommendations> {
   const { query: _query, ...structured } = filters;
   const [hybrid, catalog] = await Promise.allSettled([
-    searchHybrid(filters, RECOMMENDATION_LIMIT, signal),
+    searchHybrid(filters, location ? 50 : RECOMMENDATION_LIMIT, signal),
     searchCatalog(structured, signal),
   ]);
 
@@ -103,10 +106,17 @@ export async function loadPlanRecommendations(
 
   if (hybrid.status === 'fulfilled') {
     const pool: CatalogPlace[] = catalog.status === 'fulfilled' ? catalog.value : hybrid.value.resultados;
-    return { recommendations: hybrid.value, pool };
+    if (!location || hybrid.value.resultados.length === 0) return { recommendations: hybrid.value, pool };
+    const resultados = rankByProximity(hybrid.value.resultados, location, filters.query).slice(0, RECOMMENDATION_LIMIT);
+    return { recommendations: { ...hybrid.value, resultados }, pool };
   }
   if (catalog.status === 'fulfilled') {
-    return { recommendations: catalogFallback(catalog.value, filters), pool: catalog.value };
+    if (!location) return { recommendations: catalogFallback(catalog.value, filters), pool: catalog.value };
+    const candidates: HybridPlace[] = catalog.value.map(place => ({
+      ...place, similitud: null, score: null, razones: buildFilterReasons(place, filters),
+    }));
+    const resultados = rankByProximity(candidates, location, filters.query).slice(0, RECOMMENDATION_LIMIT);
+    return { recommendations: { ...catalogFallback(catalog.value, filters), resultados }, pool: catalog.value };
   }
   if (isAbort(catalog.reason, signal)) throw catalog.reason;
   throw catalog.reason instanceof Error ? catalog.reason : new Error('No se pudieron cargar tus recomendaciones.');
