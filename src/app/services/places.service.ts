@@ -18,6 +18,8 @@ export type RemotePlaceDetail = Pick<
     | 'publico_objetivo'
 > & {
     categorias: Pick<Category, 'nombre'>[];
+    /** Punto WKB/EWKB en hex; opcional para conservar copias guardadas antes de pedirlo. */
+    ubicacion?: string | null;
     imagenes_lugar?: { id: string; ruta_storage: string; es_portada: boolean; orden: number }[];
 };
 
@@ -70,7 +72,7 @@ export default class PlacesService {
         }
 
         const url = `${API_URL.replace(/\/$/, '')}/rest/v1/lugares` +
-            '?select=id,nombre,descripcion,direccion,precio_min_mxn,precio_max_mxn,' +
+            '?select=id,nombre,descripcion,direccion,ubicacion,precio_min_mxn,precio_max_mxn,' +
             'duracion_minutos,horarios_texto,publico_objetivo,categorias(nombre),' +
             'imagenes_lugar(id,ruta_storage,es_portada,orden)' +
             `&id=eq.${encodeURIComponent(id)}&limit=1`;

@@ -9,20 +9,28 @@ interface PlaceDetailViewProps {
   photos: string[];
   description: string;
   address?: string;
+  coordinates?: { lat: number; lng: number } | null;
   facts: [string, string | null][];
   onBack: () => void;
-  preview?: boolean;
   cachedNotice?: string;
   onRefresh?: () => void;
 }
 
-export default function PlaceDetailView({
-  name, categories, photos, description, address, facts, onBack, preview, cachedNotice, onRefresh,
-}: PlaceDetailViewProps) {
+const DIRECTIONS_URL = 'https://www.google.com/maps/dir/?api=1&destination=';
+
+/** Prefiere las coordenadas del catálogo; si faltan, usa la dirección como texto. */
+function buildDirectionsUrl(name: string, address?: string, coordinates?: { lat: number; lng: number } | null) {
+  if (coordinates) return DIRECTIONS_URL + encodeURIComponent(`${coordinates.lat},${coordinates.lng}`);
   const destination = address?.trim();
-  const directionsUrl = destination
-    ? 'https://www.google.com/maps/dir/?api=1&destination=' + encodeURIComponent(`${name}, ${destination}, Cancún, México`)
+  return destination
+    ? DIRECTIONS_URL + encodeURIComponent(`${name}, ${destination}, Cancún, México`)
     : undefined;
+}
+
+export default function PlaceDetailView({
+  name, categories, photos, description, address, coordinates, facts, onBack, cachedNotice, onRefresh,
+}: PlaceDetailViewProps) {
+  const directionsUrl = buildDirectionsUrl(name, address, coordinates);
 
   return (
     <IonPage>
@@ -33,7 +41,6 @@ export default function PlaceDetailView({
           </IonButton>
           <PhotoCarousel photoUrls={photos} placeName={name} showArrows className={styles.gallery} />
           <header className={styles.heading}>
-            {preview && <p>Ficha de ejemplo</p>}
             <h1>{name}</h1>
             {categories.length > 0 && <p>{categories.join(' · ')}</p>}
           </header>

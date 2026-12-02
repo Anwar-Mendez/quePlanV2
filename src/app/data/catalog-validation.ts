@@ -38,6 +38,7 @@ export function isCatalogList(value: unknown): value is CatalogPlace[] {
 export function isRemotePlaceDetail(value: unknown): value is RemotePlaceDetail {
   return hasPlaceFields(value) && Array.isArray(value.categorias) &&
     value.categorias.every(category => isRecord(category) && typeof category.nombre === 'string') &&
+    (value.ubicacion === undefined || nullableText(value.ubicacion)) &&
     (value.imagenes_lugar === undefined || (Array.isArray(value.imagenes_lugar) &&
       value.imagenes_lugar.every(photo => isRecord(photo) &&
         typeof photo.id === 'string' && typeof photo.ruta_storage === 'string' &&

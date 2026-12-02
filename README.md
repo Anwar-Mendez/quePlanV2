@@ -26,7 +26,7 @@ El objetivo es entregar una **aplicación híbrida funcional en Android**, con u
 ## Avances presentes en `main` (20 de octubre de 2026)
 
 - **Interfaz híbrida y navegación:** Ionic React, TypeScript y Vite; estructura responsiva, pestañas, navegación entre Inicio, Mapa y fichas de lugares, componentes reutilizables y tema claro/oscuro. Las secciones de Guardados y Perfil aún no están desarrolladas como flujos completos.
-- **Prototipo visual:** Inicio y fichas presentan lugares, imágenes ilustrativas y reseñas **de demostración** definidos en `src/app/data/places.ts`. No deben confundirse con el catálogo real.
+- **Ficha del lugar:** `/places/:id` solo muestra lugares reales de Supabase (UUID); no hay fichas, reseñas ni ratings de demostración.
 - **Integración de catálogo con Supabase:** existe `src/app/services/catalog.service.ts`, que consulta la RPC `public.buscar_lugares`, aplica filtros de perfil, categoría, compañía, intención y presupuesto, y permite búsqueda textual local sobre resultados limitados. La interfaz funcional para explorar estos datos está en la ruta **`/test`**; contempla carga, error y resultados vacíos. **La pantalla principal todavía no utiliza ese servicio.**
 - **Geolocalización nativa:** `@capacitor/geolocation` implementado en `src/app/services/geolocation.service.ts` y disponible para prueba en **`/test`**. Solicita permiso después de una acción explícita, obtiene la posición puntual y maneja la denegación. No rastrea ni guarda coordenadas; **aún no ordena recomendaciones por cercanía**.
 - **Mapa interactivo de prueba:** Leaflet y OpenStreetMap con destinos predefinidos de Quintana Roo, en `src/app/pages/map/`. Todavía no representa automáticamente los registros del catálogo ni la posición GPS.
