@@ -18,7 +18,7 @@ import '@ionic/react/css/flex-utils.css';
 import './app/theme/variables.css';
 
 applyTheme(getInitialTheme());
-setupIonicReact();
+setupIonicReact({ hardwareBackButton: true });
 void startOfflinePlans();
 
 const root = document.getElementById('root');
