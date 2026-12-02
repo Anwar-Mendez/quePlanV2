@@ -116,7 +116,8 @@
 }
 
 .queryInput {
-  --background: var(--qp-surface-input);
+  /* surface-base cambia con el tema (surface-input es blanco en ambos y ocultaba el texto claro en oscuro) */
+  --background: var(--qp-surface-base);
   --color: var(--qp-text-primary);
   --placeholder-color: var(--qp-text-muted);
   --placeholder-opacity: 1;
@@ -131,8 +132,10 @@
   font-weight: var(--font-weight-semibold);
 }
 
-/* ion-input es scoped: el contador lee estas variables de Ionic; se fijan a tokens para ambos temas */
+/* ion-input es scoped: el contador y el botón de limpiar leen estas variables de Ionic; se fijan a tokens para ambos temas */
 .queryInput {
+  --ion-color-step-600: var(--qp-text-secondary);
+  --ion-text-color-step-400: var(--qp-text-secondary);
   --ion-color-step-700: var(--qp-text-secondary);
   --ion-text-color-step-300: var(--qp-text-secondary);
 }
