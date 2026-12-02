@@ -106,5 +106,5 @@ Referencias:
 
 1. Sincroniza con `npm run ios:sync`, abre Xcode con `npm run ios:open` y ejecuta la app en el iPhone.
 2. En Explorar, abre Cafetería 2D Sugart. Comprueba que cargan la portada y la ficha. En el inspector de red de la WebView, la foto de Sugart debe terminar en `.jpg`. Las variantes de `src/assets/ios-catalog` corresponden al catálogo WebP existente. Las altas JPEG o PNG se sirven desde Storage.
-3. Abre Mapa y toca **Ver mi ubicación**. Acepta el permiso durante el uso. Comprueba el punto **Tu ubicación**, las coordenadas y la precisión aproximada en metros. Si iOS permite solo ubicación aproximada, el radio puede ser amplio. Tocar una zona manual vuelve a centrar el mapa y retira la marca personal.
+3. Abre Mapa y toca el icono **Ver mi ubicación** (esquina superior derecha del mapa). Acepta el permiso durante el uso. Comprueba el punto **Tu ubicación**, las coordenadas y la precisión aproximada en metros. Si iOS permite solo ubicación aproximada, el radio puede ser amplio. Tocar una zona manual vuelve a centrar el mapa y retira la marca personal.
 4. Repite tras denegar el permiso: el catálogo y las zonas manuales deben seguir disponibles. La ubicación física requiere probar en el teléfono; el simulador sirve para verificar la interfaz con una posición proporcionada por Xcode.

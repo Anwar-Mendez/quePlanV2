@@ -1,46 +1,119 @@
-/* Header */
-.brand {
+/* Cabecera: marca a la izquierda y título a la derecha, siempre en una fila */
+.header {
   display: flex;
   align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding: calc(var(--space-4) + env(safe-area-inset-top)) var(--space-4) var(--space-3);
+}
+
+.brand {
+  display: flex;
+  flex: none;
+  align-items: center;
   gap: var(--space-2);
-  padding: calc(var(--space-4) + env(safe-area-inset-top)) var(--space-4) 0;
 }
 
 .logoMark {
-  width: var(--size-control);
-  height: var(--size-control);
+  width: 28px;
+  height: 28px;
 }
 
 .brandName {
-  font-size: var(--font-size-heading);
+  font-size: var(--font-size-lg);
   font-weight: var(--font-weight-bold);
   letter-spacing: -0.3px;
   color: var(--qp-text-heading);
 }
 
-/* Título */
-.hero {
-  padding: var(--space-6) var(--space-4) var(--space-4);
+.heading {
+  min-width: 0;
+  text-align: right;
 }
 
 .title {
-  margin: 0 0 var(--space-1);
-  font-size: var(--font-size-title);
+  margin: 0;
+  font-size: var(--font-size-lg);
   font-weight: var(--font-weight-bold);
-  line-height: 1.12;
-  letter-spacing: -0.5px;
+  line-height: 1.15;
+  letter-spacing: -0.3px;
+  white-space: nowrap;
   color: var(--qp-text-heading);
 }
 
 .subtitle {
   margin: 0;
+  overflow: hidden;
   font-size: var(--font-size-xs);
+  white-space: nowrap;
+  text-overflow: ellipsis;
   color: var(--qp-text-muted);
 }
 
+/* Contenedor del mapa: el botón de ubicación flota en su esquina superior derecha */
+.mapArea {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  height: 420px;
+  margin: var(--space-3) var(--space-4) 0;
+}
+
 .map {
-  height: 260px;
-  margin: var(--space-5) var(--space-4) 0;
+  flex: 1;
+  min-height: 0;
+}
+
+/* El mapa de OsmMap crea su propio contexto de apilamiento (z-index 0): el botón queda encima de Leaflet */
+.locate {
+  position: absolute;
+  top: var(--space-3);
+  right: var(--space-3);
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 48px;
+  height: 48px;
+  padding: var(--space-1);
+  border: 1px solid var(--qp-border-default);
+  border-radius: var(--radius-locate);
+  background: var(--qp-surface-input);
+  cursor: pointer;
+  transition: transform 120ms ease-out;
+}
+
+.locate:hover:not(:disabled) {
+  transform: scale(1.06);
+}
+
+.locate:focus-visible {
+  outline: 2px solid var(--qp-border-selected);
+  outline-offset: 2px;
+}
+
+.locate:disabled {
+  cursor: progress;
+}
+
+.locating {
+  animation: locate-pulse 1s ease-in-out infinite alternate;
+}
+
+@keyframes locate-pulse {
+  from { opacity: 1; }
+  to { opacity: 0.45; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .locate {
+    transition: none;
+  }
+
+  .locating {
+    animation: none;
+    opacity: 0.6;
+  }
 }
 
 .legend {
@@ -137,9 +210,10 @@
     min-height: 100%;
   }
 
-  .map {
+  .mapArea {
     flex: 1;
-    min-height: 260px;
+    height: auto;
+    min-height: 360px;
   }
 
   .section {
@@ -148,7 +222,7 @@
 }
 
 @media (min-width: 768px) {
-  .map {
-    height: 360px;
+  .mapArea {
+    height: 480px;
   }
 }

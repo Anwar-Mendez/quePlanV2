@@ -91,9 +91,7 @@ try {
     await simulateLocation(page, scenario);
 
     try {
-      await page.goto(baseUrl + '/map');
-      await page.getByText('Catálogo y ubicación', { exact: true }).click();
-      await page.waitForURL(baseUrl + '/test');
+      await page.goto(baseUrl + '/test');
       const card = page.getByRole('heading', { name: place.nombre });
       await card.waitFor();
       assert.deepEqual(await page.evaluate(() => window.locationCalls), []);
@@ -223,7 +221,7 @@ try {
 
       if (error) {
         await page.getByRole('alert').filter({ hasText: error }).waitFor();
-        await page.locator('ion-button', { hasText: 'Reintentar ubicación' }).locator('button:enabled').waitFor();
+        await page.getByRole('button', { name: 'Reintentar ubicación' }).and(page.locator(':enabled')).waitFor();
         assert.equal(await locationPin.count(), 0);
       } else {
         await page.getByRole('status').filter({ hasText: /21\.13380, -86\.85130/ })
@@ -257,8 +255,7 @@ try {
         assert.equal(await zone.getAttribute('aria-pressed'), 'true');
       }
 
-      await page.getByText('Catálogo y ubicación', { exact: true }).tap();
-      await page.waitForURL(baseUrl + '/test');
+      await page.goto(baseUrl + '/test');
       await page.getByRole('heading', { name: place.nombre }).waitFor();
       assert.deepEqual(errors, []);
       console.log(`GPS en Mapa: ${scenario} correcto, catálogo y zonas disponibles.`);

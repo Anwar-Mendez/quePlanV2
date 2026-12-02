@@ -43,11 +43,3 @@ test('Retroceso desde una ficha abierta directamente cae en Explorar y no sale d
   await back(page);
   assert.equal(new URL(page.url()).pathname, '/explore');
 });
-
-test('Retroceso desde catálogo de prueba vuelve al mapa que lo abrió', async t => {
-  const page = await open(t, '/map');
-  await page.getByText('Catálogo y ubicación', { exact: true }).click();
-  await page.waitForURL(base + '/test');
-  await back(page);
-  await page.waitForURL(base + '/map');
-});
