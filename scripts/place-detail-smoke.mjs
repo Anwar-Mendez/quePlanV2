@@ -184,15 +184,22 @@ test('muestra carga, error con Reintentar y luego la ficha', async t => {
 
   await page.goto(`${PREVIEW_URL}/places/${SELECTED_ID}`);
   await page.getByRole('status').filter({ hasText: 'Cargando lugar…' }).waitFor();
+  // Un solo IonPage para toda la ficha: remontarlo repetiría la animación de entrada.
+  const detailPage = await page.locator('.ion-page', { has: page.getByText('Cargando lugar…') }).last().elementHandle();
+  const isSamePage = () => detailPage.evaluate(node => node.isConnected);
   await mkdir('artifacts', { recursive: true });
   await page.screenshot({ path: 'artifacts/ficha-cargando.png', fullPage: true });
   releaseFirst();
 
   await page.getByRole('heading', { name: 'No se pudo cargar el lugar', level: 1 }).waitFor();
   await page.getByRole('alert').filter({ hasText: 'HTTP 500' }).waitFor();
+  assert.ok(await isSamePage(), 'el estado de error debe reutilizar la misma página');
+  assert.ok(await detailPage.evaluate(node => node.textContent.includes('No se pudo cargar el lugar')));
   await page.screenshot({ path: 'artifacts/ficha-error.png', fullPage: true });
   await page.getByRole('button', { name: 'Reintentar' }).click();
   await page.getByRole('heading', { name: 'Lugar Beta', level: 1 }).waitFor();
+  assert.ok(await isSamePage(), 'la ficha debe montarse dentro de la misma página');
+  assert.ok(await detailPage.evaluate(node => node.querySelector('h1')?.textContent === 'Lugar Beta'));
   assert.equal(calls, 2);
   assert.deepEqual(errors, []);
 });
