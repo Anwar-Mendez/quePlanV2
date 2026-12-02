@@ -24,6 +24,7 @@ export interface Place {
 /** Forma que devuelve `PlacesService.searchPlaces` según su `select`. */
 export type PlaceSummary = Pick<Place, 'id' | 'nombre' | 'ubicacion' | 'precio_min_mxn'> & {
   categorias: Pick<Category, 'nombre'>[];
+  imagenes_lugar?: { ruta_storage: string; es_portada: boolean; orden: number }[];
 };
 
 export interface PlaceCatalog {

@@ -6,6 +6,7 @@ import { MAP_INITIAL_ZOOM, mapCategories, mapDestinations } from '../../data/map
 import type { PlaceMarker } from '../../types/destination';
 import styles from './map.module.css';
 import BrandLogo from '../../components/brand-logo/brand-logo';
+import PlaceThumbnail from '../../components/place-thumbnail/place-thumbnail';
 
 function formatMinPrice(minPrice: number | null) {
   return minPrice === null ? 'Precio no disponible' : `Desde $${minPrice.toLocaleString('es-MX')} MXN`;
@@ -59,7 +60,7 @@ export default function MapPage() {
     router.push(`/places/${encodeURIComponent(place.id)}`, 'forward');
   };
   const business = place
-    ? { thumbLabel: place.name.charAt(0), name: place.name, meta: place.category, price: formatMinPrice(place.minPrice) }
+    ? { id: place.id, imageUrl: place.imageUrl, name: place.name, meta: place.category, price: formatMinPrice(place.minPrice) }
     : null;
 
   return (
@@ -137,9 +138,8 @@ export default function MapPage() {
             <h2 className={styles.sectionTitle}>Explora comercios y experiencias</h2>
             {business ? (
               <article className={styles.business}>
-                <span className={styles.thumb} aria-hidden="true">
-                  {business.thumbLabel}
-                </span>
+                <PlaceThumbnail key={business.id + ':' + (business.imageUrl ?? '')}
+                  className={styles.thumb} url={business.imageUrl} name={business.name} />
                 <div>
                   <h3 className={styles.businessName}>{business.name}</h3>
                   <p className={styles.businessMeta}>{business.meta}</p>

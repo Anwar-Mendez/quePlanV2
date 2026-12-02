@@ -32,7 +32,11 @@ function isPlaceSummary(value: unknown): value is PlaceSummary {
         (value.ubicacion === null || typeof value.ubicacion === 'string') &&
         nullableInteger(value.precio_min_mxn) &&
         Array.isArray(value.categorias) &&
-        value.categorias.every(category => isRecord(category) && typeof category.nombre === 'string');
+        value.categorias.every(category => isRecord(category) && typeof category.nombre === 'string') &&
+        (value.imagenes_lugar === undefined || (Array.isArray(value.imagenes_lugar) &&
+            value.imagenes_lugar.every(photo => isRecord(photo) &&
+                typeof photo.ruta_storage === 'string' && typeof photo.es_portada === 'boolean' &&
+                Number.isSafeInteger(photo.orden))));
 }
 
 export default class PlacesService {
@@ -44,7 +48,7 @@ export default class PlacesService {
         throw new Error('Falta configurar VITE_SUPABASE_URL o VITE_SUPABASE_PUBLISHABLE_KEY.');
     }
 
-    const res = await fetch(`${API_URL.replace(/\/$/, '')}/rest/v1/lugares?select=id,nombre,ubicacion,precio_min_mxn,categorias(nombre)`, {
+    const res = await fetch(`${API_URL.replace(/\/$/, '')}/rest/v1/lugares?select=id,nombre,ubicacion,precio_min_mxn,categorias(nombre),imagenes_lugar(ruta_storage,es_portada,orden)`, {
         headers: { apikey: PUBLISHABLE_KEY },
     });
 

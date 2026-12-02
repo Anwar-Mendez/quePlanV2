@@ -11,6 +11,7 @@ import {
 import { chevronDown, locationOutline, moonOutline, refreshOutline, sunnyOutline } from 'ionicons/icons';
 import { useTheme } from '../../hooks/use-theme';
 import {
+  getCatalogImageUrl,
   matchesCatalogText,
   type CatalogFilters,
   type CatalogPlace,
@@ -27,10 +28,10 @@ import {
 } from '../../data/catalog-options';
 import PlaceCard from '../../components/place-card/place-card';
 import BrandLogo from '../../components/brand-logo/brand-logo';
-import { HeroArt } from '../../components/scene-illustrations/scene-illustrations';
 import styles from './home.module.css';
 
 const CITY = 'Cancún';
+const HERO_IMAGE = getCatalogImageUrl('cancun.jpeg');
 
 type CatalogStatus = 'loading' | 'offline' | 'error' | 'ready';
 
@@ -74,6 +75,7 @@ function toCatalogFilters(filters: HomeFilters): CatalogFilters {
 
 export default function HomePage() {
   const [query, setQuery] = useState('');
+  const [heroPhotoError, setHeroPhotoError] = useState(false);
   const [filters, setFilters] = useState<HomeFilters>(EMPTY_FILTERS);
   const [places, setPlaces] = useState<CatalogPlace[]>([]);
   const [savedAt, setSavedAt] = useState<number | null>(null);
@@ -182,7 +184,10 @@ export default function HomePage() {
           </header>
 
           <section className={styles.hero}>
-            <HeroArt className={styles.heroArt} />
+            {HERO_IMAGE && !heroPhotoError && (
+              <img className={styles.heroArt} src={HERO_IMAGE} alt="" decoding="async"
+                onError={() => setHeroPhotoError(true)} />
+            )}
             <div className={styles.heroContent}>
               <p className={styles.heroEyebrow}>Descubre</p>
               <h1 className={styles.heroTitle}>{CITY}</h1>

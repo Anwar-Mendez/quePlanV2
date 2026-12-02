@@ -165,6 +165,12 @@ test('Home muestra lugares reales del catálogo, sin datos de ejemplo', async t 
       `/places/${place.id}`,
     );
   }
+  const hero = page.locator('img[src$="/cancun.jpeg"]');
+  await hero.waitFor();
+  await page.waitForFunction(() => {
+    const image = document.querySelector('img[src$="/cancun.jpeg"]');
+    return image?.complete && image.naturalWidth > 0;
+  });
   const cover = cards(page).filter({ hasText: 'Café Alfa' }).locator('img');
   assert.ok(decodeURIComponent(await cover.getAttribute('src')).endsWith('alfa/portada.png'));
   await page.getByText(`${places.length} lugares`, { exact: true }).waitFor();

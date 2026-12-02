@@ -9,5 +9,6 @@ export interface MapDestination {
 export interface PlaceMarker extends MapDestination {
   category: string;
   minPrice: number | null;
+  imageUrl: string | null;
 }
 
