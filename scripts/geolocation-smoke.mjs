@@ -127,7 +127,7 @@ try {
       if (requestedPosition) {
         const options = calls.at(-1)[1];
         assert.equal(options.enableHighAccuracy, false);
-        assert.equal(options.timeout, 15000);
+        assert.equal(options.timeout, 30000);
       }
 
       const catalogRequest = page.waitForResponse(response => response.url().endsWith('/buscar_lugares_v2'));
@@ -218,7 +218,7 @@ try {
         const options = calls.at(-1)[1];
         assert.equal(options.enableHighAccuracy, scenario === 'android-precise');
         assert.equal(options.maximumAge, 0);
-        assert.equal(options.timeout, 15000);
+        assert.equal(options.timeout, 30000);
       }
 
       if (error) {

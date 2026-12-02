@@ -27,6 +27,8 @@ jobs:
         env:
           VITE_SUPABASE_URL: https://trwzekuhympmhtqejwui.supabase.co
           VITE_SUPABASE_PUBLISHABLE_KEY: sb_publishable_cG-Ym4wEwQ_sZbPlax0dNw_4Pngdhi_
+      - name: Ranking local por distancia
+        run: node --experimental-strip-types --test scripts/distance-ranking-smoke.mjs
       - name: Prueba de ranking backend
         run: node scripts/ranking-smoke.mjs
       - name: Sintaxis de Edge Functions
