@@ -1,12 +1,19 @@
-import { useRef, useState } from 'react';
-import { IonButton, IonChip, IonContent, IonPage, useIonRouter, useIonViewWillLeave } from '@ionic/react';
+import { useMemo, useRef, useState } from 'react';
+import { IonButton, IonContent, IonPage, useIonRouter, useIonViewWillLeave } from '@ionic/react';
 import { describeLocationError, getDeviceLocation, type DeviceLocation } from '../../services/geolocation.service';
 import OsmMap from '../../components/osm-map/osm-map';
-import { MAP_INITIAL_ZOOM, mapCategories, mapDestinations } from '../../data/map';
+import { MAP_INITIAL_ZOOM, mapDestinations } from '../../data/map';
 import type { PlaceMarker } from '../../types/destination';
 import styles from './map.module.css';
 import BrandLogo from '../../components/brand-logo/brand-logo';
 import PlaceThumbnail from '../../components/place-thumbnail/place-thumbnail';
+import FilterChips from '../../components/filter-chips/filter-chips';
+
+const ALL_CATEGORIES = 'Todas';
+
+function matchesCategory(place: PlaceMarker, category: string | null) {
+  return category === null || place.categories.includes(category);
+}
 
 function formatMinPrice(minPrice: number | null) {
   return minPrice === null ? 'Precio no disponible' : `Desde $${minPrice.toLocaleString('es-MX')} MXN`;
@@ -15,6 +22,8 @@ function formatMinPrice(minPrice: number | null) {
 export default function MapPage() {
   const [selected, setSelected] = useState(mapDestinations[0]);
   const [place, setPlace] = useState<PlaceMarker | null>(null);
+  const [places, setPlaces] = useState<PlaceMarker[]>([]);
+  const [categoryFilter, setCategoryFilter] = useState<string | null>(null);
   const [loadingPlaces, setLoadingPlaces] = useState(true);
   const [placesError, setPlacesError] = useState(false);
   const [hasTileErrors, setHasTileErrors] = useState(false);
@@ -55,6 +64,21 @@ export default function MapPage() {
     }
   }
 
+  // Solo categorías de lugares con pin: ningún chip deja el mapa vacío.
+  const categories = useMemo(
+    () => [...new Set(places.flatMap(({ categories }) => categories))].sort((a, b) => a.localeCompare(b, 'es')),
+    [places],
+  );
+
+  function selectCategory(option: string) {
+    // Tocar el chip activo vuelve a mostrar todas las categorías.
+    const next = option === ALL_CATEGORIES || option === categoryFilter ? null : option;
+    setCategoryFilter(next);
+    setPlace((current) => current && matchesCategory(current, next)
+      ? current
+      : places.find((candidate) => matchesCategory(candidate, next)) ?? null);
+  }
+
   const openBusiness = () => {
     if (!place?.id) return;
     router.push(`/places/${encodeURIComponent(place.id)}`, 'forward');
@@ -84,13 +108,14 @@ export default function MapPage() {
             <IonButton fill="clear" routerLink="/test">Catálogo y ubicación</IonButton>
           </section>
 
-          <div className={styles.chips}>
-            {mapCategories.map((category) => (
-              <IonChip key={category} className={styles.chip}>
-                {category}
-              </IonChip>
-            ))}
-          </div>
+          {categories.length > 0 && (
+            <FilterChips
+              label="Filtrar lugares por categoría"
+              options={[ALL_CATEGORIES, ...categories]}
+              selected={categoryFilter ?? ALL_CATEGORIES}
+              onChange={selectCategory}
+            />
+          )}
 
           <OsmMap
             className={styles.map}
@@ -98,12 +123,16 @@ export default function MapPage() {
             location={location}
             zoom={MAP_INITIAL_ZOOM}
             markers={mapDestinations}
+            categoryFilter={categoryFilter}
             onPlacesLoad={(loaded) => {
-              setPlace((current) => loaded.find(({ id }) => id === current?.id) ?? loaded[0] ?? null);
+              setPlaces(loaded);
+              const visible = loaded.filter((candidate) => matchesCategory(candidate, categoryFilter));
+              setPlace((current) => visible.find(({ id }) => id === current?.id) ?? visible[0] ?? null);
               setLoadingPlaces(false);
               setPlacesError(false);
             }}
             onPlacesError={() => {
+              setPlaces([]);
               setPlace(null);
               setLoadingPlaces(false);
               setPlacesError(true);

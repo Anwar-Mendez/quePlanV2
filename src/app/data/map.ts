@@ -9,5 +9,3 @@ export const mapDestinations: MapDestination[] = [
   { id: 'chetumal', name: 'Chetumal', lat: 18.5001, lng: -88.2961 },
 ];
 
-export const mapCategories = ['Comercios', 'Actividades', 'Restaurantes'];
-
