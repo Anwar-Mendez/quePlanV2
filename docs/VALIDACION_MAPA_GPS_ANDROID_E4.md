@@ -34,9 +34,9 @@ Si el teléfono tiene una instalación firmada con otra clave, usar otro disposi
 | Caso | Resultado esperado | Resultado en dispositivo |
 | --- | --- | --- |
 | Abrir y explorar el mapa antes de pedir ubicación | Las teselas de OpenStreetMap y los pines se cargan. Funciona desplazar el mapa y cambiar el zoom. No aparece un diálogo de permisos. | Pendiente |
-| Conceder ubicación precisa desde **Mapa → Ver mi ubicación** | Aparecen el punto, su círculo de precisión y las coordenadas que devuelve el teléfono. El mapa queda centrado en ese punto. | Pendiente |
-| Conceder solo ubicación aproximada en Android 12 o superior | Se muestra la ubicación que devolvió el sistema y el zoom permite ver el círculo de precisión. Volver a tocar **Ver mi ubicación** reutiliza ese permiso sin abrir otro diálogo. | Pendiente |
-| Denegar el permiso después de revocarlo en los ajustes de la app | Se muestra el aviso y el botón **Reintentar ubicación**. Se puede elegir una zona manualmente y abrir **Catálogo y ubicación** para buscar lugares. | Pendiente |
+| Conceder ubicación precisa desde **Mapa → icono Ver mi ubicación** (esquina superior derecha del mapa) | Aparecen el punto, su círculo de precisión y las coordenadas que devuelve el teléfono. El mapa queda centrado en ese punto. | Pendiente |
+| Conceder solo ubicación aproximada en Android 12 o superior | Se muestra la ubicación que devolvió el sistema y el zoom permite ver el círculo de precisión. Volver a tocar el icono **Ver mi ubicación** reutiliza ese permiso sin abrir otro diálogo. | Pendiente |
+| Denegar el permiso después de revocarlo en los ajustes de la app | Se muestra el aviso y el icono pasa a **Reintentar ubicación** (etiqueta accesible). Se puede elegir una zona manualmente y abrir `/test` por URL para buscar lugares. | Pendiente |
 | Desactivar la ubicación del sistema y volver a solicitarla | Si Android pide activarla, cancelar. El aviso ofrece una salida y se puede volver al mapa y al catálogo. | Pendiente |
 | Seleccionar una zona mientras se obtiene el GPS | El mapa centra la zona seleccionada. Si la lectura llega después, la vista permanece en esa zona. | Pendiente |
 | Abrir dos fichas desde sus pines y volver al mapa | El nombre de cada ficha coincide con el pin seleccionado. Se puede volver al mapa sin bloqueos ni cierres inesperados. | Pendiente |

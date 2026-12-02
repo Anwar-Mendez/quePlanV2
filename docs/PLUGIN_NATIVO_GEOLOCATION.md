@@ -6,7 +6,7 @@ usa `@capacitor/geolocation` para obtener una posición **puntual y opcional**,
 solo cuando el usuario pulsa un control de ubicación.
 
 ## Implementación
-- Desde **Mapa → Catálogo y ubicación** se abre la pantalla `/test`.
+- La pantalla `/test` se abre por URL (Mapa ya no tiene enlace a ella).
   «Usar mi ubicación (GPS)» muestra el progreso, las coordenadas aproximadas
   y la precisión, o un mensaje si se deniega el permiso o se agota el tiempo.
 - En Android, Capacitor solicita ubicación aproximada. En web, el navegador
@@ -38,7 +38,7 @@ GitHub Actions conserva las capturas de la prueba.
 
 Queda pendiente comprobar el diálogo y la posición en un Android físico:
 
-1. Instalar la APK del check `android-debug` del PR y abrir **Mapa → Catálogo y ubicación**.
+1. Instalar la APK del check `android-debug` del PR y abrir `/test` por URL.
 2. Pulsar «Usar mi ubicación (GPS)» y conceder permiso aproximado.
    Comprobar que aparecen coordenadas y precisión.
 3. Revocar el permiso desde Ajustes de Android, volver a solicitar la ubicación

@@ -8,6 +8,7 @@ import styles from './map.module.css';
 import BrandLogo from '../../components/brand-logo/brand-logo';
 import PlaceThumbnail from '../../components/place-thumbnail/place-thumbnail';
 import FilterChips from '../../components/filter-chips/filter-chips';
+import LocateIcon from '../../components/locate-icon/locate-icon';
 
 const ALL_CATEGORIES = 'Todas';
 
@@ -83,6 +84,7 @@ export default function MapPage() {
     if (!place?.id) return;
     router.push(`/places/${encodeURIComponent(place.id)}`, 'forward');
   };
+  const locateLabel = locating ? 'Buscando tu ubicación…' : locationError ? 'Reintentar ubicación' : 'Ver mi ubicación';
   const business = place
     ? { id: place.id, imageUrl: place.imageUrl, name: place.name, meta: place.category, price: formatMinPrice(place.minPrice) }
     : null;
@@ -92,21 +94,16 @@ export default function MapPage() {
       <IonContent fullscreen>
         <div className={styles.page}>
 
-          <header className={styles.brand}>
-            <BrandLogo className={styles.logoMark} />
-            <span className={styles.brandName}>QuePlan!</span>
+          <header className={styles.header}>
+            <div className={styles.brand}>
+              <BrandLogo className={styles.logoMark} />
+              <span className={styles.brandName}>QuePlan!</span>
+            </div>
+            <div className={styles.heading}>
+              <h1 className={styles.title}>Explora el mapa.</h1>
+              <p className={styles.subtitle}>Quintana Roo - selecciona un destino</p>
+            </div>
           </header>
-          
-          <section className={styles.hero}>
-            <h1 className={styles.title}>Explora el mapa.</h1>
-            <p className={styles.subtitle}>Quintana Roo - selecciona un destino</p>
-            <IonButton disabled={locating} onClick={locate}>
-              {locating ? 'Buscando tu ubicación…' : locationError ? 'Reintentar ubicación' : 'Ver mi ubicación'}
-            </IonButton>
-            {location && <p role="status">Tu ubicación: {location.latitude.toFixed(5)}, {location.longitude.toFixed(5)} · Precisión aproximada: {Math.round(location.accuracyMeters)} m</p>}
-            {locationError && <p role="alert">{locationError}</p>}
-            <IonButton fill="clear" routerLink="/test">Catálogo y ubicación</IonButton>
-          </section>
 
           {categories.length > 0 && (
             <FilterChips
@@ -117,29 +114,48 @@ export default function MapPage() {
             />
           )}
 
-          <OsmMap
-            className={styles.map}
-            destination={selected}
-            location={location}
-            zoom={MAP_INITIAL_ZOOM}
-            markers={mapDestinations}
-            categoryFilter={categoryFilter}
-            onPlacesLoad={(loaded) => {
-              setPlaces(loaded);
-              const visible = loaded.filter((candidate) => matchesCategory(candidate, categoryFilter));
-              setPlace((current) => visible.find(({ id }) => id === current?.id) ?? visible[0] ?? null);
-              setLoadingPlaces(false);
-              setPlacesError(false);
-            }}
-            onPlacesError={() => {
-              setPlaces([]);
-              setPlace(null);
-              setLoadingPlaces(false);
-              setPlacesError(true);
-            }}
-            onPlaceSelect={setPlace}
-            onTileErrorChange={setHasTileErrors}
-          />
+          <div className={styles.mapArea}>
+            <OsmMap
+              className={styles.map}
+              destination={selected}
+              location={location}
+              zoom={MAP_INITIAL_ZOOM}
+              markers={mapDestinations}
+              categoryFilter={categoryFilter}
+              onPlacesLoad={(loaded) => {
+                setPlaces(loaded);
+                const visible = loaded.filter((candidate) => matchesCategory(candidate, categoryFilter));
+                setPlace((current) => visible.find(({ id }) => id === current?.id) ?? visible[0] ?? null);
+                setLoadingPlaces(false);
+                setPlacesError(false);
+              }}
+              onPlacesError={() => {
+                setPlaces([]);
+                setPlace(null);
+                setLoadingPlaces(false);
+                setPlacesError(true);
+              }}
+              onPlaceSelect={setPlace}
+              onTileErrorChange={setHasTileErrors}
+            />
+            <button
+              type="button"
+              className={`${styles.locate} ${locating ? styles.locating : ''}`}
+              disabled={locating}
+              onClick={locate}
+              aria-label={locateLabel}
+              title={locateLabel}
+            >
+              <LocateIcon />
+            </button>
+          </div>
+
+          {location && (
+            <p className={styles.legend} role="status">
+              Tu ubicación: {location.latitude.toFixed(5)}, {location.longitude.toFixed(5)} · Precisión aproximada: {Math.round(location.accuracyMeters)} m
+            </p>
+          )}
+          {locationError && <p className={styles.legend} role="alert">{locationError}</p>}
 
           {hasTileErrors && (
             <p className={styles.legend} role="status">

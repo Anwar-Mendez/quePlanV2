@@ -29,16 +29,16 @@ prueba con el GPS real.
 
 | # | Acción | Resultado esperado |
 | --- | --- | --- |
-| 1 | Abre **Mapa** sin tocar **Ver mi ubicación**. | Cargan las teselas de OpenStreetMap y los pines. Puedes mover el mapa y cambiar el zoom. No aparece ningún diálogo de permisos. |
-| 2 | En Android 12 o superior, concede **ubicación precisa** y toca **Ver mi ubicación**. | Android muestra el diálogo; al aceptar aparecen el punto azul, su círculo de precisión y una línea como `Tu ubicación: 21.xxxxx, -86.xxxxx · Precisión aproximada: N m`. El mapa queda centrado y el zoom permite ver el círculo. |
-| 3 | Revoca el permiso y vuelve a conceder **solo ubicación aproximada**. Toca **Ver mi ubicación**. | Se muestra la posición aproximada que devuelve Android y un círculo amplio. El zoom se aleja lo suficiente para que el círculo quepa en pantalla. Volver a tocar el botón reutiliza el permiso sin abrir otro diálogo. |
-| 4 | Revoca el permiso de ubicación y toca **Ver mi ubicación**. | Aparece un aviso de permiso denegado y el botón cambia a **Reintentar ubicación**. El mapa y el catálogo siguen funcionando; puedes elegir una zona manualmente. |
-| 5 | Apaga la **ubicación del sistema** (panel rápido) y toca **Ver mi ubicación**. Si Android pide activarla, cancela. | Aparece un aviso para activar la ubicación del dispositivo. No se bloquea la app: puedes volver al mapa, elegir zona y abrir **Catálogo y ubicación**. Al reactivar la ubicación, **Reintentar ubicación** funciona. |
+| 1 | Abre **Mapa** sin tocar el icono **Ver mi ubicación** (esquina superior derecha del mapa). | Cargan las teselas de OpenStreetMap y los pines. Puedes mover el mapa y cambiar el zoom. No aparece ningún diálogo de permisos. |
+| 2 | En Android 12 o superior, concede **ubicación precisa** y toca el icono **Ver mi ubicación**. | Android muestra el diálogo; al aceptar aparecen el punto azul, su círculo de precisión y una línea como `Tu ubicación: 21.xxxxx, -86.xxxxx · Precisión aproximada: N m`. El mapa queda centrado y el zoom permite ver el círculo. |
+| 3 | Revoca el permiso y vuelve a conceder **solo ubicación aproximada**. Toca el icono **Ver mi ubicación**. | Se muestra la posición aproximada que devuelve Android y un círculo amplio. El zoom se aleja lo suficiente para que el círculo quepa en pantalla. Volver a tocar el icono reutiliza el permiso sin abrir otro diálogo. |
+| 4 | Revoca el permiso de ubicación y toca el icono **Ver mi ubicación**. | Aparece un aviso de permiso denegado y el icono pasa a llamarse **Reintentar ubicación** (etiqueta accesible). El mapa y el catálogo siguen funcionando; puedes elegir una zona manualmente. |
+| 5 | Apaga la **ubicación del sistema** (panel rápido) y toca el icono **Ver mi ubicación**. Si Android pide activarla, cancela. | Aparece un aviso para activar la ubicación del dispositivo. No se bloquea la app: puedes volver al mapa, elegir zona y abrir `/test` por URL. Al reactivar la ubicación, **Reintentar ubicación** funciona. |
 | 6 | Toca **Playa del Carmen** (u otra zona) sin GPS. | La zona queda seleccionada (`aria-pressed`), el mapa se centra en ella y no se solicita ubicación. |
-| 7 | Con una solicitud de GPS en curso (botón deshabilitado, texto **Buscando tu ubicación…**), toca otra zona. | La vista se queda en la zona elegida. Si la lectura de GPS llega después, se descarta y no mueve el mapa. |
+| 7 | Con una solicitud de GPS en curso (icono deshabilitado y atenuado, etiqueta **Buscando tu ubicación…**), toca otra zona. | La vista se queda en la zona elegida. Si la lectura de GPS llega después, se descarta y no mueve el mapa. |
 | 8 | Toca el pin **Cafetería 2D Sugart Av. la Luna** y luego **Ver ficha del comercio**. | La tarjeta y la ficha muestran ese mismo nombre. **Volver** regresa al mapa sin cerrar la app. |
 | 9 | Toca otro pin, por ejemplo **Divino Pinto**, y abre su ficha. | La ficha muestra **Divino Pinto**, no la del pin anterior. **Volver** regresa al mapa y puedes seguir interactuando. |
-| 10 | Sin permiso de ubicación, toca **Catálogo y ubicación**. | Se abre `/test`, carga el catálogo y los filtros funcionan. No se solicita GPS automáticamente. |
+| 10 | Sin permiso de ubicación, abre `/test` por URL. | Se abre `/test`, carga el catálogo y los filtros funcionan. No se solicita GPS automáticamente. |
 
 ## Evidencia que conviene guardar
 
