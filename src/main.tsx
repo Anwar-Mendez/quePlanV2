@@ -16,6 +16,7 @@ import '@ionic/react/css/text-transformation.css';
 import '@ionic/react/css/flex-utils.css';
 
 import './app/theme/variables.css';
+import './app/theme/form-fields.css';
 
 applyTheme(getInitialTheme());
 setupIonicReact({ hardwareBackButton: true });
