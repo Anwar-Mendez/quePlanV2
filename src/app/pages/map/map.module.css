@@ -116,10 +116,11 @@
   width: 64px;
   height: 64px;
   border-radius: var(--radius-card-compact);
-  background: var(--qp-illus-warm-1);
+  overflow: hidden;
+  background: var(--qp-surface-raised);
   font-size: var(--font-size-heading);
   font-weight: var(--font-weight-bold);
-  color: var(--qp-text-on-accent);
+  color: var(--qp-text-muted);
 }
 
 .businessName {

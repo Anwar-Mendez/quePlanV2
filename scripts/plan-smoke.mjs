@@ -29,8 +29,8 @@ function catalogPlace(index, overrides = {}) {
     etiquetas: ['Comer y conversar', 'Pareja'],
     latitud: 21.16,
     longitud: -86.85,
-    portada_ruta: null,
-    imagenes_rutas: [],
+    portada_ruta: `lugar-${index}.png`,
+    imagenes_rutas: [`lugar-${index}.png`],
     categorias_slugs: ['cafeterias'],
     etiquetas_slugs: ['comer-conversar', 'pareja'],
     ...overrides,
@@ -104,6 +104,8 @@ async function openPlan(t, { preferences = DEFAULT_PREFERENCES, hybrid = 'ok', f
     });
   });
 
+  await page.route('**/storage/v1/object/public/imagenes-lugares/**', route =>
+    route.fulfill({ contentType: 'image/png', body: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aG1sAAAAASUVORK5CYII=', 'base64') }));
   await page.goto(`${PREVIEW_URL}/plan`, { waitUntil: 'domcontentloaded' });
   return { page, errors, hybridRequests, catalogRequests, state };
 }
@@ -149,10 +151,16 @@ test('Plan muestra recomendaciones híbridas con las preferencias de Perfil', as
   // Sorpréndeme elige fuera de las recomendaciones y no repite al barajar.
   const first = await surpriseName(page).textContent();
   assert.ok(['Lugar 4', 'Lugar 5'].includes(first), first);
+  const firstPhoto = activePage(page).getByRole('img', { name: `Fotografía de ${first}`, exact: true });
+  await firstPhoto.waitFor();
+  assert.ok((await firstPhoto.getAttribute('src')).endsWith(places.find(place => place.nombre === first).portada_ruta));
   await page.getByRole('button', { name: 'Sorpréndeme otra vez' }).click();
   const second = await surpriseName(page).textContent();
   assert.ok(['Lugar 4', 'Lugar 5'].includes(second), second);
   assert.notEqual(second, first);
+  const secondPhoto = activePage(page).getByRole('img', { name: `Fotografía de ${second}`, exact: true });
+  await secondPhoto.waitFor();
+  assert.ok((await secondPhoto.getAttribute('src')).endsWith(places.find(place => place.nombre === second).portada_ruta));
 
   await mkdir('artifacts', { recursive: true });
   await page.screenshot({ path: 'artifacts/plan-hibrido.png', fullPage: true });

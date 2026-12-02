@@ -75,7 +75,12 @@
 }
 
 .proposalArt {
-  display: block;
+  display: flex;
+  overflow: hidden;
+  align-items: center;
+  justify-content: center;
+  background: var(--qp-surface-raised);
+  color: var(--qp-text-muted);
   align-self: center;
   width: 100%;
   aspect-ratio: 4 / 3;

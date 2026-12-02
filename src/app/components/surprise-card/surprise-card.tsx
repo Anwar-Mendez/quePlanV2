@@ -2,11 +2,12 @@ import type { KeyboardEvent } from 'react';
 import { IonButton, IonIcon } from '@ionic/react';
 import { arrowForward, refreshOutline } from 'ionicons/icons';
 import type { PlaceCatalog } from '../../types/place';
-import { sceneByIllustration, TreasureArt } from '../scene-illustrations/scene-illustrations';
+import { TreasureArt } from '../scene-illustrations/scene-illustrations';
+import PlaceThumbnail from '../place-thumbnail/place-thumbnail';
 import styles from './surprise-card.module.css';
 
 /** Basta con lo que comparten los datos locales y `toCatalogCardPlace`. */
-export type SurprisePlace = Pick<PlaceCatalog, 'id' | 'name' | 'illustration'>;
+export type SurprisePlace = Pick<PlaceCatalog, 'id' | 'name'> & { imageUrl?: string | null };
 
 interface SurpriseCardProps {
   place: SurprisePlace;
@@ -19,8 +20,6 @@ interface SurpriseCardProps {
 
 /** Sección "¡Sorpréndeme!": propone un lugar inesperado. Solo presentación; la elección llega por props. */
 export default function SurpriseCard({ place, reason, onViewPlace, onShuffle, className }: SurpriseCardProps) {
-  const PlaceScene = sceneByIllustration[place.illustration];
-
   const viewPlace = () => onViewPlace(place);
   const handleKeyDown = (event: KeyboardEvent) => {
     if (event.key === 'Enter' || event.key === ' ') {
@@ -46,7 +45,8 @@ export default function SurpriseCard({ place, reason, onViewPlace, onShuffle, cl
 
       <h2 className={styles.sectionTitle}>Tu propuesta de hoy</h2>
       <article className={styles.proposal} role="link" tabIndex={0} onClick={viewPlace} onKeyDown={handleKeyDown}>
-        <PlaceScene className={styles.proposalArt} />
+        <PlaceThumbnail key={place.id + ':' + (place.imageUrl ?? '')}
+          url={place.imageUrl} name={place.name} className={styles.proposalArt} />
         <div className={styles.proposalBody}>
           <h3 className={styles.placeName}>{place.name}</h3>
           <p className={styles.reason}>{reason}</p>
