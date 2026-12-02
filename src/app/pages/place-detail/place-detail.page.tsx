@@ -1,9 +1,8 @@
 import { useEffect, useState } from 'react';
 import { useParams } from 'react-router-dom';
 import { IonButton, IonContent, IonPage, IonSpinner, useIonRouter } from '@ionic/react';
-import { getPlaceById } from '../../data/places';
 import { getCatalogImageUrl } from '../../services/catalog.service';
-import type { RemotePlaceDetail } from '../../services/places.service';
+import PlacesService, { type RemotePlaceDetail } from '../../services/places.service';
 import { cachedDataNotice, loadPlaceDetail } from '../../services/catalog-cache.service';
 import { UUID_PATTERN } from '../../data/catalog-validation';
 import PlaceDetailView from './place-detail-view';
@@ -33,15 +32,15 @@ function formatAudience(audience: RemotePlaceDetail['publico_objetivo']): string
   return 'Para residentes y turistas';
 }
 
+const placesService = new PlacesService();
+
 export default function PlaceDetailPage() {
   const { placeId } = useParams<{ placeId: string }>();
-  const localPlace = placeId ? getPlaceById(placeId) : undefined;
   const [remotePlace, setRemotePlace] = useState<RemotePlaceDetail | null>(null);
   const [savedAt, setSavedAt] = useState<number | null>(null);
   const [errorMessage, setErrorMessage] = useState('');
   const [remoteStatus, setRemoteStatus] = useState<'idle' | 'loading' | 'error' | 'not-found'>('idle');
   const [retryKey, setRetryKey] = useState(0);
-  const hasLocalPlace = localPlace !== undefined;
   const router = useIonRouter();
 
   /** Regresa al origen real (Explorar o Mapa); si se abrió por URL, cae en Explorar. */
@@ -51,13 +50,8 @@ export default function PlaceDetailPage() {
   }
 
   useEffect(() => {
-    if (hasLocalPlace || !placeId) {
-      setRemotePlace(null);
-      setRemoteStatus('idle');
-      return;
-    }
-
-    if (!UUID_PATTERN.test(placeId)) {
+    // Solo se aceptan IDs reales del catálogo; cualquier otro ID es «no encontrado».
+    if (!placeId || !UUID_PATTERN.test(placeId)) {
       setRemotePlace(null);
       setRemoteStatus('not-found');
       return;
@@ -81,73 +75,20 @@ export default function PlaceDetailPage() {
       });
 
     return () => controller.abort();
-  }, [hasLocalPlace, placeId, retryKey]);
+  }, [placeId, retryKey]);
 
-  if (!localPlace) {
-    if (remoteStatus === 'error') {
-      return (
-        <IonPage>
-          <IonContent>
-            <div className={styles.notFound}>
-              <h1 className={styles.notFoundTitle}>No se pudo cargar el lugar</h1>
-              <p className={styles.paragraph} role="alert">
-                {errorMessage}
-              </p>
-              <IonButton onClick={() => setRetryKey((value) => value + 1)}>Reintentar</IonButton>
-              <IonButton fill="clear" onClick={goBack}>
-                Volver
-              </IonButton>
-            </div>
-          </IonContent>
-        </IonPage>
-      );
-    }
-
-    if (remoteStatus === 'idle' && remotePlace) {
-      const remoteCategories = remotePlace.categorias?.map(({ nombre }) => nombre) ?? [];
-      const remotePrice = formatPriceRange(remotePlace.precio_min_mxn, remotePlace.precio_max_mxn);
-      const remoteDuration = formatDuration(remotePlace.duracion_minutos);
-      const photoUrls = [...(remotePlace.imagenes_lugar ?? [])]
-        .sort((a, b) => Number(b.es_portada) - Number(a.es_portada) || a.orden - b.orden || a.id.localeCompare(b.id))
-        .map((photo) => getCatalogImageUrl(photo.ruta_storage))
-        .filter((url): url is string => url !== null);
-
-      return (
-        <PlaceDetailView name={remotePlace.nombre} categories={remoteCategories} photos={photoUrls}
-          description={remotePlace.descripcion} address={remotePlace.direccion} onBack={goBack}
-          cachedNotice={savedAt === null ? undefined : cachedDataNotice(savedAt)}
-          onRefresh={() => setRetryKey(value => value + 1)}
-          facts={[
-            ['Dirección', remotePlace.direccion],
-            ['Precio estimado', remotePrice],
-            ['Duración', remoteDuration],
-            ['Horario', remotePlace.horarios_texto],
-            ['Público', formatAudience(remotePlace.publico_objetivo)],
-          ]} />
-      );
-    }
-
-    if (remoteStatus === 'loading' || (UUID_PATTERN.test(placeId ?? '') && remoteStatus === 'idle')) {
-      return (
-        <IonPage>
-          <IonContent>
-            <div className={styles.notFound} role="status">
-              <IonSpinner name="crescent" aria-hidden="true" />
-              <p className={styles.paragraph}>Cargando lugar…</p>
-            </div>
-          </IonContent>
-        </IonPage>
-      );
-    }
-
+  if (remoteStatus === 'error') {
     return (
       <IonPage>
         <IonContent>
           <div className={styles.notFound}>
-            <h1 className={styles.notFoundTitle}>Lugar no encontrado</h1>
-            <p className={styles.paragraph}>Es posible que el lugar ya no exista.</p>
-            <IonButton routerLink="/explore" routerDirection="back">
-              Volver a explorar
+            <h1 className={styles.notFoundTitle}>No se pudo cargar el lugar</h1>
+            <p className={styles.paragraph} role="alert">
+              {errorMessage}
+            </p>
+            <IonButton onClick={() => setRetryKey((value) => value + 1)}>Reintentar</IonButton>
+            <IonButton fill="clear" onClick={goBack}>
+              Volver
             </IonButton>
           </div>
         </IonContent>
@@ -155,8 +96,55 @@ export default function PlaceDetailPage() {
     );
   }
 
+  if (remoteStatus === 'idle' && remotePlace) {
+    const remoteCategories = remotePlace.categorias?.map(({ nombre }) => nombre) ?? [];
+    const remotePrice = formatPriceRange(remotePlace.precio_min_mxn, remotePlace.precio_max_mxn);
+    const remoteDuration = formatDuration(remotePlace.duracion_minutos);
+    const photoUrls = [...(remotePlace.imagenes_lugar ?? [])]
+      .sort((a, b) => Number(b.es_portada) - Number(a.es_portada) || a.orden - b.orden || a.id.localeCompare(b.id))
+      .map((photo) => getCatalogImageUrl(photo.ruta_storage))
+      .filter((url): url is string => url !== null);
+
+    return (
+      <PlaceDetailView name={remotePlace.nombre} categories={remoteCategories} photos={photoUrls}
+        description={remotePlace.descripcion} address={remotePlace.direccion} onBack={goBack}
+        coordinates={placesService.parsePoint(remotePlace.ubicacion)}
+        cachedNotice={savedAt === null ? undefined : cachedDataNotice(savedAt)}
+        onRefresh={() => setRetryKey(value => value + 1)}
+        facts={[
+          ['Dirección', remotePlace.direccion],
+          ['Precio estimado', remotePrice],
+          ['Duración', remoteDuration],
+          ['Horario', remotePlace.horarios_texto],
+          ['Público', formatAudience(remotePlace.publico_objetivo)],
+        ]} />
+    );
+  }
+
+  if (remoteStatus === 'loading' || (UUID_PATTERN.test(placeId ?? '') && remoteStatus === 'idle')) {
+    return (
+      <IonPage>
+        <IonContent>
+          <div className={styles.notFound} role="status">
+            <IonSpinner name="crescent" aria-hidden="true" />
+            <p className={styles.paragraph}>Cargando lugar…</p>
+          </div>
+        </IonContent>
+      </IonPage>
+    );
+  }
+
   return (
-    <PlaceDetailView name={localPlace.name} categories={localPlace.chips} photos={[]}
-      description={localPlace.longDescription} facts={[]} onBack={goBack} preview />
+    <IonPage>
+      <IonContent>
+        <div className={styles.notFound}>
+          <h1 className={styles.notFoundTitle}>Lugar no encontrado</h1>
+          <p className={styles.paragraph}>Es posible que el lugar ya no exista.</p>
+          <IonButton routerLink="/explore" routerDirection="back">
+            Volver a explorar
+          </IonButton>
+        </div>
+      </IonContent>
+    </IonPage>
   );
 }

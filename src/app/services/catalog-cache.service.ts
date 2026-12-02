@@ -74,7 +74,7 @@ const catalogCache = createCache<CatalogPlace[]>('catalog', 10, isCatalogList, [
 ]);
 const detailCache = createCache<RemotePlaceDetail>('places', 50,
   (data, key): data is RemotePlaceDetail => isRemotePlaceDetail(data) && data.id.toLowerCase() === key,
-  [...placeFields, 'imagenes_lugar', 'ruta_storage', 'es_portada', 'orden'],
+  [...placeFields, 'ubicacion', 'imagenes_lugar', 'ruta_storage', 'es_portada', 'orden'],
 );
 
 export class CatalogConnectionError extends Error {}

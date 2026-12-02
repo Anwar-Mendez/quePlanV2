@@ -127,24 +127,73 @@ test('conserva los pines válidos y abre la ficha del pin seleccionado', async t
   const link = page.getByRole('link', { name: 'Cómo llegar en Google Maps' });
   const url = new URL(await link.getAttribute('href'));
   assert.equal(url.origin + url.pathname, 'https://www.google.com/maps/dir/');
-  assert.equal(url.searchParams.get('destination'), 'Lugar Beta, Calle Beta 123, Cancún, México');
+  // Las coordenadas del catálogo tienen prioridad sobre la dirección escrita.
+  assert.equal(url.searchParams.get('destination'), '21.138,-86.847');
+  assert.equal(await link.getAttribute('target'), '_blank');
   await mkdir('artifacts', { recursive: true });
   await page.screenshot({ path: 'artifacts/ficha-remota.png', fullPage: true });
   assert.deepEqual(errors, []);
 });
 
-test('conserva la ficha local y maneja IDs inválidos o inexistentes', async t => {
-  const { page, errors } = await openPage(t);
-  await page.goto(`${PREVIEW_URL}/places/cafe-nomada`, { waitUntil: 'networkidle' });
-  await page.getByRole('heading', { name: 'Café Nómada', level: 1 }).waitFor();
+test('sin coordenadas usa la dirección y sin ninguna deshabilita el CTA', async t => {
+  const withoutPoint = { ...places[1], ubicacion: null };
+  const withoutAddress = { ...places[0], ubicacion: null, direccion: '' };
+  const { page, errors } = await openPage(t, [withoutPoint, withoutAddress]);
 
+  await page.goto(`${PREVIEW_URL}/places/${withoutPoint.id}`);
+  const link = page.getByRole('link', { name: 'Cómo llegar en Google Maps' });
+  const url = new URL(await link.getAttribute('href'));
+  assert.equal(url.searchParams.get('destination'), 'Lugar Beta, Calle Beta 123, Cancún, México');
+
+  await page.goto(`${PREVIEW_URL}/places/${withoutAddress.id}`);
+  await page.getByRole('heading', { name: 'Lugar Alfa', level: 1 }).waitFor();
   assert.ok(await page.getByRole('button', { name: 'Cómo llegar · Sin dirección' }).isDisabled());
-  assert.equal(await page.getByText(/reseñas|opiniones de la comunidad/i).count(), 0);
+  assert.deepEqual(errors, []);
+});
 
-  for (const id of ['id-invalido', '99999999-9999-4999-8999-999999999999']) {
+test('IDs demo, inválidos o inexistentes muestran «Lugar no encontrado»', async t => {
+  const { page, errors } = await openPage(t);
+  for (const id of ['cafe-nomada', 'id-invalido', '99999999-9999-4999-8999-999999999999']) {
     await page.goto(`${PREVIEW_URL}/places/${id}`, { waitUntil: 'domcontentloaded' });
     await page.getByRole('heading', { name: 'Lugar no encontrado', level: 1 }).waitFor();
+    assert.equal(await page.getByText(/ficha de ejemplo|reseñas|opiniones de la comunidad/i).count(), 0);
   }
+  await mkdir('artifacts', { recursive: true });
+  await page.screenshot({ path: 'artifacts/ficha-404.png', fullPage: true });
+  assert.deepEqual(errors, []);
+});
+
+test('muestra carga, error con Reintentar y luego la ficha', async t => {
+  const page = await browser.newPage({ viewport: { width: 393, height: 852 } });
+  t.after(() => page.close());
+  page.setDefaultTimeout(6000);
+  const errors = [];
+  page.on('pageerror', error => errors.push(error.message));
+
+  let releaseFirst;
+  const firstRequest = new Promise(resolve => { releaseFirst = resolve; });
+  let calls = 0;
+  await page.route('**/rest/v1/lugares?**', async route => {
+    calls += 1;
+    if (calls === 1) {
+      await firstRequest;
+      return route.fulfill({ status: 500, json: { message: 'fallo' } });
+    }
+    return route.fulfill({ json: [places[1]] });
+  });
+
+  await page.goto(`${PREVIEW_URL}/places/${SELECTED_ID}`);
+  await page.getByRole('status').filter({ hasText: 'Cargando lugar…' }).waitFor();
+  await mkdir('artifacts', { recursive: true });
+  await page.screenshot({ path: 'artifacts/ficha-cargando.png', fullPage: true });
+  releaseFirst();
+
+  await page.getByRole('heading', { name: 'No se pudo cargar el lugar', level: 1 }).waitFor();
+  await page.getByRole('alert').filter({ hasText: 'HTTP 500' }).waitFor();
+  await page.screenshot({ path: 'artifacts/ficha-error.png', fullPage: true });
+  await page.getByRole('button', { name: 'Reintentar' }).click();
+  await page.getByRole('heading', { name: 'Lugar Beta', level: 1 }).waitFor();
+  assert.equal(calls, 2);
   assert.deepEqual(errors, []);
 });
 
