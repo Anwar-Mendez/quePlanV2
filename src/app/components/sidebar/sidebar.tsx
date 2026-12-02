@@ -1,4 +1,4 @@
-import { IonIcon, IonItem, IonLabel, IonList } from '@ionic/react';
+import { IonIcon, IonItem, IonLabel, IonList, IonMenuToggle } from '@ionic/react';
 import { compassOutline, mapOutline, personOutline, sparklesOutline } from 'ionicons/icons';
 import { useLocation } from 'react-router-dom';
 import ThemeToggle from '../theme-toggle/theme-toggle';
@@ -27,16 +27,18 @@ export default function Sidebar() {
       <p className={styles.section}>DESCUBRE</p>
       <IonList lines="none" className={styles.list}>
         {links.map(({ href, label, icon }) => (
-          <IonItem
-            key={href}
-            routerLink={href}
-            routerDirection="none"
-            detail={false}
-            className={`${styles.item} ${isActive(pathname, href) ? styles.active : ''}`}
-          >
-            <IonIcon icon={icon} slot="start" aria-hidden="true" />
-            <IonLabel>{label}</IonLabel>
-          </IonItem>
+          // En móvil cierra el menú al elegir una sección; con split pane no hace nada.
+          <IonMenuToggle key={href} autoHide={false}>
+            <IonItem
+              routerLink={href}
+              routerDirection="none"
+              detail={false}
+              className={`${styles.item} ${isActive(pathname, href) ? styles.active : ''}`}
+            >
+              <IonIcon icon={icon} slot="start" aria-hidden="true" />
+              <IonLabel>{label}</IonLabel>
+            </IonItem>
+          </IonMenuToggle>
         ))}
       </IonList>
       <div className={styles.account}>
