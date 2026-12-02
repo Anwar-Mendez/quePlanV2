@@ -77,26 +77,55 @@ export default function PlaceDetailPage() {
     return () => controller.abort();
   }, [placeId, retryKey]);
 
-  if (remoteStatus === 'error') {
+  // Un único IonPage por ruta: si cada estado devolviera el suyo, Ionic repetiría la
+  // transición de entrada al pasar de «Cargando» a la ficha.
+  return (
+    <IonPage>
+      <IonContent fullscreen>{renderBody()}</IonContent>
+    </IonPage>
+  );
+
+  function renderBody() {
+    if (remoteStatus === 'error') {
+      return (
+        <div className={styles.notFound}>
+          <h1 className={styles.notFoundTitle}>No se pudo cargar el lugar</h1>
+          <p className={styles.paragraph} role="alert">
+            {errorMessage}
+          </p>
+          <IonButton onClick={() => setRetryKey((value) => value + 1)}>Reintentar</IonButton>
+          <IonButton fill="clear" onClick={goBack}>
+            Volver
+          </IonButton>
+        </div>
+      );
+    }
+
+    if (remoteStatus === 'idle' && remotePlace) {
+      return renderPlace(remotePlace);
+    }
+
+    if (remoteStatus === 'loading' || (UUID_PATTERN.test(placeId ?? '') && remoteStatus === 'idle')) {
+      return (
+        <div className={styles.notFound} role="status">
+          <IonSpinner name="crescent" aria-hidden="true" />
+          <p className={styles.paragraph}>Cargando lugar…</p>
+        </div>
+      );
+    }
+
     return (
-      <IonPage>
-        <IonContent>
-          <div className={styles.notFound}>
-            <h1 className={styles.notFoundTitle}>No se pudo cargar el lugar</h1>
-            <p className={styles.paragraph} role="alert">
-              {errorMessage}
-            </p>
-            <IonButton onClick={() => setRetryKey((value) => value + 1)}>Reintentar</IonButton>
-            <IonButton fill="clear" onClick={goBack}>
-              Volver
-            </IonButton>
-          </div>
-        </IonContent>
-      </IonPage>
+      <div className={styles.notFound}>
+        <h1 className={styles.notFoundTitle}>Lugar no encontrado</h1>
+        <p className={styles.paragraph}>Es posible que el lugar ya no exista.</p>
+        <IonButton routerLink="/explore" routerDirection="back">
+          Volver a explorar
+        </IonButton>
+      </div>
     );
   }
 
-  if (remoteStatus === 'idle' && remotePlace) {
+  function renderPlace(remotePlace: RemotePlaceDetail) {
     const remoteCategories = remotePlace.categorias?.map(({ nombre }) => nombre) ?? [];
     const remotePrice = formatPriceRange(remotePlace.precio_min_mxn, remotePlace.precio_max_mxn);
     const remoteDuration = formatDuration(remotePlace.duracion_minutos);
@@ -120,31 +149,4 @@ export default function PlaceDetailPage() {
         ]} />
     );
   }
-
-  if (remoteStatus === 'loading' || (UUID_PATTERN.test(placeId ?? '') && remoteStatus === 'idle')) {
-    return (
-      <IonPage>
-        <IonContent>
-          <div className={styles.notFound} role="status">
-            <IonSpinner name="crescent" aria-hidden="true" />
-            <p className={styles.paragraph}>Cargando lugar…</p>
-          </div>
-        </IonContent>
-      </IonPage>
-    );
-  }
-
-  return (
-    <IonPage>
-      <IonContent>
-        <div className={styles.notFound}>
-          <h1 className={styles.notFoundTitle}>Lugar no encontrado</h1>
-          <p className={styles.paragraph}>Es posible que el lugar ya no exista.</p>
-          <IonButton routerLink="/explore" routerDirection="back">
-            Volver a explorar
-          </IonButton>
-        </div>
-      </IonContent>
-    </IonPage>
-  );
 }
