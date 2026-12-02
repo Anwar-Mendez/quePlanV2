@@ -144,7 +144,7 @@
   --color: var(--qp-text-input);
   --placeholder-color: var(--qp-text-input);
   --placeholder-opacity: 1;
-  --icon-color: var(--qp-text-heading);
+  --icon-color: var(--qp-text-input);
   --clear-button-color: var(--qp-text-input);
   padding: var(--space-1);
   font-size: var(--font-size-md);
