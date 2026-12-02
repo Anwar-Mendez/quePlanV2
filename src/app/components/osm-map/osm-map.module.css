@@ -14,22 +14,50 @@
   background: var(--qp-brand-orange);
 }
 
-/* Leaflet posiciona el contenedor con transform; el giro va en el pin interno */
+/* Leaflet posiciona el contenedor con transform; la escala va en el SVG interno */
 .placeMarker {
   border: 0;
   background: none;
 }
 
-/* Pin de lugar: gota girada con la punta sobre la coordenada */
+/* Pin de lugar: gota con hueco y aro en la base; la punta cae sobre la coordenada */
 .placePin {
   display: block;
-  box-sizing: border-box;
   width: 100%;
   height: 100%;
-  border: 3px solid var(--qp-surface-base);
-  border-radius: 50% 50% 50% 0;
-  background: var(--qp-brand-turquoise);
-  transform: rotate(-45deg);
+  overflow: visible;
+  transform-origin: 50% 89%;
+  transition: transform 120ms ease-out;
+}
+
+.placeMarker:hover .placePin,
+.placeMarker:focus-visible .placePin {
+  transform: scale(1.12);
+}
+
+/* El fondo del mapa es claro en ambos temas: hueco y borde blancos fijos (`--qp-surface-input`). */
+.placePinBody {
+  fill: var(--qp-brand-coral);
+  stroke: var(--qp-surface-input);
+  stroke-width: 1.5;
+  stroke-linejoin: round;
+}
+
+.placePinHole {
+  fill: var(--qp-surface-input);
+}
+
+.placePinBase {
+  fill: var(--qp-text-on-accent);
+  fill-opacity: 0.18;
+  stroke: var(--qp-text-on-accent);
+  stroke-width: 1.5;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .placePin {
+    transition: none;
+  }
 }
 
 /* Controles de Leaflet con tokens del tema (light/dark) */

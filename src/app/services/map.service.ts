@@ -16,10 +16,12 @@ export async function getPlaceMarkers(): Promise<PlaceMarker[]> {
     const imageUrl = photos.map(photo => getCatalogImageUrl(photo.ruta_storage))
       .find((url): url is string => url !== null) ?? null;
 
+    const categories = place.categorias.map(({ nombre }) => nombre.trim()).filter(Boolean);
     return [{
       id: place.id,
       name: place.nombre,
-      category: place.categorias.map(({ nombre }) => nombre).join(', ') || 'Lugar',
+      category: categories.join(', ') || 'Lugar',
+      categories,
       minPrice: place.precio_min_mxn,
       imageUrl,
       ...coordinates,

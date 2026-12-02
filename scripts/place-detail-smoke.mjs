@@ -108,6 +108,38 @@ async function openPage(t, rows = places) {
 const fulfillTile = route => route.fulfill({ contentType: 'image/png', body: TRANSPARENT_PNG });
 const tiles = 'https://tile.openstreetmap.org/**';
 
+test('filtra los pines del mapa por categoría', async t => {
+  const { page, errors } = await openPage(t, [...places, bigEndianPlace]);
+  await page.route(tiles, fulfillTile);
+
+  await page.goto(`${PREVIEW_URL}/map`, { waitUntil: 'domcontentloaded' });
+  const pins = page.locator('.leaflet-marker-icon[title^="Lugar "]');
+  const pinTitles = () => pins.evaluateAll(items => items.map(pin => pin.title).sort());
+  const chips = page.getByRole('group', { name: 'Filtrar lugares por categoría' }).getByRole('button');
+  await page.locator('.leaflet-marker-icon[title="Lugar Gamma"]').waitFor();
+  assert.deepEqual(await chips.allTextContents(), ['Todas', 'Cafetería', 'Restaurante']);
+  assert.equal(await chips.filter({ hasText: 'Todas' }).getAttribute('aria-pressed'), 'true');
+
+  const restaurant = chips.filter({ hasText: 'Restaurante' });
+  await restaurant.click();
+  await page.locator('.leaflet-marker-icon[title="Lugar Alfa"]').waitFor({ state: 'detached' });
+  assert.deepEqual(await pinTitles(), ['Lugar Beta']);
+  assert.equal(await restaurant.getAttribute('aria-pressed'), 'true');
+  // La tarjeta pasa al único lugar visible.
+  await page.getByRole('heading', { name: 'Lugar Beta' }).waitFor();
+
+  // Volver a tocar el chip activo quita el filtro.
+  await restaurant.click();
+  await page.locator('.leaflet-marker-icon[title="Lugar Alfa"]').waitFor();
+  assert.deepEqual(await pinTitles(), ['Lugar Alfa', 'Lugar Beta', 'Lugar Gamma']);
+  assert.equal(await chips.filter({ hasText: 'Todas' }).getAttribute('aria-pressed'), 'true');
+
+  await chips.filter({ hasText: 'Cafetería' }).press('Enter');
+  await page.locator('.leaflet-marker-icon[title="Lugar Beta"]').waitFor({ state: 'detached' });
+  assert.deepEqual(await pinTitles(), ['Lugar Alfa', 'Lugar Gamma']);
+  assert.deepEqual(errors, []);
+});
+
 test('conserva los pines válidos y abre la ficha del pin seleccionado', async t => {
   const { page, errors } = await openPage(t, [...invalidPlaces, malformedPlace, ...places, bigEndianPlace]);
   await page.route(tiles, fulfillTile);

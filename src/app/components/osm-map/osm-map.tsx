@@ -10,11 +10,23 @@ const TILE_URL = 'https://tile.openstreetmap.org/{z}/{x}/{y}.png';
 const ATTRIBUTION = '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors';
 const LOCATION_MAX_ZOOM = 16;
 
+/**
+ * Pin de lugar: gota con un hueco circular y un aro en la base. SVG estático (sin datos
+ * de la base de datos), por eso puede ir como HTML del `divIcon`. Los colores van en CSS.
+ */
+const PLACE_PIN_SVG = `<svg class="${styles.placePin}" viewBox="0 0 32 44" aria-hidden="true" focusable="false">
+  <ellipse class="${styles.placePinBase}" cx="16" cy="39" rx="7" ry="3" />
+  <path class="${styles.placePinBody}" fill-rule="evenodd" d="M16 2C8.3 2 2 8.2 2 15.9c0 2.7.8 5.2 2.1 7.3L16 39l11.9-15.8c1.3-2.1 2.1-4.6 2.1-7.3C30 8.2 23.7 2 16 2Zm0 6.4a7.4 7.4 0 1 1 0 14.8 7.4 7.4 0 0 1 0-14.8Z" />
+  <circle class="${styles.placePinHole}" cx="16" cy="15.8" r="7.4" />
+</svg>`;
+
 interface OsmMapProps {
   destination: MapDestination;
   location?: DeviceLocation | null;
   zoom: number;
   markers: MapDestination[];
+  /** Nombre de categoría: solo se pintan los lugares que la tienen. `null` muestra todos. */
+  categoryFilter?: string | null;
   className?: string;
   /** Se llama cuando llegan los lugares del catálogo. */
   onPlacesLoad?: (places: PlaceMarker[]) => void;
@@ -29,7 +41,7 @@ interface OsmMapProps {
  * Mapa de OpenStreetMap (capa estándar) con marcadores decorativos de destinos
  * y pines de los lugares del catálogo que tienen `ubicacion`.
  */
-export default function OsmMap({ destination, location, zoom, markers, className, onPlacesLoad, onPlacesError, onPlaceSelect, onTileErrorChange }: OsmMapProps) {
+export default function OsmMap({ destination, location, zoom, markers, categoryFilter = null, className, onPlacesLoad, onPlacesError, onPlaceSelect, onTileErrorChange }: OsmMapProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<L.Map | null>(null);
   const viewRef = useRef({ destination, zoom });
@@ -103,17 +115,20 @@ export default function OsmMap({ destination, location, zoom, markers, className
   // Va después del efecto que crea el mapa para volver a pintarse si este se recrea.
   useEffect(() => {
     const map = mapRef.current;
-    if (!map || places.length === 0) return;
+    const visible = categoryFilter === null
+      ? places
+      : places.filter(({ categories }) => categories.includes(categoryFilter));
+    if (!map || visible.length === 0) return;
 
     const icon = L.divIcon({
       className: styles.placeMarker,
-      html: `<span class="${styles.placePin}"></span>`,
-      iconSize: [28, 28],
-      // Punta de la gota girada: 14 + 14·√2 ≈ 34 px desde arriba.
-      iconAnchor: [14, 34],
-      tooltipAnchor: [0, -40],
+      html: PLACE_PIN_SVG,
+      iconSize: [32, 44],
+      // Punta de la gota, centrada sobre la coordenada.
+      iconAnchor: [16, 39],
+      tooltipAnchor: [0, -38],
     });
-    const layer = L.layerGroup(places.map((place) => {
+    const layer = L.layerGroup(visible.map((place) => {
       // Texto de la base de datos: se asigna como texto, nunca como HTML.
       const label = document.createElement('span');
       label.textContent = `${place.name} · ${place.category}`;
@@ -123,7 +138,7 @@ export default function OsmMap({ destination, location, zoom, markers, className
     })).addTo(map);
 
     return () => { layer.remove(); };
-  }, [places, markers]);
+  }, [places, categoryFilter, markers]);
 
   useEffect(() => {
     const map = mapRef.current;
