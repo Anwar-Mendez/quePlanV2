@@ -1,0 +1,324 @@
+[
+  {
+    "verdict": "needs_validation",
+    "fingerprint": "qp:accounts-unversioned-owner-rls",
+    "title": "Aislamiento por propietario de perfiles y favoritos sin DDL versionado",
+    "description": "Las tablas tienen concesiones al rol authenticated y las migraciones activan RLS, preservando las políticas existentes. El QA comprueba activación, pero la prueba versionada no demuestra aislamiento entre propietarios.",
+    "claimed_root_cause": "La política de propietario no forma parte del esquema versionado. Su ausencia en una base nueva resultaría en denegación por defecto con RLS activa.",
+    "trace": [
+      {
+        "kind": "entrypoint",
+        "file": "supabase/migrations/20261020000000_agregar_busqueda_catalogo_y_seguridad_mvp.sql",
+        "line": 89,
+        "scope": "GRANT perfiles",
+        "description": "Concede operaciones en perfiles a authenticated."
+      },
+      {
+        "kind": "propagation",
+        "file": "supabase/migrations/20261020000000_agregar_busqueda_catalogo_y_seguridad_mvp.sql",
+        "line": 90,
+        "scope": "GRANT favoritos",
+        "description": "Concede operaciones en favoritos a authenticated."
+      },
+      {
+        "kind": "propagation",
+        "file": "supabase/migrations/20261130210000_endurecer_backend.sql",
+        "line": 8,
+        "scope": "Migración de endurecimiento",
+        "description": "Preserva políticas existentes."
+      },
+      {
+        "kind": "sink",
+        "file": "supabase/migrations/20261130210000_endurecer_backend.sql",
+        "line": 10,
+        "scope": "ALTER TABLE",
+        "description": "Habilita RLS para perfiles; la siguiente línea la habilita para favoritos."
+      }
+    ],
+    "evidence": [
+      {
+        "file": "supabase/scripts/verificar_endurecimiento.sql",
+        "line": 7,
+        "description": "El QA comprueba aplicación de RLS."
+      },
+      {
+        "file": "docs/auditoria.md",
+        "line": 66,
+        "description": "La auditoría anterior declara políticas por propietario en el entorno revisado."
+      }
+    ],
+    "blockers": [
+      "Faltan el DDL de propietario y el inventario actual de políticas por operación y rol. No se comprobó exposición de cuentas."
+    ],
+    "validation_plan": {
+      "local": "Tras versionar el DDL, verificar con dos identidades sintéticas el acceso a datos propios y la denegación cruzada para cada operación.",
+      "deployment": "Pedir al propietario una exportación saneada del esquema, políticas y ACL sin datos personales ni secretos."
+    }
+  },
+  {
+    "verdict": "needs_validation",
+    "fingerprint": "qp:android-cleartext-effective-config",
+    "title": "La preparación Android puede conservar una excepción de HTTP preexistente",
+    "description": "El script de preparación agrega el bloqueo de tráfico en claro solo cuando no encuentra el atributo. Un valor previo permisivo se conserva. El repositorio no incluye el manifiesto Android final.",
+    "claimed_root_cause": "La condición del script comprueba presencia del atributo, sin validar su valor efectivo ni la configuración de seguridad de red fusionada.",
+    "trace": [
+      {
+        "kind": "entrypoint",
+        "file": "scripts/configure-android-location.mjs",
+        "line": 20,
+        "scope": "Configuración del manifiesto",
+        "description": "Comprueba si ya existe la declaración."
+      },
+      {
+        "kind": "sink",
+        "file": "scripts/configure-android-location.mjs",
+        "line": 25,
+        "scope": "Configuración del manifiesto",
+        "description": "Escribe la versión procesada sin una verificación final de valor."
+      }
+    ],
+    "evidence": [
+      {
+        "file": ".github/workflows/android-catalog-ci.yml",
+        "line": 48,
+        "description": "El pipeline visible genera un artefacto de prueba, no certifica el de distribución."
+      }
+    ],
+    "blockers": [
+      "Faltan el manifiesto fusionado, la política de seguridad de red y el artefacto Android de distribución."
+    ],
+    "validation_plan": {
+      "local": "Comprobar declarativamente que el manifiesto fusionado del artefacto QA prohíbe tráfico en claro salvo excepciones documentadas.",
+      "deployment": "Inspeccionar el manifiesto y los recursos del artefacto firmado publicado."
+    }
+  },
+  {
+    "verdict": "needs_validation",
+    "fingerprint": "qp:catalog-active-row-rls",
+    "title": "La visibilidad del catálogo retirado depende de políticas fuera del repositorio",
+    "description": "Mapa y Detalle leen la tabla mediante REST. V2 filtra las filas activas, pero ese filtro no cubre accesos directos ni objetos de Storage. La documentación histórica sí registra RLS para lugares activos y acceso público a metadatos de imágenes.",
+    "claimed_root_cause": "El esquema base con las políticas de filas y la configuración de Storage no están versionados.",
+    "trace": [
+      {
+        "kind": "entrypoint",
+        "file": "supabase/migrations/20261020000000_agregar_busqueda_catalogo_y_seguridad_mvp.sql",
+        "line": 85,
+        "scope": "GRANT SELECT",
+        "description": "Conceden lectura de tablas públicas del catálogo."
+      },
+      {
+        "kind": "propagation",
+        "file": "src/app/services/places.service.ts",
+        "line": 53,
+        "scope": "PlacesService",
+        "description": "Mapa lee lugares por Data API sin predicado activo en el cliente."
+      },
+      {
+        "kind": "propagation",
+        "file": "src/app/services/places.service.ts",
+        "line": 78,
+        "scope": "PlacesService",
+        "description": "La ficha directa selecciona por ID."
+      },
+      {
+        "kind": "sink",
+        "file": "supabase/migrations/20261129234928_contrato_catalogo_v2.sql",
+        "line": 55,
+        "scope": "buscar_lugares_v2",
+        "description": "La RPC limita su propia consulta a lugares activos."
+      }
+    ],
+    "evidence": [
+      {
+        "file": "src/app/services/catalog.service.ts",
+        "line": 53,
+        "description": "Construye URL pública para el objeto de Storage."
+      },
+      {
+        "file": "docs/auditoria.md",
+        "line": 57,
+        "description": "La revisión histórica constató RLS activa en lugares y lectura pública de metadatos de imágenes."
+      }
+    ],
+    "blockers": [
+      "No consta el DDL base ni la configuración efectiva actual de Data API y Storage. Tampoco consta si despublicar exige retirar la imagen pública."
+    ],
+    "validation_plan": {
+      "local": "Revisar en un esquema aislado la política esperada para filas activas, inactivas y relaciones usando registros sintéticos.",
+      "deployment": "Contrastar historial de despliegue, políticas de filas, configuración del bucket y reglas de retirada de imágenes con el propietario."
+    }
+  },
+  {
+    "verdict": "needs_validation",
+    "fingerprint": "qp:hybrid-global-quota-fairness",
+    "title": "La búsqueda híbrida comparte toda su cuota entre clientes",
+    "description": "Una sola cuota de 30 por minuto y 500 por día UTC cubre todas las solicitudes aceptadas. El código aplica un tope agregado, pero no reserva capacidad por cliente. El impacto posible se limita a la disponibilidad del híbrido; Plan puede recurrir a V2 si responde.",
+    "claimed_root_cause": "El contador SQL tiene una única fila y la Edge pública lo reserva sin identidad o partición de consumidor.",
+    "trace": [
+      {
+        "kind": "entrypoint",
+        "file": "supabase/config.toml",
+        "line": 10,
+        "scope": "buscar-lugares-hibrido",
+        "description": "Configuración versionada de función pública."
+      },
+      {
+        "kind": "propagation",
+        "file": "supabase/functions/buscar-lugares-hibrido/index.ts",
+        "line": 124,
+        "scope": "Deno.serve",
+        "description": "Reserva capacidad antes de inferencia y devuelve 429 si no hay cuota."
+      },
+      {
+        "kind": "propagation",
+        "file": "supabase/migrations/20261130023845_busqueda_vectorial_hibrida.sql",
+        "line": 29,
+        "scope": "cuota_busqueda_hibrida",
+        "description": "La clave admite una sola fila, compartida por todos."
+      },
+      {
+        "kind": "sink",
+        "file": "supabase/migrations/20261130023845_busqueda_vectorial_hibrida.sql",
+        "line": 45,
+        "scope": "reservar_busqueda_hibrida",
+        "description": "Aplica topes de minuto y día sobre la misma fila."
+      }
+    ],
+    "evidence": [
+      {
+        "file": "src/app/services/plan-recommendations.service.ts",
+        "line": 100,
+        "description": "Plan solicita también V2 para disponer de respaldo."
+      },
+      {
+        "file": ".github/workflows/catalog-ci.yml",
+        "line": 76,
+        "description": "CI ejecuta un smoke de la función configurada."
+      }
+    ],
+    "blockers": [
+      "No se verificaron enrutamiento o límites por consumidor en el gateway ni la disponibilidad real para otros clientes."
+    ],
+    "validation_plan": {
+      "local": "Verificar la política de reparto con consumidores ficticios y un contador aislado cuando exista una maqueta del backend.",
+      "deployment": "Revisar la configuración del gateway y métricas agregadas de 429 y uso, con atribución por fuente si está disponible."
+    }
+  },
+  {
+    "verdict": "needs_validation",
+    "fingerprint": "qp:map-osm-gps-viewport",
+    "title": "El centrado por GPS puede comunicar la zona a OpenStreetMap",
+    "description": "Al pulsar «Ver mi ubicación», el mapa centra el visor en el GPS con la capa de teselas externas activa. Cuando se descargan teselas nuevas, los índices identifican una zona geográfica. La documentación afirma que el proveedor no recibe la ubicación.",
+    "claimed_root_cause": "La decisión de centrar por GPS comparte la misma capa externa y no distingue la acción de localizar de las solicitudes de teselas que revelan el área.",
+    "trace": [
+      {
+        "kind": "entrypoint",
+        "file": "src/app/pages/map/map.page.tsx",
+        "line": 79,
+        "scope": "MapPage",
+        "description": "El botón inicia la lectura de ubicación por acción del usuario."
+      },
+      {
+        "kind": "propagation",
+        "file": "src/app/pages/map/map.page.tsx",
+        "line": 98,
+        "scope": "MapPage",
+        "description": "Entrega la ubicación al componente de mapa."
+      },
+      {
+        "kind": "propagation",
+        "file": "src/app/components/osm-map/osm-map.tsx",
+        "line": 147,
+        "scope": "OsmMap",
+        "description": "Centra y limita el zoom de la vista que usa la capa externa."
+      },
+      {
+        "kind": "sink",
+        "file": "src/app/components/osm-map/osm-map.tsx",
+        "line": 9,
+        "scope": "TILE_URL",
+        "description": "El proveedor externo recibe los índices de tesela cuando la capa pide imágenes."
+      }
+    ],
+    "evidence": [
+      {
+        "file": "src/app/components/osm-map/osm-map.tsx",
+        "line": 64,
+        "description": "La capa externa se agrega al mapa."
+      },
+      {
+        "file": "docs/SEGURIDAD_MOVIL.md",
+        "line": 94,
+        "description": "La documentación dice que los proveedores no reciben la ubicación del usuario."
+      },
+      {
+        "file": "scripts/geolocation-smoke.mjs",
+        "line": 81,
+        "description": "El smoke intercepta las teselas, por lo que no acredita la transferencia real."
+      }
+    ],
+    "blockers": [
+      "Red, caché, zoom y artefacto distribuido determinan qué teselas llegan al proveedor. No se observó tráfico del producto ni retención de datos por el proveedor."
+    ],
+    "validation_plan": {
+      "local": "En un entorno aislado, revisar el contrato del componente con el proveedor sustituido por un doble local y una ubicación ficticia. Comprobar si centrar por GPS altera las solicitudes externas previstas.",
+      "deployment": "Revisar el aviso de privacidad de la versión distribuida y el inventario de proveedores y políticas de retención."
+    }
+  },
+  {
+    "verdict": "needs_validation",
+    "fingerprint": "qp:worker-preauth-db-cost",
+    "title": "La autenticación del worker consulta la base antes de rechazar un token desconocido",
+    "description": "Si el encabezado cumple el formato, el worker ejecuta la consulta de reclamación antes de saber si el token existe. La inferencia queda detrás de una reclamación válida. El efecto sobre recursos compartidos depende de los límites de entrada y capacidad del proveedor.",
+    "claimed_root_cause": "La verificación de existencia del token es una RPC; no hay control de frecuencia por consumidor en este manejador.",
+    "trace": [
+      {
+        "kind": "entrypoint",
+        "file": "supabase/config.toml",
+        "line": 16,
+        "scope": "generar-embedding-lugar",
+        "description": "La configuración versionada desactiva verificación JWT de entrada."
+      },
+      {
+        "kind": "propagation",
+        "file": "supabase/functions/generar-embedding-lugar/index.ts",
+        "line": 54,
+        "scope": "Deno.serve",
+        "description": "Rechaza formatos inválidos localmente."
+      },
+      {
+        "kind": "propagation",
+        "file": "supabase/functions/generar-embedding-lugar/index.ts",
+        "line": 58,
+        "scope": "Deno.serve",
+        "description": "Consulta la base mediante RPC para verificar y reclamar."
+      },
+      {
+        "kind": "sink",
+        "file": "supabase/migrations/20261130030101_sincronizacion_embeddings.sql",
+        "line": 108,
+        "scope": "reclamar_trabajo_embedding_v2",
+        "description": "Exige hash coincidente, estado pendiente y vigencia."
+      }
+    ],
+    "evidence": [
+      {
+        "file": "supabase/functions/generar-embedding-lugar/index.ts",
+        "line": 62,
+        "description": "Rechaza si no se reclamó trabajo."
+      },
+      {
+        "file": "supabase/functions/generar-embedding-lugar/index.ts",
+        "line": 80,
+        "description": "La inferencia ocurre después de validar el trabajo."
+      }
+    ],
+    "blockers": [
+      "No se verificaron filtros del gateway, límite de concurrencia ni impacto de las reclamaciones rechazadas."
+    ],
+    "validation_plan": {
+      "local": "Revisar el orden de controles en un doble local de la RPC para asegurar que rechazos de admisión no lleguen a la base.",
+      "deployment": "Pedir confirmación de la procedencia del cron, límites de entrada del worker y conteos agregados de rechazos."
+    }
+  }
+]

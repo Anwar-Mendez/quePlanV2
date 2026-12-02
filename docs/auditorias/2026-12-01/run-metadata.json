@@ -1,0 +1,44 @@
+{
+  "run_id": "queplan-auditoria-01",
+  "repo": "QuéPlan!",
+  "target": "ANDY-TONDERSON/quePlan",
+  "source_ref": {
+    "commit": "fecac4abd38b41668589c26a889bbccd0d245be3",
+    "branch": "main",
+    "worktree": "unknown; commit objects are the sole evidence source",
+    "index_matches_commit": true
+  },
+  "profile": "standard",
+  "scope_paths": [
+    "."
+  ],
+  "budget": null,
+  "execution_policy": "sandboxed-source-and-local-only",
+  "selected_companion_files": [
+    "RESOURCE-EXHAUSTION-AND-AVAILABILITY.md",
+    "WEB-PROTOCOL-AND-AUTH.md",
+    "DATA-ISOLATION-AND-LIFECYCLE.md",
+    "CLIENT-SIDE.md",
+    "DESKTOP-MOBILE-AND-LOCAL-IPC.md",
+    "SUPPLY-CHAIN-AND-RELEASE.md"
+  ],
+  "prior_run_paths": [
+    "docs/auditoria.md",
+    "docs/SEGURIDAD_MOVIL.md"
+  ],
+  "shared_file_owners": "parent",
+  "run_status": "incomplete",
+  "incomplete_reason": "Validación de despliegue y artefactos fuera de la evidencia de fuente, validación dinámica sin aislamiento verificado, cobertura diferida y validadores CLI que requieren flags de apertura no disponibles en Windows.",
+  "validation": {
+    "coverage_units": 20,
+    "needs_validation": 6,
+    "confirmed": 0,
+    "cli_status": "unsupported_platform_file_flags",
+    "document_validation": "passed",
+    "coverage_clean_final": "not_run",
+    "mode": "static_read_only",
+    "source_changed": false,
+    "database_accessed": false,
+    "independent_source_records_verified": 6
+  }
+}
