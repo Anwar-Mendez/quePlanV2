@@ -1,67 +1,250 @@
-# QuéPlan! — aplicación híbrida de recomendaciones locales
+# QuéPlan! — recomendaciones de experiencias locales
 
-QuéPlan! es un proyecto académico de aplicación móvil híbrida para descubrir lugares de interés cercanos, como cafeterías, restaurantes y otros espacios locales. Utiliza **Ionic React, TypeScript, Vite y Capacitor**.
+Aplicación móvil híbrida desarrollada como proyecto integrador de **Desarrollo de Aplicaciones Híbridas**. Ayuda a residentes y visitantes de Cancún, Quintana Roo, a decidir dónde ir y qué hacer mediante un catálogo de lugares reales, filtros y recomendaciones contextualizadas, sin exigir una cuenta.
 
-## ¿Qué es QuéPlan!?
+**Estado del proyecto:** MVP integrado en `main`, con validación y cierre de entregables en curso. Esta descripción se basa en el código integrado al 1 de diciembre de 2026 (commit `3642c2c`); no certifica que todos los cambios de backend estén desplegados ni que todos los dispositivos físicos hayan sido probados.
 
-QuéPlan! busca ayudar a **residentes y visitantes de Cancún, Quintana Roo**, a decidir qué hacer y dónde ir según sus intereses y circunstancias. En vez de limitarse a mostrar un directorio, la propuesta es conectar un catálogo verificado de lugares y experiencias con el **perfil, la compañía, la intención del plan, el presupuesto y la zona o ubicación** del usuario.
+## Alcance del MVP
 
-El recorrido previsto es sencillo: explorar lugares, indicar qué tipo de plan se busca, recibir alternativas relevantes y consultar la ficha de un sitio para decidir a dónde ir. La ubicación será opcional y no será necesario registrarse para pedir recomendaciones.
+El objetivo es facilitar la elección de experiencias de acuerdo con el perfil (residente o visitante), la compañía, la intención, el presupuesto estimado por persona y la ubicación opcional. El catálogo inicial se amplió hasta el criterio de entrega de al menos 30 lugares.
 
-## MVP previsto para el cierre del semestre
+| Funcionalidad | Implementación integrada |
+| --- | --- |
+| Inicio y exploración | Catálogo real de Supabase, búsqueda textual, filtros combinables, imágenes del catálogo, estados de carga, error y vacío. |
+| Perfil | Preferencias opcionales de categoría, compañía, intención, público, presupuesto y texto libre; no exige registro. |
+| ¿Qué plan? | Hasta tres recomendaciones con filtros estructurados, similitud semántica y razones vinculadas a los datos del lugar. Respaldo por catálogo cuando falla la búsqueda híbrida. |
+| Sorpréndeme | Selección de una opción del conjunto de candidatos compatible con el contexto; utiliza la imagen del lugar cuando está disponible. |
+| Mapa | Leaflet y OpenStreetMap, destinos de referencia y pines del catálogo; GPS opcional y centrado por ubicación. |
+| Cercanía | Orden local de recomendaciones combinando afinidad y distancia cuando el usuario habilita GPS. |
+| Ficha | Datos del lugar real por UUID, descripción, dirección, precios aproximados, categorías, fotos y enlace de indicaciones en Google Maps. |
+| Sin conexión | Caché limitada de catálogo y fichas; registro local y reenvío de solicitudes estructuradas de plan al recuperar conexión. |
+| Experiencia móvil | Tema claro/oscuro, componentes Ionic, navegación y manejo del botón de retroceso nativo; preparación Android e iOS. |
 
-El objetivo es entregar una **aplicación híbrida funcional en Android**, con un catálogo pequeño y controlado de lugares reales de Cancún. El plan contempla una carga inicial aproximada de **20 lugares** y el criterio de aceptación del documento del MVP establece **al menos 30 lugares** clasificados y consultables al momento de la entrega.
+En la revisión de Supabase del 1 de diciembre se observaron **30 lugares activos y 30 embeddings válidos**. Es una evidencia puntual, no un contador permanente.
 
-- **Catálogo y exploración:** lugares clasificados por categoría, con descripción, dirección y presupuesto aproximado; búsqueda por nombre y filtros combinables de categoría, presupuesto y zona.
-- **Contexto del plan:** selección rápida de perfil (residente o visitante), compañía, intención, presupuesto y ubicación opcional, sin cuenta ni historial personal obligatorio.
-- **Recomendaciones contextualizadas:** combinar filtros estructurados con similitud semántica mediante *embeddings* y **PostgreSQL + pgvector**, para mostrar hasta tres opciones y explicar brevemente por qué encajan.
-- **Fichas y ubicación:** consultar información de los lugares, aceptar o rechazar el permiso de GPS sin bloquear el uso de la aplicación y abrir indicaciones en una aplicación externa de mapas.
-- **Acciones rápidas:** «¿Qué plan?» para solicitar recomendaciones y «Sorpréndeme» para elegir una opción compatible con los filtros.
-- **Validación:** probar flujos de búsqueda, filtros, resultados vacíos, ubicación opcional e instalación/ejecución en Android; mantener instrucciones reproducibles y evidencias en GitHub.
+La selección de zona en el mapa no constituye un filtro geográfico estricto de la RPC. Los precios son aproximados, las coincidencias dependen de la clasificación del catálogo y la disponibilidad de datos, y el resultado semántico no garantiza satisfacción.
 
-**Fuera del alcance obligatorio:** registro de usuarios, reseñas reales, pagos, reservas, chatbot, navegación GPS propia e itinerarios complejos. «Arma mi plan», una combinación sencilla de dos actividades, queda como mejora opcional después de estabilizar el MVP.
+**Fuera del alcance obligatorio:** registro de cuentas, historial personal en servidor, pagos, reservas, reseñas reales, chatbot, navegación GPS propia e itinerarios complejos. «Arma mi plan» queda como mejora opcional. Consulta la [definición formal del MVP](docs/MVP_QUEPLAN.md).
 
-**Importante:** esta sección describe la **meta de entrega**, no afirma que el motor semántico ni todas las funcionalidades anteriores ya estén implementados.
+## Arquitectura
 
-## Avances presentes en `main` (20 de octubre de 2026)
+```mermaid
+flowchart TD
+    A["Ionic React + TypeScript + Capacitor"] --> B["Servicios de catálogo y recomendaciones"]
+    A --> C["GPS opcional y ranking local"]
+    A --> D["Preferences + Network: caché y cola"]
+    B --> E["Supabase Data API / RPC V2"]
+    B --> F["Edge Function: buscar-lugares-hibrido"]
+    F --> G["Inferencia gte-small"]
+    F --> H["RPC híbrida y pgvector"]
+    E --> I["PostgreSQL + RLS"]
+    H --> I
+    B --> J["Storage: imágenes del catálogo"]
+    I --> K["Cola de embeddings"]
+    K --> L["pg_cron + pg_net"]
+    L --> M["Edge Function: generar-embedding-lugar"]
+    M --> G
+    M --> I
+    A --> N["Leaflet / OpenStreetMap y Google Maps externo"]
+```
 
-- **Interfaz híbrida y navegación:** Ionic React, TypeScript y Vite; estructura responsiva, pestañas, navegación entre Inicio, Mapa y fichas de lugares, componentes reutilizables y tema claro/oscuro. Las secciones de Guardados y Perfil aún no están desarrolladas como flujos completos.
-- **Ficha del lugar:** `/places/:id` solo muestra lugares reales de Supabase (UUID); no hay fichas, reseñas ni ratings de demostración.
-- **Integración de catálogo con Supabase:** existe `src/app/services/catalog.service.ts`, que consulta la RPC `public.buscar_lugares`, aplica filtros de perfil, categoría, compañía, intención y presupuesto, y permite búsqueda textual local sobre resultados limitados. La interfaz funcional para explorar estos datos está en la ruta **`/test`**; contempla carga, error y resultados vacíos. **La pantalla principal todavía no utiliza ese servicio.**
-- **Geolocalización nativa:** `@capacitor/geolocation` implementado en `src/app/services/geolocation.service.ts` y disponible para prueba en **`/test`**. Solicita permiso después de una acción explícita, obtiene la posición puntual y maneja la denegación. No rastrea ni guarda coordenadas; **aún no ordena recomendaciones por cercanía**.
-- **Mapa interactivo de prueba:** Leaflet y OpenStreetMap con destinos predefinidos de Quintana Roo, en `src/app/pages/map/`. Todavía no representa automáticamente los registros del catálogo ni la posición GPS.
-- **Base de datos y automatización:** migración SQL, seed de demostración y documentación de Supabase; scripts de preparación/sincronización de Capacitor 8 para Android e iOS, más workflows de CI para pruebas web y compilaciones nativas. La existencia de los workflows no equivale a confirmar una prueba satisfactoria en dispositivos físicos.
+| Capa | Tecnología |
+| --- | --- |
+| Interfaz | Ionic React 8, React 19, TypeScript 5, Vite 6 |
+| Navegación | Ionic React Router / React Router 5 |
+| Plataforma móvil | Capacitor 8, Android e iOS |
+| Servicios y persistencia | Supabase, PostgreSQL, PostgREST, RLS, Storage |
+| Recomendación | Supabase Edge Functions, modelo `gte-small` (384 dimensiones), pgvector |
+| Mapas y ubicación | Leaflet 1.9, OpenStreetMap, Google Maps externo, Capacitor Geolocation |
+| Persistencia local y conectividad | Capacitor Preferences y Network; localStorage para preferencias de interfaz y perfil |
+| Pruebas y colaboración | Playwright, Node.js, Postman/Newman, GitHub Actions, Trello |
 
-**Pendientes para cerrar el MVP:** conectar el catálogo real con Inicio y fichas, completar y validar los registros, integrar la ubicación con la experiencia de consulta, implementar la recomendación con `pgvector` y sus explicaciones, habilitar las acciones «¿Qué plan?» y «Sorpréndeme», abrir mapas externos desde la ficha y completar pruebas funcionales y nativas.
+### Flujo de recomendaciones
 
-Para ampliar la implementación actual, consulta [Catálogo y filtros con Supabase](docs/CATALOGO_SUPABASE.md), [plugin nativo de geolocalización](docs/PLUGIN_NATIVO_GEOLOCATION.md) y las guías de [Android](docs/CAPACITOR_ANDROID.md) e [iOS](docs/CAPACITOR_IOS.md).
+1. El usuario selecciona contexto en Perfil. El cliente envía únicamente los filtros y el texto admitidos por el contrato.
+2. La Edge Function valida el cuerpo y reserva cuota; genera un embedding normalizado con `gte-small` si hay contexto.
+3. PostgreSQL aplica filtros estructurados mediante `buscar_lugares_v2` y compara los candidatos con los embeddings de los lugares mediante similitud coseno.
+4. El ranking V2 combina afinidad semántica con coincidencia textual cuando corresponde y genera razones verificables. Sin vector válido, no inventa una puntuación.
+5. Plan usa un máximo de tres resultados visibles. Si se autoriza GPS, puede recuperar hasta 50 candidatos y reordenarlos localmente (70 % afinidad, 30 % proximidad, distancia Haversine), conservando los filtros.
+6. Si la búsqueda híbrida falla o agota su cuota, el cliente intenta mostrar resultados del catálogo V2, sin presentarlos como coincidencias vectoriales.
 
-Documentación de cierre E4:
+Los embeddings de los lugares se mantienen mediante cola, revisión por registro, trabajos con token de un solo uso y publicación atómica. El cron y el worker deben estar activos para mantenerlos actualizados.
 
-- [Guía de prueba de mapa y GPS en un teléfono Android](docs/GUIA_PRUEBA_ANDROID_FISICO.md)
-- [Revisión de seguridad móvil, permisos y almacenamiento](docs/SEGURIDAD_MOVIL.md)
-- [Compilación de APK release firmado](docs/APK_RELEASE_ANDROID.md)
-- [APK, AAB y actualizaciones OTA](docs/AAB_Y_ACTUALIZACIONES_OTA.md)
+Referencias: [búsqueda híbrida](docs/BUSQUEDA_HIBRIDA.md), [pipeline de embeddings](docs/PIPELINE_EMBEDDINGS.md) y [sincronización](docs/SINCRONIZACION_EMBEDDINGS.md).
 
+### Persistencia offline
+
+La caché de catálogo y fichas tiene vigencia de hasta 24 horas; ante pérdida de red puede mostrar datos previos identificados como tales. Las imágenes no tienen garantía de estar disponibles sin conexión. La cola permite guardar hasta 10 solicitudes de plan, con un máximo de cinco intentos y caducidad de 24 horas. Al recuperar conexión, se reenvían los filtros estructurados y se recuperan recomendaciones actuales. No se guarda GPS ni texto libre en la cola; no se garantiza ejecución remota exactamente una vez ni se crea historial de usuarios en el servidor.
+
+Consulta el [contrato de sincronización offline](docs/CONTRATO_SINCRONIZACION_OFFLINE.md).
+
+## Estructura del repositorio
+
+| Ruta | Propósito |
+| --- | --- |
+| `src/app/pages/` | Inicio, Perfil, Plan, Mapa, ficha y pantalla técnica de pruebas |
+| `src/app/components/` | Componentes reutilizables, mapa y navegación |
+| `src/app/services/` | Catálogo, geolocalización, ranking, persistencia y transporte |
+| `supabase/migrations/` | Evolución SQL del backend |
+| `supabase/functions/` | Edge Functions de búsqueda y generación de embeddings |
+| `supabase/scripts/` | Operación del catálogo, embeddings y verificaciones SQL |
+| `scripts/` | Pruebas de humo, preparación nativa y generación de evidencias |
+| `docs/` | MVP, arquitectura, guías, auditorías y colecciones Postman |
+| `.github/workflows/` | Integración continua y compilaciones |
+
+Rutas principales: `/explore` (Inicio), `/profile` (Perfil), `/plan` (recomendaciones), `/map` (Mapa), `/places/:placeId` (ficha) y `/test` (pruebas técnicas).
 
 ## Requisitos y ejecución local
 
-- Node.js LTS y npm; Git; editor como VS Code (opcional).
-- Clonar el repositorio y ejecutar:
+- Git, Node.js 22 y npm (versión utilizada por CI).
+- Acceso al proyecto Supabase del equipo para pruebas de integración.
+- Android Studio, JDK 21 y Android SDK 36 para compilar Android; macOS con Xcode 26 para iOS.
+- Docker Compose solo para el laboratorio CRUD aislado de Postman.
 
 ```bash
+git clone https://github.com/ANDY-TONDERSON/quePlan.git
+cd quePlan
 npm ci
+cp .env.example .env
 npm run dev
 ```
 
-Vite mostrará la dirección local. Validar la aplicación:
+En Windows PowerShell, sustituye `cp .env.example .env` por `Copy-Item .env.example .env`. Completa la configuración con la URL y la clave publicable de Supabase:
+
+```dotenv
+VITE_SUPABASE_URL=https://TU_PROYECTO.supabase.co
+VITE_SUPABASE_PUBLISHABLE_KEY=TU_CLAVE_PUBLICABLE
+```
+
+La clave publicable está destinada al cliente; las claves privadas, `service_role`, JWT de usuarios y contraseñas nunca deben incorporarse a variables VITE ni al APK. No subir archivos de secretos a Git.
 
 ```bash
 npm run typecheck
 npm run build
+npm run preview -- --host 127.0.0.1
 ```
 
-Las configuraciones nativas y workflows de Android/iOS deben consultarse en la rama donde se estén desarrollando; no se garantiza que estén disponibles en `main` hasta su integración.
+Vite imprime la URL de desarrollo. El GPS web requiere HTTPS o localhost. El script de desarrollo escucha en la red local; para limitarlo a la máquina, usa `npm run dev -- --host 127.0.0.1`.
+
+## API y base de datos
+
+La app consume HTTPS con la cabecera `apikey` de clave publicable. Las peticiones JSON incluyen `Content-Type: application/json`.
+
+| Método y ruta | Uso |
+| --- | --- |
+| GET `/rest/v1/lugares` | Catálogo y detalle por UUID, con relaciones autorizadas |
+| POST `/rest/v1/rpc/buscar_lugares_v2` | Filtros convencionales, sin inferencia |
+| POST `/functions/v1/buscar-lugares-hibrido` | Recomendaciones semánticas |
+| GET `/storage/v1/object/public/imagenes-lugares/...` | Imágenes públicas |
+| POST `/functions/v1/generar-embedding-lugar` | Worker interno, no invocar desde el cliente |
+
+Ejemplo de cuerpo para búsqueda híbrida:
+
+```json
+{
+  "audience": "residente",
+  "company": "pareja",
+  "intention": "comer-conversar",
+  "minBudget": 150,
+  "maxBudget": 400,
+  "query": "cafetería tranquila",
+  "limit": 3,
+  "rankingVersion": 2
+}
+```
+
+Respuesta: `modo` (hibrido/catalogo/vacio), `motivo_fallback`, `version_ranking` y `resultados` con datos, similitud, score y razones. El contrato admite hasta 300 caracteres de texto y 4096 bytes de cuerpo. La cuota global actual es 30 solicitudes por minuto y 500 por día UTC; no equivale a un límite por consumidor. Errores relevantes: HTTP 400, 413, 429 y 503. La RPC interna híbrida y las funciones de administración están reservadas al servidor.
+
+El catálogo productivo es de lectura para el cliente. No habilitar escrituras públicas para demostrar CRUD. La base usa tablas de lugares, categorías, etiquetas, imágenes, relaciones, perfiles, favoritos, embeddings y colas internas. Las migraciones versionadas **no constituyen por sí solas una reconstrucción completa del esquema histórico**. No ejecutar `db reset` contra producción. Antes de desplegar, contrastar historial, políticas, extensiones y funciones desplegadas; ejecutar los scripts operativos únicamente en el entorno autorizado. Las cuatro migraciones de endurecimiento del 30 de noviembre seguían sin registrarse en producción en la revisión del 1 de diciembre; su despliegue y comprobación quedan pendientes.
+
+## Pruebas y evidencias
+
+### Pruebas web y backend
+
+```bash
+npm ci
+npm run typecheck
+npm run build
+node scripts/backend-smoke.mjs
+node scripts/ranking-smoke.mjs
+node --test scripts/offline-plan-smoke.mjs
+```
+
+Para las pruebas de interfaz, instalar Playwright y Chromium según el workflow y mantener el preview en el puerto 4173:
+
+```bash
+npm install --no-save --package-lock=false playwright@1.56.1
+npx playwright install chromium
+npm run preview -- --host 127.0.0.1 --port 4173
+```
+
+En otra terminal:
+
+```bash
+node --test scripts/home-smoke.mjs
+node --test scripts/plan-smoke.mjs
+node --test scripts/profile-smoke.mjs
+node --test scripts/place-detail-smoke.mjs
+node --test scripts/hardware-back-smoke.mjs
+node scripts/geolocation-smoke.mjs
+node scripts/offline-plan-ui-smoke.mjs
+```
+
+`scripts/catalog-smoke.mjs` y `scripts/hybrid-smoke.mjs` requieren configuración y acceso a Supabase. El smoke híbrido consume cuota real: ejecutar de forma controlada, preferentemente en un proyecto aislado. La transpilación de Edge Functions no sustituye las pruebas HTTP ni de permisos SQL.
+
+### Postman y CRUD de laboratorio
+
+Importar la colección y el entorno de [docs/postman](docs/postman/README.md). Incluye pruebas de catálogo, ficha, RPC, recomendación, errores y permisos. Para Newman se requiere Node 22 y configuración publicable, siguiendo la guía. Para el CRUD autorizado, ejecutar `bash docs/postman/run-crud-qa.sh` con Docker Compose; usa PostgreSQL/PostgREST desechables en loopback, no el catálogo productivo.
+
+### Integración continua
+
+| Workflow | Evidencia |
+| --- | --- |
+| [Catálogo web](.github/workflows/catalog-ci.yml) | TypeScript, build, Playwright, ranking, GPS simulado, offline y smoke híbrido |
+| [Android](.github/workflows/android-catalog-ci.yml) | Compilación debug y APK como artefacto |
+| [iOS](.github/workflows/ios-catalog-ci.yml) | Compilación para simulador sin firma, según triggers |
+| [Postman](.github/workflows/postman-rest-ci.yml) | Newman REST y CRUD aislado, según triggers |
+
+Consultar [Actions](https://github.com/ANDY-TONDERSON/quePlan/actions) y los checks del PR correspondiente. Un workflow existente no acredita automáticamente una ejecución exitosa ni una prueba en teléfono físico.
+
+## Android e iOS
+
+### Android
+
+```bash
+npm run android:init    # primera vez
+npm run android:open    # Android Studio
+npm run android:sync    # cambios posteriores
+```
+
+Desde `android/`, ejecutar `./gradlew assembleDebug` (Windows: `gradlew.bat assembleDebug`). APK debug: `android/app/build/outputs/apk/debug/app-debug.apk`. Para release firmado, seguir [compilación y firma](docs/APK_RELEASE_ANDROID.md); no subir el keystore ni sus contraseñas. Consultar [Android](docs/CAPACITOR_ANDROID.md), [prueba en teléfono](docs/GUIA_PRUEBA_ANDROID_FISICO.md) y [APK/AAB y OTA](docs/AAB_Y_ACTUALIZACIONES_OTA.md).
+
+### iOS
+
+```bash
+npm run ios:init
+npm run ios:open
+npm run ios:sync
+```
+
+Usar `ios:init` únicamente si la plataforma no existe; en otro caso, sincronizar. Se requiere macOS/Xcode para compilar. La compilación de simulador de CI no es una IPA firmada ni acredita funcionamiento en un iPhone físico. Ver [guía iOS](docs/CAPACITOR_IOS.md).
+
+## Seguridad, privacidad y estado de entrega
+
+El MVP no exige iniciar sesión. Se usan RLS, roles de mínimo privilegio para el cliente, validación de entradas, cuota global y tokens de trabajos con caducidad. La ubicación se solicita por acción explícita; el ranking de distancia se calcula en el dispositivo. El centrado por GPS puede comunicar la zona aproximada mediante teselas a OpenStreetMap. El texto libre del Perfil se almacena localmente en la versión integrada y se envía a la Edge Function para inferencia; evitar información personal.
+
+La [auditoría estática del 1 de diciembre](docs/auditorias/2026-12-01/REPORT.md) reportó cero vulnerabilidades confirmadas con su criterio probatorio y seis riesgos pendientes de validar. No equivale a certificación de seguridad. El cierre requiere validar permisos efectivos, retirada del catálogo, cuotas, worker, privacidad GPS y configuración del APK, además de pruebas de regresión y revisión independiente. Ver [riesgos pendientes](docs/auditorias/2026-12-01/NEEDS-VALIDATION.md), [auditoría anterior](docs/auditoria.md) y [seguridad móvil](docs/SEGURIDAD_MOVIL.md) como antecedentes.
+
+**Entregable de fase 3:** integración de servicios, API REST y persistencia. **Fase 4:** optimización, seguridad, validación y entrega final. El tag académico `v0.8.0-avance3` debe apuntar al commit aprobado de `main` una vez cumplidos los criterios de cierre y QA; no confundirlo con la versión npm `0.1.0` o la versión nativa del APK. Este README no publica ni certifica ese tag.
+
+## Documentación del proyecto
+
+- [MVP formal](docs/MVP_QUEPLAN.md) y [catálogo Supabase](docs/CATALOGO_SUPABASE.md).
+- [Lote 1](docs/CATALOGO_LOTE_1.md), [lote 2](docs/CATALOGO_LOTE_2.md), [lote 3](docs/CATALOGO_LOTE_3.md) y [lote 4](docs/CATALOGO_LOTE_4.md).
+- [Geolocalización](docs/PLUGIN_NATIVO_GEOLOCATION.md) y [validación mapa/ficha](docs/VALIDACION_MAPA_FICHA.md).
+- [Manual de usuario](docs/manual-usuario/README.md) y [sección 5 de la memoria](docs/manual-usuario/seccion-5.md).
+- [Figma del proyecto](https://www.figma.com/design/b4VVrQDqhQn1QNu2IM7cPf).
+- [Tablero Trello — fases 3 y 4](https://trello.com/b/TA3J3WFu).
 
 ## Colaboración y control de versiones
 
@@ -105,58 +288,5 @@ git push -u origin fix/mapa-centrado-cancun
 
 Después se crea un Pull Request de esa rama hacia `main`, se adjuntan evidencias, otro integrante lo revisa y, con las verificaciones requeridas aprobadas, se fusiona. **La guía completa (pasos, revisión, merge y limpieza) está en [CONTRIBUTING.md](CONTRIBUTING.md).**
 
-### Verificaciones de PR hacia main
 
-Los PR hacia `main` ejecutan dos checks de GitHub Actions:
-
-- [`catalogo-web`](.github/workflows/catalog-ci.yml) ejecuta `npm ci`, `npm run typecheck` y `npm run build`. Con Playwright verifica el catálogo, los pines, las fichas y los estados de GPS con la compilación servida por `npm run preview`. También comprueba la búsqueda híbrida. Usa Ubuntu 24.04 por compatibilidad con Playwright 1.56.1.
-- [`android-debug`](.github/workflows/android-catalog-ci.yml) ejecuta `npm ci`, `npm run android:init`, comprueba los permisos del manifiesto y ejecuta `./gradlew --no-daemon assembleDebug` desde `android/`. El APK se guarda en los artefactos de la ejecución.
-
-Puedes ver el estado con `gh pr checks <número-del-PR>` y abrir las ejecuciones desde la pestaña **Checks** del PR.
-
-Cuando el plan de GitHub permita configurar la protección de `main`, la propuesta es exigir un PR con al menos una aprobación de otro integrante y los checks `catalogo-web` y `android-debug` de GitHub Actions. Mientras tanto, el equipo debe comprobar esa revisión y ambos resultados antes de fusionar. Los cambios se integran por PR.
-
-## Diseño
-
-[Figma del proyecto](https://www.figma.com/design/b4VVrQDqhQn1QNu2IM7cPf).
-
-## Historial inicial
-
-Diseño: https://www.figma.com/design/b4VVrQDqhQn1QNu2IM7cPf
-
-Próximo paso: configurar la identidad visual (tokens de color y tipografía) de QuePlan! en un segundo commit.
-
-El proyecto comenzó como un prototipo incremental de bienvenida, con commits sucesivos para registrar las aportaciones reales. Consulta [el plan original de commits](docs/PLAN_DE_COMMITS.md) como referencia histórica, no como instrucciones para reinicializar este repositorio existente. No se reescribe la autoría ni se renombran las ramas históricas.
-
-## Entorno Android (Capacitor 8)
-
-El entorno Android se genera de forma reproducible desde las dependencias del
-repositorio. Consulta [la guía de Capacitor y Android](docs/CAPACITOR_ANDROID.md).
-
-```bash
-npm ci
-npm run android:init   # primera vez: crea android/ y sincroniza plugins
-npm run android:open   # abre Android Studio
-```
-
-Tras cambios en Ionic o plugins, utiliza `npm run android:sync`.
-La compilación de APK debug también se verifica en el workflow de GitHub Actions.
-
-## Entorno iOS (Capacitor 8)
-
-La misma app Ionic puede compilarse para iOS. En una Mac con Xcode 26+:
-
-```bash
-npm ci
-npm run ios:init     # primera vez: genera ios/ y prepara permisos
-npm run ios:open
-```
-
-Después de cambios en plugins o código web, usa `npm run ios:sync`.
-Consulta [configuración y pruebas iOS](docs/CAPACITOR_IOS.md). GitHub Actions
-compila la app para el simulador en macOS sin certificados de firma;
-no genera IPA para instalar en un iPhone físico.
-
-
-
-.
+Las verificaciones exigidas dependen del cambio y de los triggers de CI. No fusionar sin revisión de otro integrante y checks aplicables aprobados. La [guía de contribución](CONTRIBUTING.md) es la referencia de colaboración. El [plan original de commits](docs/PLAN_DE_COMMITS.md) se conserva como referencia histórica, no como instrucciones para reinicializar el repositorio.
