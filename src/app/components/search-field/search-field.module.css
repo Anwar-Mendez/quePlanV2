@@ -8,7 +8,10 @@
   background: var(--qp-surface-input);
 }
 
-.searchbar {
+/* Ionic declara estas variables en el propio ion-searchbar con la misma especificidad y se carga después;
+   en oscuro (fondos y textos de Ionic oscuros) se repiten con más especificidad para conservar la barra blanca. */
+.searchbar,
+:global(.ion-palette-dark) .searchbar {
   --background: transparent;
   --box-shadow: none;
   --color: var(--qp-text-input);
@@ -17,6 +20,10 @@
   --icon-color: var(--qp-text-input);
   flex: 1;
   padding: 0;
+}
+
+:global(.ion-palette-dark) .searchbar {
+  --clear-button-color: var(--qp-text-input);
 }
 
 .locate {

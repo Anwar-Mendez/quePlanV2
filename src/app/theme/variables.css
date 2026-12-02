@@ -21,6 +21,7 @@
   --qp-icon-active: #08747C;
 
   /* Compartidos por ambos modos */
+  /* surface-input y text-input son un par fijo: si usas surface-input, usa text-input para texto, placeholder e iconos */
   --qp-surface-input: #FFFFFF;
   --qp-surface-hero: #10354C;
   --qp-surface-map: #092D45;
