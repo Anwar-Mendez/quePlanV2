@@ -1,0 +1,44 @@
+/*
+ * Campos de texto legibles en modo oscuro, también los que se agreguen en el futuro.
+ *
+ * Ionic fija sus valores por defecto (--background, --color, --icon-color...) en el propio
+ * ion-input/ion-textarea/ion-searchbar a partir de la escala --ion-color-step-*. La app no carga la
+ * paleta oscura de Ionic (solo reutiliza la clase .ion-palette-dark), así que en oscuro esa escala no
+ * existe y Ionic usa grises claros de respaldo (fondo de fill="solid" #f2f2f2, texto de búsqueda
+ * #262626, iconos y botón limpiar #666): ilegibles junto al texto claro del tema.
+ *
+ * Aquí se define esa escala solo para campos de texto y solo en oscuro: step-N = mezcla de
+ * --ion-background-color (#071F33) hacia --ion-text-color (#F5FCFE) al N/1000, como la genera Ionic.
+ * Especificidad 0 (:where): los CSS Modules siguen mandando (ej. las barras de búsqueda blancas,
+ * que usan --qp-text-input). El modo claro no se modifica.
+ */
+:where(.ion-palette-dark) :where(ion-input, ion-textarea, ion-searchbar) {
+  --ion-color-step-50: #132A3D;
+  --ion-color-step-100: #1F3547;
+  --ion-color-step-150: #2B4051;
+  --ion-color-step-200: #374B5C;
+  --ion-color-step-250: #435666;
+  --ion-color-step-300: #4E6170;
+  --ion-color-step-350: #5A6C7A;
+  --ion-color-step-400: #667784;
+  --ion-color-step-450: #72828E;
+  --ion-color-step-500: #7E8E99;
+  --ion-color-step-550: #8A99A3;
+  --ion-color-step-600: #96A4AD;
+  --ion-color-step-650: #A2AFB7;
+  --ion-color-step-700: #AEBAC1;
+  --ion-color-step-750: #BAC5CB;
+  --ion-color-step-800: #C5D0D5;
+  --ion-color-step-850: #D1DBE0;
+  --ion-color-step-900: #DDE6EA;
+  --ion-color-step-950: #E9F1F4;
+}
+
+/* Campos nativos: los input internos de Ionic no se ven afectados (sus reglas scoped tienen más especificidad) */
+:where(.ion-palette-dark) :where(
+  textarea,
+  input:not([type="checkbox"], [type="radio"], [type="range"], [type="color"], [type="file"])
+) {
+  color: var(--qp-text-primary);
+  background-color: var(--qp-surface-base);
+}
