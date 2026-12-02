@@ -10,16 +10,17 @@
     "typecheck": "tsc --noEmit",
     "android:init": "npm run build && cap add android && cap sync android && node scripts/configure-android-location.mjs",
     "android:sync": "npm run build && cap sync android && node scripts/configure-android-location.mjs",
+    "android:release:prepare": "npm run android:sync && node scripts/configure-android-release.mjs",
     "android:open": "cap open android",
     "ios:init": "npm run build && cap add ios && cap sync ios && node scripts/configure-ios-location.mjs",
     "ios:sync": "npm run build && cap sync ios && node scripts/configure-ios-location.mjs",
     "ios:open": "cap open ios"
   },
   "dependencies": {
-    "@capacitor/android": "8.5.3",
-    "@capacitor/core": "^8.0.0",
+    "@capacitor/android": "8.6.3",
+    "@capacitor/core": "8.6.3",
     "@capacitor/geolocation": "^8.2.4",
-    "@capacitor/ios": "8.5.3",
+    "@capacitor/ios": "8.6.3",
     "@capacitor/network": "8.0.1",
     "@capacitor/preferences": "8.0.1",
     "@ionic/react": "^8.8.21",
@@ -32,7 +33,7 @@
     "react-router-dom": "^5.3.4"
   },
   "devDependencies": {
-    "@capacitor/cli": "^8.0.0",
+    "@capacitor/cli": "8.6.3",
     "@types/leaflet": "^1.9.22",
     "@types/react": "^19.0.0",
     "@types/react-dom": "^19.0.0",

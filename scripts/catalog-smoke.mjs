@@ -3,6 +3,23 @@ import { mkdir } from 'node:fs/promises';
 import { chromium } from 'playwright';
 
 const browser = await chromium.launch();
+
+/** El layout del WebView puede tardar un frame tras cambiar el viewport. */
+async function assertNoHorizontalOverflow(page, locator) {
+  let metrics;
+  for (let attempt = 0; attempt < 20; attempt++) {
+    metrics = await locator.evaluate(el => ({
+      scrollWidth: el.scrollWidth,
+      clientWidth: el.clientWidth,
+      right: el.getBoundingClientRect().right,
+      innerWidth: window.innerWidth,
+    }));
+    if (metrics.scrollWidth <= metrics.clientWidth + 1 && metrics.right <= metrics.innerWidth + 1) return;
+    await page.waitForTimeout(50);
+  }
+  assert.fail(`Desbordamiento horizontal: ${JSON.stringify(metrics)}`);
+}
+
 try {
   const page = await browser.newPage({ viewport: { width: 393, height: 852 } });
   const errors = [];
@@ -269,7 +286,7 @@ try {
         const detail = realDetail.getByRole('article', { name: place.nombre, exact: true });
         for (const width of [320, 360, 390, 430, 768, 1024]) {
           await realDetail.setViewportSize({ width, height: 900 });
-          assert.ok(await detail.evaluate(el => el.scrollWidth <= el.clientWidth + 1 && el.getBoundingClientRect().right <= window.innerWidth + 1));
+          await assertNoHorizontalOverflow(realDetail, detail);
           await detail.screenshot({ path: `artifacts/ficha-real-${width}.png` });
         }
       }

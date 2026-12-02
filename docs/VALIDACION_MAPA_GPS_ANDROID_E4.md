@@ -2,6 +2,8 @@
 
 [Tarjeta de Trello](https://trello.com/c/d6UYWBzU)
 
+Guía paso a paso para el teléfono: [Prueba de mapa y GPS en un teléfono Android](GUIA_PRUEBA_ANDROID_FISICO.md).
+
 ## APK de referencia del 30 de noviembre
 
 - [APK de depuración](https://github.com/ANDY-TONDERSON/quePlan/actions/runs/46434288262/artifacts/15385872836) generada por el [PR #39](https://github.com/ANDY-TONDERSON/quePlan/pull/39). El código de `f4ac11b` coincide con el de `main` en `0b40ec4`.

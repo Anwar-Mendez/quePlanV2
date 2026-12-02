@@ -15,6 +15,12 @@ dist/
 .DS_Store
 Thumbs.db
 
+# Firma Android: nunca versionar el almacén ni sus contraseñas
+android/keystore.properties
+android/*.jks
+android/*.keystore
+
 # Informes y temporales
 coverage/
+artifacts/
 *.log

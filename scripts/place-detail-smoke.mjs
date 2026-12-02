@@ -73,6 +73,14 @@ const bigEndianPlace = {
   ubicacion: `\\x${wkbPoint(-86.86, 21.137, { littleEndian: false }).toUpperCase()}`,
 };
 
+// Fila con forma inválida: el servicio debe descartarla sin tumbar los pines válidos.
+const malformedPlace = {
+  ...places[0],
+  id: '44444444-4444-4444-8444-444444444444',
+  nombre: '',
+  categorias: null,
+};
+
 const executablePath = process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE;
 const browser = await chromium.launch({
   ...(executablePath ? { executablePath, args: ['--no-sandbox'] } : {}),
@@ -101,7 +109,7 @@ const fulfillTile = route => route.fulfill({ contentType: 'image/png', body: TRA
 const tiles = 'https://tile.openstreetmap.org/**';
 
 test('conserva los pines válidos y abre la ficha del pin seleccionado', async t => {
-  const { page, errors } = await openPage(t, [...invalidPlaces, ...places, bigEndianPlace]);
+  const { page, errors } = await openPage(t, [...invalidPlaces, malformedPlace, ...places, bigEndianPlace]);
   await page.route(tiles, fulfillTile);
 
   await page.goto(`${PREVIEW_URL}/map`, { waitUntil: 'domcontentloaded' });
