@@ -7,6 +7,9 @@ on:
   pull_request:
     branches: [main]
 
+permissions:
+  contents: read
+
 jobs:
   catalogo-web:
     # Playwright 1.56.1 admite Ubuntu 24.04, pero no Ubuntu 26.04.
@@ -14,25 +17,35 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
           cache: npm
       - name: Instalar
         run: npm ci
+      - name: Auditar dependencias de ejecución
+        run: npm audit --audit-level=high --omit=dev
       - name: Tipos
         run: npm run typecheck
       - name: Compilar
         run: npm run build
         env:
-          VITE_SUPABASE_URL: https://trwzekuhympmhtqejwui.supabase.co
-          VITE_SUPABASE_PUBLISHABLE_KEY: sb_publishable_cG-Ym4wEwQ_sZbPlax0dNw_4Pngdhi_
+          VITE_SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL || 'https://trwzekuhympmhtqejwui.supabase.co' }}
+          VITE_SUPABASE_PUBLISHABLE_KEY: ${{ secrets.VITE_SUPABASE_PUBLISHABLE_KEY || 'sb_publishable_cG-Ym4wEwQ_sZbPlax0dNw_4Pngdhi_' }}
       - name: Ranking local por distancia
         run: node --experimental-strip-types --test scripts/distance-ranking-smoke.mjs
       - name: Prueba de ranking backend
         run: node scripts/ranking-smoke.mjs
       - name: Sintaxis de Edge Functions
         run: node scripts/backend-smoke.mjs
+      - name: Cuota por cliente de la búsqueda híbrida
+        run: node --experimental-strip-types --test scripts/hybrid-quota-smoke.mjs
+      - name: PostgreSQL embebido para pruebas SQL
+        run: npm install --no-save --package-lock=false @electric-sql/pglite
+      - name: Cuotas y políticas de seguridad
+        run: node --test scripts/seguridad-sql-smoke.mjs
       - name: Persistencia y reintentos del plan
         run: node --test scripts/offline-plan-smoke.mjs
       - name: Validar configuración de Supabase
@@ -50,8 +63,8 @@ jobs:
           npx playwright install --with-deps chromium
       - name: Prueba funcional Supabase
         env:
-          VITE_SUPABASE_URL: https://trwzekuhympmhtqejwui.supabase.co
-          VITE_SUPABASE_PUBLISHABLE_KEY: sb_publishable_cG-Ym4wEwQ_sZbPlax0dNw_4Pngdhi_
+          VITE_SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL || 'https://trwzekuhympmhtqejwui.supabase.co' }}
+          VITE_SUPABASE_PUBLISHABLE_KEY: ${{ secrets.VITE_SUPABASE_PUBLISHABLE_KEY || 'sb_publishable_cG-Ym4wEwQ_sZbPlax0dNw_4Pngdhi_' }}
         run: |
           npm run preview -- --host 127.0.0.1 --port 4173 &
           for i in $(seq 1 40); do curl -sf http://127.0.0.1:4173/ >/dev/null && break; sleep 2; done
@@ -70,10 +83,13 @@ jobs:
           name: queplan-manual-usuario
           path: entrega-manual/
           if-no-files-found: error
+      # El smoke híbrido consume cuota de inferencia del proyecto público; no se
+      # ejecuta en cada PR y queda disponible para ejecuciones manuales.
       - name: Prueba funcional búsqueda híbrida
+        if: github.event_name == 'workflow_dispatch'
         env:
-          VITE_SUPABASE_URL: https://trwzekuhympmhtqejwui.supabase.co
-          VITE_SUPABASE_PUBLISHABLE_KEY: sb_publishable_cG-Ym4wEwQ_sZbPlax0dNw_4Pngdhi_
+          VITE_SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL || 'https://trwzekuhympmhtqejwui.supabase.co' }}
+          VITE_SUPABASE_PUBLISHABLE_KEY: ${{ secrets.VITE_SUPABASE_PUBLISHABLE_KEY || 'sb_publishable_cG-Ym4wEwQ_sZbPlax0dNw_4Pngdhi_' }}
         run: node scripts/hybrid-smoke.mjs
       - uses: actions/upload-artifact@v4
         if: always()
