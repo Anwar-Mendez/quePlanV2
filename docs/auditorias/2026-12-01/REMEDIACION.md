@@ -1,0 +1,152 @@
+# Remediación de los hallazgos de seguridad — 1 de diciembre de 2026
+
+Rama `vibe/seguridad-hallazgos-d70fac`, creada desde `main` (`ec4fdec`). Corrige los siete
+puntos del informe de análisis de seguridad y documenta lo que sigue abierto.
+
+## Tabla de cierre
+
+| # | Severidad | Hallazgo | Cambio aplicado |
+| --- | --- | --- | --- |
+| 1 | Media | Cuota de búsqueda global, no por cliente | `reservar_busqueda_hibrida_cliente` y `public.cuota_busqueda_cliente` en `20261201090000_cuota_busqueda_por_cliente.sql`; la Edge Function envía el hash del cliente y conserva la cuota global como respaldo |
+| 2 | Media | Falta la migración base con las políticas RLS de cuentas | `supabase/scripts/verificar_politicas_cuentas.sql` valida RLS, privilegios de `anon` y aislamiento por `auth.uid()` sin inventar DDL; la recuperación del esquema sigue pendiente por falta de un `pg_dump` autorizado |
+| 3 | Baja | Claves publicables hardcodeadas en CI | Los cinco workflows leen `secrets.VITE_SUPABASE_URL` y `secrets.VITE_SUPABASE_PUBLISHABLE_KEY` con la clave publicable como *fallback*; añadidos `permissions: contents: read` y `persist-credentials: false` |
+| 4 | Baja | CORS `*` en la Edge Function | Allowlist por `ALLOWED_ORIGINS` con `Vary: Origin`; sin configuración mantiene el comportamiento público actual |
+| 5 | Baja | Bucket público sin límites declarados | `20261201091000_endurecer_bucket_imagenes_lugares.sql` fija 5 MB y solo `image/jpeg`, `image/png`, `image/webp`; `verificar_bucket_imagenes.sql` comprueba que ningún cliente pueda escribir |
+| 6 | Informativa | Dependencias sin auditoría en CI | `npm audit --audit-level=high --omit=dev` en los workflows de catálogo y de dependencias |
+| 7 | Informativa | No se usa `@supabase/supabase-js` | Sin cambio de dependencias; se documenta la decisión y el criterio para migrar cuando exista registro |
+
+## Detalle
+
+### 1. Cuota por cliente
+
+La Edge Function publica sigue sin exigir identidad (`verify_jwt = false`), así que la cuota se
+liga a un **hash SHA-256 salado del grupo de red del solicitante**, no a la IP.
+
+- `clientHash()` toma `cf-connecting-ip`, `x-real-ip` o el primer salto de `x-forwarded-for`,
+  normaliza IPv4 tal cual y agrupa IPv6 por prefijo /64 para que rotar el sufijo no multiplique
+  cuotas. La IP nunca se persiste; `QUOTA_HASH_SALT` (secreto de la función) evita que el hash
+  sea reversible por diccionario.
+- `reservar_busqueda_hibrida_cliente(p_cliente_hash)` admite **6 solicitudes/minuto y 60/día**
+  por cliente y después aplica la cuota global vigente de 30/minuto y 500/día. Un cliente no
+  puede agotar el presupuesto del resto, y el techo global sigue protegiendo el costo de
+  inferencia.
+- Sin cabecera de red o con hash inválido, la función degrada a la cuota global histórica.
+- La tabla `cuota_busqueda_cliente` tiene RLS activa, sin privilegios para `anon` ni
+  `authenticated`, y purga los contadores de días anteriores a ayer en cada reserva.
+- Si la RPC nueva aún no está desplegada, `reserve()` registra el fallo y usa la reserva global,
+  de modo que la función sigue operando durante el despliegue.
+
+### 2. Políticas RLS de cuentas
+
+No se inventaron políticas para `perfiles` ni `favoritos`: las columnas y los nombres reales
+solo existen en producción. En su lugar se versiona una comprobación que sí es reproducible:
+
+- Las tablas existen, tienen RLS activa y `anon` no conserva `SELECT`/`INSERT`/`UPDATE`/`DELETE`.
+- Hay al menos una política por tabla (RLS sin políticas deja la tabla inaccesible).
+- Toda política de esas tablas referencia `auth.uid()` en `qual` o `with_check`; si alguna no lo
+  hace, la comprobación aborta y nombra la política infractora.
+
+La comprobación recorre `pg_policies`, así que funciona con los nombres de política que ya tenga
+producción. Se ejecuta en el smoke SQL y puede lanzarse a mano con
+`supabase/scripts/verificar_politicas_cuentas.sql`.
+
+### 3. Claves en CI
+
+```yaml
+VITE_SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL || 'https://trwzekuhympmhtqejwui.supabase.co' }}
+VITE_SUPABASE_PUBLISHABLE_KEY: ${{ secrets.VITE_SUPABASE_PUBLISHABLE_KEY || 'sb_publishable_...' }}
+```
+
+Mientras los secretos no existan, CI conserva el comportamiento anterior; en cuanto se definan,
+rotar la clave no requiere un commit. Además los workflows reducen autoridad (`permissions:
+contents: read`) y no dejan el token de checkout en `.git/config`.
+
+El smoke híbrido real deja de ejecutarse en cada PR y se reserva a `workflow_dispatch`, porque
+cada ejecución consume cuota de inferencia del proyecto público.
+
+### 4. CORS
+
+`ALLOWED_ORIGINS` (lista separada por comas) restringe el origen. Con valores como
+`https://queplan.app,https://localhost,capacitor://localhost` la función solo devuelve
+`Access-Control-Allow-Origin` para esos orígenes y añade `Vary: Origin`. Sin la variable se
+mantiene `*`, que es equivalente hoy porque el endpoint no usa cookies ni credenciales; queda
+documentado como paso operativo al publicar un dominio propio.
+
+### 5. Bucket de imágenes
+
+El bucket sigue siendo de lectura pública (el catálogo lo necesita), pero queda acotado a 5 MB y
+a tres tipos de imagen. `verificar_bucket_imagenes.sql` falla si falta el límite, si se admite un
+tipo que no es `image/*` o si alguna política de `storage.objects` permite escribir en
+`imagenes-lugares` a `anon`, `authenticated` o `public`.
+
+### 6. `npm audit`
+
+`npm audit --audit-level=high --omit=dev` da `0 vulnerabilities` con el lockfile actual. Se
+limita a dependencias de ejecución a propósito: el lockfile arrastra dos avisos de `tar` a través
+de `@capacitor/cli`, que es herramienta de compilación, y la corrección propuesta por npm exige
+un cambio de versión mayor que el equipo no ha autorizado.
+
+### 7. SDK de Supabase
+
+El acceso sigue siendo `fetch` directo a PostgREST y a las Edge Functions. Es deliberado: no hay
+sesión, el cliente solo necesitaría la clave publicable y el SDK añadiría superficie y peso al
+bundle. Cuando entre el registro se reevaluará junto con el traslado de la cuota a `auth.uid()`.
+
+## Despliegue
+
+1. Aplicar `20261201090000_cuota_busqueda_por_cliente.sql` (depende de
+   `20261130023845_busqueda_vectorial_hibrida.sql`, ya desplegada en producción).
+2. Aplicar `20261201091000_endurecer_bucket_imagenes_lugares.sql`; es idempotente y tolera
+   entornos sin `storage.buckets`.
+3. Desplegar `buscar-lugares-hibrido` con `supabase functions deploy`. Definir
+   `QUOTA_HASH_SALT` (aleatorio, ≥ 32 caracteres) y, cuando exista dominio propio,
+   `ALLOWED_ORIGINS`.
+4. Ejecutar `verificar_politicas_cuentas.sql` y `verificar_bucket_imagenes.sql` contra el
+   proyecto para dejar evidencia del estado efectivo.
+5. Definir los secretos `VITE_SUPABASE_URL` y `VITE_SUPABASE_PUBLISHABLE_KEY` en GitHub y rotar
+   la clave publicable.
+
+Ninguna migración se ejecutó contra un proyecto remoto desde este entorno.
+
+## Verificación ejecutada
+
+- `node scripts/backend-smoke.mjs`: sintaxis TypeScript de ambas Edge Functions válida.
+- `node --experimental-strip-types --test scripts/hybrid-quota-smoke.mjs`: 5 pruebas sobre la
+  identificación del cliente en la Edge Function con `Deno` simulado:
+  - IPv4 se usa tal cual y los valores que no son direcciones se descartan;
+  - IPv6 se agrupa por /64 y los grupos se normalizan (`2001:0DB8:0001:0002` y
+    `2001:db8:1:2::1` resuelven al mismo cliente, igual que rotar el sufijo);
+  - el salto añadido por el proxy no cambia el hash y `cf-connecting-ip` coincide con
+    `x-forwarded-for`;
+  - sin dirección utilizable se degrada a la cuota global.
+  La primera ejecución falló (`RED`) porque el relleno con ceros generaba hashes distintos para
+  la misma red; la normalización de grupos se añadió para cerrarlo (`GREEN`).
+- `node --test scripts/seguridad-sql-smoke.mjs`: 10 pruebas sobre PostgreSQL 17 embebido
+  (`@electric-sql/pglite`) con el esquema mínimo y el rol de servicio:
+  - la cuota corta en 6 en el séptimo intento y no bloquea a otro cliente;
+  - sin cliente o con hash inválido se degrada a la cuota global;
+  - se purgan los contadores anteriores a ayer;
+  - `anon` y `authenticated` no ejecutan la reserva ni leen la tabla; `service_role`, sí;
+  - la verificación de cuentas acepta el aislamiento por propietario y rechaza una política
+    `USING (true)` y una tabla con RLS deshabilitada;
+  - la verificación del bucket rechaza un bucket sin límite, acepta la migración y rechaza una
+    política de escritura pública.
+- `npm run typecheck` y `npm run build`: sin cambios en el frontend; se ejecutan igualmente.
+- `npm audit --audit-level=high --omit=dev`: 0 vulnerabilidades.
+
+No se probó la Edge Function desplegada ni se compiló Android/iOS en este entorno.
+
+## Pendientes fuera de este alcance
+
+- **Esquema base versionado (QP-03/QP-04):** sigue faltando el `pg_dump --schema-only` autorizado
+  de las nueve tablas y las políticas de cuentas. La comprobación nueva detecta el problema, no
+  lo sustituye.
+- **Cuota por identidad:** al existir registro, la cuota debe moverse a `auth.uid()` con la IP
+  como respaldo, y `verify_jwt` pasa a `true`.
+- **CORS definitivo:** fijar `ALLOWED_ORIGINS` cuando se publique el dominio web.
+- **QP-01 (mapa y GPS):** el centrado por GPS provoca peticiones de teselas a OpenStreetMap.
+  Requiere decisión de producto y cambios de frontend, que no son de esta tarea.
+- **QP-05 (worker):** el formato del token ya se valida antes de consultar la base; queda el
+  costo de una consulta por token bien formado y desconocido.
+- **QP-06 (Android):** `configure-android-location.mjs` declara `usesCleartextTraffic="false"`;
+  CI ahora falla si el manifiesto fusionado lo habilita.
