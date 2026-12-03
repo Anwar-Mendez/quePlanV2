@@ -4,11 +4,23 @@ const session = new Supabase.ai.Session("gte-small");
 const url = Deno.env.get("SUPABASE_URL");
 const key = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
 const quotaSalt = Deno.env.get("QUOTA_HASH_SALT") ?? "";
-const allowedOrigins = (Deno.env.get("ALLOWED_ORIGINS") ?? "")
-  .split(",")
-  .map((value) => value.trim())
-  .filter(Boolean);
-function cors(req: Request) {
+// Orígenes de los clientes reales: WebView de Android (`https://localhost`), de
+// iOS (`capacitor://localhost`) y servidores de desarrollo. Cualquier dominio
+// adicional debe declararse en ALLOWED_ORIGINS; no hay comodín.
+const allowedOrigins = [
+  "capacitor://localhost",
+  "https://localhost",
+  "http://localhost",
+  "http://localhost:5173",
+  "http://127.0.0.1:5173",
+  "http://localhost:4173",
+  "http://127.0.0.1:4173",
+  ...(Deno.env.get("ALLOWED_ORIGINS") ?? "")
+    .split(",")
+    .map((value) => value.trim())
+    .filter(Boolean),
+];
+export function cors(req: Request) {
   const headers: Record<string, string> = {
     "Access-Control-Allow-Headers":
       "apikey, authorization, content-type, x-client-info",
@@ -17,8 +29,7 @@ function cors(req: Request) {
     Vary: "Origin",
   };
   const origin = req.headers.get("origin");
-  if (allowedOrigins.length === 0) headers["Access-Control-Allow-Origin"] = "*";
-  else if (origin && allowedOrigins.includes(origin))
+  if (origin && allowedOrigins.includes(origin))
     headers["Access-Control-Allow-Origin"] = origin;
   return headers;
 }
@@ -28,6 +39,13 @@ const reply = (
   body: unknown,
   headers: Record<string, string> = {},
 ) => Response.json(body, { status, headers: { ...cors(req), ...headers } });
+class RpcError extends Error {
+  status: number;
+  constructor(status: number) {
+    super("database");
+    this.status = status;
+  }
+}
 async function rpc(name: string, args: unknown) {
   if (!url || !key) throw new Error("configuration");
   const r = await fetch(url + "/rest/v1/rpc/" + name, {
@@ -40,20 +58,8 @@ async function rpc(name: string, args: unknown) {
     body: JSON.stringify(args),
     signal: AbortSignal.timeout(15000),
   });
-  if (!r.ok) throw new Error("database");
+  if (!r.ok) throw new RpcError(r.status);
   return await r.json();
-}
-async function rpcOptional(name: string, args: unknown): Promise<unknown> {
-  try {
-    return await rpc(name, args);
-  } catch (error) {
-    console.error(
-      "rpc unavailable",
-      name,
-      error instanceof Error ? error.message : "unknown",
-    );
-    return undefined;
-  }
 }
 const ipv4 = /^(?:\d{1,3}\.){3}\d{1,3}$/;
 const hexGroup = /^[0-9a-f]{1,4}$/;
@@ -82,14 +88,37 @@ export function addressGroup(value: string): string | null {
     .map((group) => parseInt(group, 16).toString(16))
     .join(":");
 }
+// Descarta rangos privados, loopback, CGNAT y enlaces locales para que una
+// entrada falsa del cliente en x-forwarded-for no se use como identidad.
+export function isPublicGroup(group: string): boolean {
+  if (ipv4.test(group)) {
+    const [a, b] = group.split(".").map(Number);
+    if (a === 0 || a === 10 || a === 127 || a >= 224) return false;
+    if (a === 169 && b === 254) return false;
+    if (a === 172 && b >= 16 && b <= 31) return false;
+    if (a === 192 && b === 168) return false;
+    if (a === 100 && b >= 64 && b <= 127) return false;
+    return true;
+  }
+  return parseInt(group.split(":")[0], 16) < 0xfc00 && group !== "0:0:0:0";
+}
+// El proxy añade su salto al final de x-forwarded-for, así que se recorre de
+// derecha a izquierda y se toma la primera dirección pública: las entradas
+// inyectadas por el cliente a la izquierda quedan descartadas.
+export function clientAddress(req: Request): string | null {
+  const forwarded = (req.headers.get("x-forwarded-for") ?? "")
+    .split(",")
+    .map((value) => value.trim())
+    .filter(Boolean);
+  for (let index = forwarded.length - 1; index >= 0; index -= 1) {
+    const group = addressGroup(forwarded[index]);
+    if (group && isPublicGroup(group)) return group;
+  }
+  const advertised = addressGroup(req.headers.get("cf-connecting-ip") ?? "");
+  return advertised && isPublicGroup(advertised) ? advertised : null;
+}
 export async function clientHash(req: Request): Promise<string | null> {
-  const forwarded = req.headers.get("x-forwarded-for")?.split(",")[0];
-  const group = addressGroup(
-    req.headers.get("cf-connecting-ip") ??
-      req.headers.get("x-real-ip") ??
-      forwarded ??
-      "",
-  );
+  const group = clientAddress(req);
   if (!group) return null;
   const digest = await crypto.subtle.digest(
     "SHA-256",
@@ -100,12 +129,19 @@ export async function clientHash(req: Request): Promise<string | null> {
     (byte) => byte.toString(16).padStart(2, "0"),
   ).join("");
 }
+// Solo degrada a la cuota global cuando la RPC por cliente no existe todavía
+// (404): un fallo transitorio debe propagarse como 503, no relajar el límite.
 async function reserve(client: string | null): Promise<boolean> {
   if (client) {
-    const perClient = await rpcOptional("reservar_busqueda_hibrida_cliente", {
-      p_cliente_hash: client,
-    });
-    if (typeof perClient === "boolean") return perClient;
+    try {
+      const perClient = await rpc("reservar_busqueda_hibrida_cliente", {
+        p_cliente_hash: client,
+      });
+      if (typeof perClient === "boolean") return perClient;
+    } catch (error) {
+      if (!(error instanceof RpcError) || error.status !== 404) throw error;
+      console.error("quota rpc missing", "reservar_busqueda_hibrida_cliente");
+    }
   }
   return (await rpc("reservar_busqueda_hibrida", {})) === true;
 }
@@ -200,7 +236,9 @@ Deno.serve(async (req) => {
     if (input.rankingVersion != null && input.rankingVersion !== 2)
       return reply(req, 400, { error: "rankingVersion" });
     const rankingV2 = input.rankingVersion === 2;
-    if (!(await reserve(await clientHash(req))))
+    const client = await clientHash(req);
+    if (!client) console.error("quota client unresolved");
+    if (!(await reserve(client)))
       return reply(req, 429, { error: "quota" }, { "Retry-After": "60" });
     const query =
       typeof input.query === "string"

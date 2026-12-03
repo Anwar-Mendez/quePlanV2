@@ -57,8 +57,8 @@ jobs:
         run: |
           mapfile -t manifests < <(find app/build/intermediates/merged_manifests -name AndroidManifest.xml 2>/dev/null)
           if [ "${#manifests[@]}" -eq 0 ]; then
-            echo "::warning::No se encontró el manifiesto fusionado; revisar la ruta de intermediates"
-            exit 0
+            echo "::error::No se encontró el manifiesto fusionado tras assembleDebug"
+            exit 1
           fi
           for manifest in "${manifests[@]}"; do
             if grep -Eq 'usesCleartextTraffic="true"' "$manifest"; then

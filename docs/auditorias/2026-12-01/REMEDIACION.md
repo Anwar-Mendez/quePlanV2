@@ -1,16 +1,17 @@
 # Remediación de los hallazgos de seguridad — 1 de diciembre de 2026
 
-Rama `vibe/seguridad-hallazgos-d70fac`, creada desde `main` (`ec4fdec`). Corrige los siete
-puntos del informe de análisis de seguridad y documenta lo que sigue abierto.
+Rama `vibe/seguridad-hallazgos-d70fac`, creada desde `main` (`ec4fdec`). Atiende los siete puntos
+del informe de análisis de seguridad: seis quedan corregidos en el repositorio y uno (versionar
+las políticas de cuentas) sigue abierto porque necesita un insumo que no existe aquí.
 
-## Tabla de cierre
+## Estado de cada hallazgo
 
 | # | Severidad | Hallazgo | Cambio aplicado |
 | --- | --- | --- | --- |
 | 1 | Media | Cuota de búsqueda global, no por cliente | `reservar_busqueda_hibrida_cliente` y `public.cuota_busqueda_cliente` en `20261201090000_cuota_busqueda_por_cliente.sql`; la Edge Function envía el hash del cliente y conserva la cuota global como respaldo |
-| 2 | Media | Falta la migración base con las políticas RLS de cuentas | `supabase/scripts/verificar_politicas_cuentas.sql` valida RLS, privilegios de `anon` y aislamiento por `auth.uid()` sin inventar DDL; la recuperación del esquema sigue pendiente por falta de un `pg_dump` autorizado |
+| 2 | Media | Falta la migración base con las políticas RLS de cuentas | **No cerrado.** Se agrega `supabase/scripts/verificar_politicas_cuentas.sql` para auditar RLS, privilegios de `anon` y aislamiento por `auth.uid()`, pero versionar el esquema requiere un `pg_dump --schema-only` autorizado |
 | 3 | Baja | Claves publicables hardcodeadas en CI | Los cinco workflows leen `secrets.VITE_SUPABASE_URL` y `secrets.VITE_SUPABASE_PUBLISHABLE_KEY` con la clave publicable como *fallback*; añadidos `permissions: contents: read` y `persist-credentials: false` |
-| 4 | Baja | CORS `*` en la Edge Function | Allowlist por `ALLOWED_ORIGINS` con `Vary: Origin`; sin configuración mantiene el comportamiento público actual |
+| 4 | Baja | CORS `*` en la Edge Function | Sin comodín: allowlist fija de los orígenes reales (WebView de Android e iOS y servidores de desarrollo) ampliable con `ALLOWED_ORIGINS`, más `Vary: Origin` |
 | 5 | Baja | Bucket público sin límites declarados | `20261201091000_endurecer_bucket_imagenes_lugares.sql` fija 5 MB y solo `image/jpeg`, `image/png`, `image/webp`; `verificar_bucket_imagenes.sql` comprueba que ningún cliente pueda escribir |
 | 6 | Informativa | Dependencias sin auditoría en CI | `overrides` de `tar` a `^8.1.2` (cierra los dos avisos altos de `@capacitor/cli`) y `npm audit --audit-level=high` sobre el árbol completo en los workflows de catálogo y de dependencias |
 | 7 | Informativa | No se usa `@supabase/supabase-js` | Sin cambio de dependencias; se documenta la decisión y el criterio para migrar cuando exista registro |
@@ -22,24 +23,34 @@ puntos del informe de análisis de seguridad y documenta lo que sigue abierto.
 La Edge Function publica sigue sin exigir identidad (`verify_jwt = false`), así que la cuota se
 liga a un **hash SHA-256 salado del grupo de red del solicitante**, no a la IP.
 
-- `clientHash()` toma `cf-connecting-ip`, `x-real-ip` o el primer salto de `x-forwarded-for`,
-  normaliza IPv4 tal cual y agrupa IPv6 por prefijo /64 para que rotar el sufijo no multiplique
-  cuotas. La IP nunca se persiste; `QUOTA_HASH_SALT` (secreto de la función) evita que el hash
-  sea reversible por diccionario.
+- `clientAddress()` recorre `x-forwarded-for` de derecha a izquierda y toma la primera dirección
+  pública: el proxy añade su salto al final, así que una entrada inyectada por el cliente a la
+  izquierda no sirve para elegir cuota. Se descartan rangos privados, loopback, CGNAT y enlaces
+  locales (`isPublicGroup`), y `cf-connecting-ip` solo actúa como respaldo. `x-real-ip` se ignora
+  a propósito porque es una cabecera clásicamente suplantable.
+- `addressGroup()` normaliza IPv4 tal cual y agrupa IPv6 por prefijo /64 con grupos normalizados,
+  de modo que rotar el sufijo o el relleno con ceros no multiplica cuotas. La IP nunca se
+  persiste; `QUOTA_HASH_SALT` (secreto de la función) evita que el hash sea reversible por
+  diccionario.
 - `reservar_busqueda_hibrida_cliente(p_cliente_hash)` admite **6 solicitudes/minuto y 60/día**
   por cliente y después aplica la cuota global vigente de 30/minuto y 500/día. Un cliente no
   puede agotar el presupuesto del resto, y el techo global sigue protegiendo el costo de
   inferencia.
-- Sin cabecera de red o con hash inválido, la función degrada a la cuota global histórica.
+- Sin dirección pública o con hash inválido, la función degrada a la cuota global histórica.
 - La tabla `cuota_busqueda_cliente` tiene RLS activa, sin privilegios para `anon` ni
   `authenticated`, y purga los contadores de días anteriores a ayer en cada reserva.
-- Si la RPC nueva aún no está desplegada, `reserve()` registra el fallo y usa la reserva global,
-  de modo que la función sigue operando durante el despliegue.
+- Si la RPC nueva aún no está desplegada, `reserve()` solo degrada a la cuota global ante un
+  `404` (función inexistente), de modo que el despliegue no corta el servicio. Cualquier otro
+  fallo se propaga como `503`: un error transitorio no puede relajar el límite a la baja.
 
-### 2. Políticas RLS de cuentas
+### 2. Políticas RLS de cuentas — pendiente, con verificación versionada
 
-No se inventaron políticas para `perfiles` ni `favoritos`: las columnas y los nombres reales
-solo existen en producción. En su lugar se versiona una comprobación que sí es reproducible:
+**Este hallazgo no queda cerrado.** Versionar las políticas exige el DDL real y el repositorio
+sigue sin el esquema base: `AGENTS.md` lo prohíbe explícitamente («no la inventes») y hacerlo aquí
+produciría una migración que no refleja producción. La única vía es un `pg_dump --schema-only`
+autorizado del proyecto, seguido de una migración base revisada.
+
+Lo que sí se versiona es una comprobación reproducible:
 
 - Las tablas existen, tienen RLS activa y `anon` no conserva `SELECT`/`INSERT`/`UPDATE`/`DELETE`.
 - Hay al menos una política por tabla (RLS sin políticas deja la tabla inaccesible).
@@ -47,8 +58,11 @@ solo existen en producción. En su lugar se versiona una comprobación que sí e
   hace, la comprobación aborta y nombra la política infractora.
 
 La comprobación recorre `pg_policies`, así que funciona con los nombres de política que ya tenga
-producción. Se ejecuta en el smoke SQL y puede lanzarse a mano con
-`supabase/scripts/verificar_politicas_cuentas.sql`.
+producción. Puede lanzarse a mano con `supabase/scripts/verificar_politicas_cuentas.sql`, y el
+smoke SQL comprueba que detecta los dos casos de fallo (`RED`) y acepta el correcto (`GREEN`).
+
+Límite explícito: el smoke la ejecuta contra un esquema sintético, no contra producción. Nadie ha
+verificado todavía el estado desplegado; eso requiere acceso al proyecto y tu autorización.
 
 ### 3. Claves en CI
 
@@ -66,11 +80,20 @@ cada ejecución consume cuota de inferencia del proyecto público.
 
 ### 4. CORS
 
-`ALLOWED_ORIGINS` (lista separada por comas) restringe el origen. Con valores como
-`https://queplan.app,https://localhost,capacitor://localhost` la función solo devuelve
-`Access-Control-Allow-Origin` para esos orígenes y añade `Vary: Origin`. Sin la variable se
-mantiene `*`, que es equivalente hoy porque el endpoint no usa cookies ni credenciales; queda
-documentado como paso operativo al publicar un dominio propio.
+Ya no existe comodín. La función solo devuelve `Access-Control-Allow-Origin` para una lista
+explícita y siempre añade `Vary: Origin`:
+
+- `capacitor://localhost` y `https://localhost` (WebView de iOS y Android),
+- `http://localhost` y `http://localhost:5173` / `http://127.0.0.1:5173` (desarrollo),
+- `http://localhost:4173` / `http://127.0.0.1:4173` (Preview, que usan los smokes de CI).
+
+`ALLOWED_ORIGINS` (lista separada por comas) **amplía** esa lista; no la sustituye. Un origen
+ajeno no recibe la cabecera y el navegador bloquea la lectura. Las peticiones sin `Origin`
+(servidor, Postman, `hybrid-smoke`) no pasan por CORS y siguen funcionando.
+
+Al publicar el sitio web habrá que agregar su dominio a `ALLOWED_ORIGINS`; hasta entonces una
+página alojada en un dominio desconocido no podrá consumir el endpoint, que es el comportamiento
+correcto para un endpoint público sin comodín.
 
 ### 5. Bucket de imágenes
 
@@ -129,14 +152,17 @@ Ninguna migración se ejecutó contra un proyecto remoto desde este entorno.
 ## Verificación ejecutada
 
 - `node scripts/backend-smoke.mjs`: sintaxis TypeScript de ambas Edge Functions válida.
-- `node --experimental-strip-types --test scripts/hybrid-quota-smoke.mjs`: 5 pruebas sobre la
-  identificación del cliente en la Edge Function con `Deno` simulado:
+- `node --experimental-strip-types --test scripts/hybrid-quota-smoke.mjs`: 9 pruebas sobre la
+  Edge Function con `Deno` simulado:
   - IPv4 se usa tal cual y los valores que no son direcciones se descartan;
   - IPv6 se agrupa por /64 y los grupos se normalizan (`2001:0DB8:0001:0002` y
     `2001:db8:1:2::1` resuelven al mismo cliente, igual que rotar el sufijo);
-  - el salto añadido por el proxy no cambia el hash y `cf-connecting-ip` coincide con
-    `x-forwarded-for`;
-  - sin dirección utilizable se degrada a la cuota global.
+  - los rangos privados, loopback, CGNAT y enlace local no identifican a un cliente;
+  - una entrada inyectada a la izquierda de `x-forwarded-for` se ignora y `cf-connecting-ip`
+    suplantado tampoco se impone al salto real;
+  - sin dirección pública se degrada a la cuota global;
+  - CORS autoriza los orígenes conocidos, amplía con `ALLOWED_ORIGINS`, no devuelve `*` y no
+    autoriza orígenes ajenos.
   La primera ejecución falló (`RED`) porque el relleno con ceros generaba hashes distintos para
   la misma red; la normalización de grupos se añadió para cerrarlo (`GREEN`).
 - `node --test scripts/seguridad-sql-smoke.mjs`: 10 pruebas sobre PostgreSQL 17 embebido
@@ -171,5 +197,6 @@ No se probó la Edge Function desplegada ni se compiló Android/iOS en este ento
   Requiere decisión de producto y cambios de frontend, que no son de esta tarea.
 - **QP-05 (worker):** el formato del token ya se valida antes de consultar la base; queda el
   costo de una consulta por token bien formado y desconocido.
-- **QP-06 (Android):** `configure-android-location.mjs` declara `usesCleartextTraffic="false"`;
-  CI ahora falla si el manifiesto fusionado lo habilita.
+- **QP-06 (Android):** `configure-android-location.mjs` declara `usesCleartextTraffic="false"`.
+  CI ahora falla si el manifiesto fusionado lo habilita **o si no lo encuentra** tras
+  `assembleDebug`; ya no hay salida por advertencia.
