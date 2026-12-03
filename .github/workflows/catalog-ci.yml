@@ -25,8 +25,8 @@ jobs:
           cache: npm
       - name: Instalar
         run: npm ci
-      - name: Auditar dependencias de ejecución
-        run: npm audit --audit-level=high --omit=dev
+      - name: Auditar dependencias
+        run: npm audit --audit-level=high
       - name: Tipos
         run: npm run typecheck
       - name: Compilar

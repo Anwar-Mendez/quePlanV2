@@ -12,7 +12,7 @@ puntos del informe de análisis de seguridad y documenta lo que sigue abierto.
 | 3 | Baja | Claves publicables hardcodeadas en CI | Los cinco workflows leen `secrets.VITE_SUPABASE_URL` y `secrets.VITE_SUPABASE_PUBLISHABLE_KEY` con la clave publicable como *fallback*; añadidos `permissions: contents: read` y `persist-credentials: false` |
 | 4 | Baja | CORS `*` en la Edge Function | Allowlist por `ALLOWED_ORIGINS` con `Vary: Origin`; sin configuración mantiene el comportamiento público actual |
 | 5 | Baja | Bucket público sin límites declarados | `20261201091000_endurecer_bucket_imagenes_lugares.sql` fija 5 MB y solo `image/jpeg`, `image/png`, `image/webp`; `verificar_bucket_imagenes.sql` comprueba que ningún cliente pueda escribir |
-| 6 | Informativa | Dependencias sin auditoría en CI | `npm audit --audit-level=high --omit=dev` en los workflows de catálogo y de dependencias |
+| 6 | Informativa | Dependencias sin auditoría en CI | `overrides` de `tar` a `^8.1.2` (cierra los dos avisos altos de `@capacitor/cli`) y `npm audit --audit-level=high` sobre el árbol completo en los workflows de catálogo y de dependencias |
 | 7 | Informativa | No se usa `@supabase/supabase-js` | Sin cambio de dependencias; se documenta la decisión y el criterio para migrar cuando exista registro |
 
 ## Detalle
@@ -81,10 +81,28 @@ tipo que no es `image/*` o si alguna política de `storage.objects` permite escr
 
 ### 6. `npm audit`
 
-`npm audit --audit-level=high --omit=dev` da `0 vulnerabilities` con el lockfile actual. Se
-limita a dependencias de ejecución a propósito: el lockfile arrastra dos avisos de `tar` a través
-de `@capacitor/cli`, que es herramienta de compilación, y la corrección propuesta por npm exige
-un cambio de versión mayor que el equipo no ha autorizado.
+El lockfile arrastraba dos avisos altos de `tar` (`<= 8.0.1`) a través de `@capacitor/cli`, que
+declara `tar: ^7.5.3`. `npm audit fix` no podía corregirlo sin `--force`, y esa opción degrada
+`@capacitor/cli` a `2.5.0`. La última versión publicada (`9.0.0`) mantiene la misma dependencia,
+así que no existe arreglo aguas arriba dentro del stack fijado.
+
+Se corrigió la causa con un `overrides` acotado en `package.json`:
+
+```json
+"overrides": {
+  "tar": "^8.1.2"
+}
+```
+
+El lockfile cambia únicamente `tar` (7.5.21 → 8.1.2) y retira sus dependencias huérfanas
+(`@isaacs/fs-minipass`, `chownr`, `minizlib`, `yallist`); ninguna otra versión se mueve.
+`@capacitor/cli` 8.6.3 solo usa el *named export* `extract` de `tar` en `util/template.js` y
+`util/spm.js`, con la firma `extract({ file, cwd })`, que se conserva en la versión 8. Se
+comprobó con el CLI real: `npx cap --version` responde `8.6.3` y `extractTemplate` descomprime
+una plantilla con `tar` 8.1.2.
+
+Con eso, CI ejecuta `npm audit --audit-level=high` sobre el árbol completo (incluidas
+`devDependencies`) y pasa con `0 vulnerabilities`.
 
 ### 7. SDK de Supabase
 
@@ -132,7 +150,12 @@ Ninguna migración se ejecutó contra un proyecto remoto desde este entorno.
   - la verificación del bucket rechaza un bucket sin límite, acepta la migración y rechaza una
     política de escritura pública.
 - `npm run typecheck` y `npm run build`: sin cambios en el frontend; se ejecutan igualmente.
-- `npm audit --audit-level=high --omit=dev`: 0 vulnerabilidades.
+- `npm audit --audit-level=high` sobre el árbol completo: `found 0 vulnerabilities` (antes: 2 altas
+  por `tar`).
+- `rm -rf node_modules && npm ci && npm ls tar`: instalación reproducible con
+  `tar@8.1.2 overridden`.
+- `npx cap --version` (8.6.3) y `extractTemplate` del propio CLI descomprimiendo una plantilla
+  real con `tar` 8.1.2: OK.
 
 No se probó la Edge Function desplegada ni se compiló Android/iOS en este entorno.
 

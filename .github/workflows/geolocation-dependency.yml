@@ -21,6 +21,6 @@ jobs:
       - name: Validar dependencias bloqueadas y proyecto web
         run: |
           npm ci
-          npm audit --audit-level=high --omit=dev
+          npm audit --audit-level=high
           npm run typecheck
           npm run build
