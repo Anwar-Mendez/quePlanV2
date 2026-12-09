@@ -3,13 +3,40 @@ import assert from 'node:assert/strict';
 const url = process.env.VITE_SUPABASE_URL;
 const key = process.env.VITE_SUPABASE_PUBLISHABLE_KEY;
 assert.ok(url && key, 'Configurar URL y publishable key');
+// La cuota por cliente admite 6 solicitudes válidas por minuto: el smoke se espacia
+// entre ventanas en lugar de relajar el límite de producción.
+const LIMITE_POR_MINUTO = 6;
+const dormir = (ms) => new Promise((listo) => setTimeout(listo, ms));
+let ventana = 0;
+let usadas = 0;
+async function esperarTurno() {
+  for (;;) {
+    const ahora = Date.now();
+    const inicio = Math.floor(ahora / 60000) * 60000;
+    if (inicio !== ventana) { ventana = inicio; usadas = 0; }
+    if (usadas < LIMITE_POR_MINUTO) { usadas += 1; return; }
+    await dormir(inicio + 60000 - ahora + 100);
+  }
+}
 async function request(body, status = 200) {
-  const response = await fetch(url.replace(/\/$/, '') + '/functions/v1/buscar-lugares-hibrido', {
-    method: 'POST', headers: { apikey: key, 'Content-Type': 'application/json' },
-    body: JSON.stringify({rankingVersion:2,...body}), signal: AbortSignal.timeout(60000),
-  });
-  assert.equal(response.status, status);
-  return response.json();
+  // Las peticiones que se espera rechazar (400) no consumen cuota del servidor.
+  const consume = status === 200;
+  for (let intento = 0; ; intento += 1) {
+    if (consume) await esperarTurno();
+    const response = await fetch(url.replace(/\/$/, '') + '/functions/v1/buscar-lugares-hibrido', {
+      method: 'POST', headers: { apikey: key, 'Content-Type': 'application/json' },
+      body: JSON.stringify({rankingVersion:2,...body}), signal: AbortSignal.timeout(60000),
+    });
+    if (consume && response.status === 429 && intento < 2) {
+      const espera = Number(response.headers.get('retry-after') ?? 60);
+      console.warn(`Cuota del cliente agotada; esperando ${espera}s según Retry-After`);
+      ventana = 0; usadas = 0;
+      await dormir(espera * 1000 + 100);
+      continue;
+    }
+    assert.equal(response.status, status);
+    return response.json();
+  }
 }
 const context = await request({audience:'residente',company:'pareja',intention:'comer-conversar',minBudget:150,maxBudget:400,query:'cafetería tranquila para conversar',limit:3});
 assert.equal(context.modo,'hibrido');

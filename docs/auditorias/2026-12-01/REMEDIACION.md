@@ -31,7 +31,7 @@ liga a un **hash SHA-256 salado del grupo de red del solicitante**, no a la IP.
 - `addressGroup()` normaliza IPv4 tal cual y agrupa IPv6 por prefijo /64 con grupos normalizados,
   de modo que rotar el sufijo o el relleno con ceros no multiplica cuotas. La IP nunca se
   persiste; `QUOTA_HASH_SALT` (secreto de la función) evita que el hash sea reversible por
-  diccionario.
+  diccionario, y si falta la función responde `503` en vez de escribir filas sin sal.
 - `reservar_busqueda_hibrida_cliente(p_cliente_hash)` admite **6 solicitudes/minuto y 60/día**
   por cliente y después aplica la cuota global vigente de 30/minuto y 500/día. Un cliente no
   puede agotar el presupuesto del resto, y el techo global sigue protegiendo el costo de
@@ -54,12 +54,15 @@ Lo que sí se versiona es una comprobación reproducible:
 
 - Las tablas existen, tienen RLS activa y `anon` no conserva `SELECT`/`INSERT`/`UPDATE`/`DELETE`.
 - Hay al menos una política por tabla (RLS sin políticas deja la tabla inaccesible).
-- Toda política de esas tablas referencia `auth.uid()` en `qual` o `with_check`; si alguna no lo
-  hace, la comprobación aborta y nombra la política infractora.
+- Toda política de esas tablas acota el propietario con una comparación sobre `auth.uid()` en cada
+  comando que cubre: `USING` para `SELECT`/`UPDATE`/`DELETE`/`ALL` (que además hace de `WITH CHECK`
+  cuando falta) y `WITH CHECK` para `INSERT`. Mencionar `auth.uid()` sin compararlo, como en
+  `auth.uid() IS NOT NULL`, no cuenta: la comprobación aborta y nombra la política infractora.
 
 La comprobación recorre `pg_policies`, así que funciona con los nombres de política que ya tenga
 producción. Puede lanzarse a mano con `supabase/scripts/verificar_politicas_cuentas.sql`, y el
-smoke SQL comprueba que detecta los dos casos de fallo (`RED`) y acepta el correcto (`GREEN`).
+smoke SQL comprueba los casos de fallo (`RED`) y los correctos (`GREEN`), incluido el aislamiento
+real entre dos usuarios autenticados con `SET ROLE`.
 
 Límite explícito: el smoke la ejecuta contra un esquema sintético, no contra producción. Nadie ha
 verificado todavía el estado desplegado; eso requiere acceso al proyecto y tu autorización.
@@ -98,9 +101,11 @@ correcto para un endpoint público sin comodín.
 ### 5. Bucket de imágenes
 
 El bucket sigue siendo de lectura pública (el catálogo lo necesita), pero queda acotado a 5 MB y
-a tres tipos de imagen. `verificar_bucket_imagenes.sql` falla si falta el límite, si se admite un
-tipo que no es `image/*` o si alguna política de `storage.objects` permite escribir en
-`imagenes-lugares` a `anon`, `authenticated` o `public`.
+exactamente a `image/jpeg`, `image/png` e `image/webp`. `verificar_bucket_imagenes.sql` falla si
+falta el límite, si la lista de tipos no es exactamente esa o si alguna política de `storage.objects`
+permite escribir a `anon`, `authenticated` o `public` sin acotar `bucket_id` a otro bucket. Nombrar
+el bucket no basta: una política `FOR INSERT ... WITH CHECK (true)` también lo alcanza. Es una
+comprobación de configuración, no una prueba de los privilegios efectivos del proyecto desplegado.
 
 ### 6. `npm audit`
 
@@ -139,9 +144,10 @@ bundle. Cuando entre el registro se reevaluará junto con el traslado de la cuot
    `20261130023845_busqueda_vectorial_hibrida.sql`, ya desplegada en producción).
 2. Aplicar `20261201091000_endurecer_bucket_imagenes_lugares.sql`; es idempotente y tolera
    entornos sin `storage.buckets`.
-3. Desplegar `buscar-lugares-hibrido` con `supabase functions deploy`. Definir
-   `QUOTA_HASH_SALT` (aleatorio, ≥ 32 caracteres) y, cuando exista dominio propio,
-   `ALLOWED_ORIGINS`.
+3. Definir `QUOTA_HASH_SALT` (aleatorio, ≥ 32 caracteres) —y `ALLOWED_ORIGINS` cuando exista dominio
+   propio— con `supabase secrets set`. **Después** desplegar `buscar-lugares-hibrido` con
+   `supabase functions deploy`: sin el secreto la función responde `503` en vez de escribir cuota,
+   y si se desplegara primero dejaría hashes sin sal en `cuota_busqueda_cliente`.
 4. Ejecutar `verificar_politicas_cuentas.sql` y `verificar_bucket_imagenes.sql` contra el
    proyecto para dejar evidencia del estado efectivo.
 5. Definir los secretos `VITE_SUPABASE_URL` y `VITE_SUPABASE_PUBLISHABLE_KEY` en GitHub y rotar

@@ -42,8 +42,6 @@ jobs:
         run: node scripts/backend-smoke.mjs
       - name: Cuota por cliente de la búsqueda híbrida
         run: node --experimental-strip-types --test scripts/hybrid-quota-smoke.mjs
-      - name: PostgreSQL embebido para pruebas SQL
-        run: npm install --no-save --package-lock=false @electric-sql/pglite
       - name: Cuotas y políticas de seguridad
         run: node --test scripts/seguridad-sql-smoke.mjs
       - name: Persistencia y reintentos del plan
