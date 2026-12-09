@@ -81,6 +81,19 @@ test("la migración purga contadores de días anteriores", async () => {
   assert.equal(viejos.n, 0);
 });
 
+test("una reserva atrasada no retrocede la ventana ni reinicia el contador", async () => {
+  const atrasado = "d".repeat(64);
+  await sql(`INSERT INTO public.cuota_busqueda_cliente (cliente_hash, minuto, dia, solicitudes_minuto, solicitudes_dia)
+    VALUES ('${atrasado}', date_trunc('minute', now()) + interval '5 minutes', (now() AT TIME ZONE 'UTC')::date, 5, 1)`);
+  const reserva = await one(`SELECT public.reservar_busqueda_hibrida_cliente('${atrasado}') AS ok`);
+  assert.equal(reserva.ok, true);
+  const fila = await one(
+    `SELECT minuto, solicitudes_minuto FROM public.cuota_busqueda_cliente WHERE cliente_hash = '${atrasado}'`,
+  );
+  assert.equal(fila.solicitudes_minuto, 6);
+  assert.ok(new Date(fila.minuto).getTime() > Date.now() + 60000);
+});
+
 test("la cuota por cliente es privada y solo la usa service_role", async () => {
   const filas = await sql(`
     SELECT r.rolname,
@@ -118,14 +131,64 @@ test("la verificación de cuentas acepta aislamiento por propietario", async () 
 
 test("la verificación de cuentas rechaza una política sin propietario", async () => {
   await sql("CREATE POLICY favoritos_abierto ON public.favoritos FOR SELECT TO authenticated USING (true)");
-  await assert.rejects(() => sql(verificarCuentas), /no restringe por propietario/);
+  await assert.rejects(() => sql(verificarCuentas), /no acota el propietario/);
   await sql("DROP POLICY favoritos_abierto ON public.favoritos");
+});
+
+test("la verificación de cuentas rechaza mencionar auth.uid() sin compararlo", async () => {
+  await sql(`CREATE POLICY favoritos_solo_sesion ON public.favoritos FOR SELECT TO authenticated
+    USING (auth.uid() IS NOT NULL)`);
+  await assert.rejects(() => sql(verificarCuentas), /no acota el propietario en USING/);
+  await sql("DROP POLICY favoritos_solo_sesion ON public.favoritos");
+});
+
+test("la verificación de cuentas rechaza un USING abierto con WITH CHECK correcto", async () => {
+  await sql(`CREATE POLICY favoritos_ampliado ON public.favoritos FOR ALL TO authenticated
+    USING (true) WITH CHECK (perfil_id IN (SELECT id FROM public.perfiles WHERE usuario_id = auth.uid()))`);
+  await assert.rejects(() => sql(verificarCuentas), /no acota el propietario en USING/);
+  await sql("DROP POLICY favoritos_ampliado ON public.favoritos");
+});
+
+test("la verificación de cuentas rechaza un INSERT sin propietario y acepta el correcto", async () => {
+  await sql("CREATE POLICY favoritos_alta ON public.favoritos FOR INSERT TO authenticated WITH CHECK (true)");
+  await assert.rejects(() => sql(verificarCuentas), /no acota el propietario en WITH CHECK para INSERT/);
+  await sql("DROP POLICY favoritos_alta ON public.favoritos");
+  await sql(`CREATE POLICY favoritos_alta ON public.favoritos FOR INSERT TO authenticated
+    WITH CHECK (perfil_id IN (SELECT id FROM public.perfiles WHERE usuario_id = auth.uid()))`);
+  await sql(verificarCuentas);
+  await sql("DROP POLICY favoritos_alta ON public.favoritos");
 });
 
 test("la verificación de cuentas rechaza RLS deshabilitada", async () => {
   await sql("ALTER TABLE public.favoritos DISABLE ROW LEVEL SECURITY");
   await assert.rejects(() => sql(verificarCuentas), /RLS deshabilitada/);
   await sql("ALTER TABLE public.favoritos ENABLE ROW LEVEL SECURITY");
+});
+
+// Los verificadores son comprobaciones de configuración, así que el aislamiento se
+// comprueba además ejecutando consultas con el rol y el usuario de cada cliente.
+await sql(`
+  GRANT USAGE ON SCHEMA public TO authenticated;
+  GRANT SELECT, INSERT, UPDATE, DELETE ON public.perfiles, public.favoritos TO authenticated;
+  CREATE OR REPLACE FUNCTION auth.uid() RETURNS uuid LANGUAGE sql STABLE AS $$
+    SELECT nullif(current_setting('request.jwt.claim.sub', true), '')::uuid
+  $$;
+`);
+
+test("el aislamiento por propietario se sostiene con dos usuarios distintos", async () => {
+  const usuarioA = "11111111-1111-1111-1111-111111111111";
+  const usuarioB = "22222222-2222-2222-2222-222222222222";
+  try {
+    await sql(`SET request.jwt.claim.sub = '${usuarioA}'; SET ROLE authenticated;
+      INSERT INTO public.perfiles (usuario_id) VALUES ('${usuarioA}')`);
+    const propios = await one("SELECT count(*)::int AS n FROM public.perfiles");
+    assert.equal(propios.n, 1);
+    await sql(`SET request.jwt.claim.sub = '${usuarioB}'`);
+    const ajenos = await one("SELECT count(*)::int AS n FROM public.perfiles");
+    assert.equal(ajenos.n, 0);
+  } finally {
+    await sql("RESET ROLE");
+  }
 });
 
 await sql(`
@@ -142,6 +205,27 @@ test("la migración del bucket fija tamaño y tipos de imagen", async () => {
   await sql(verificarBucket);
   const bucket = await one("SELECT allowed_mime_types FROM storage.buckets WHERE id = 'imagenes-lugares'");
   assert.deepEqual([...bucket.allowed_mime_types], ["image/jpeg", "image/png", "image/webp"]);
+});
+
+test("la verificación del bucket rechaza tipos distintos de JPEG, PNG y WebP", async () => {
+  await sql(`UPDATE storage.buckets SET allowed_mime_types = ARRAY['image/jpeg', 'image/svg+xml']
+    WHERE id = 'imagenes-lugares'`);
+  await assert.rejects(() => sql(verificarBucket), /exactamente image\/jpeg, image\/png e image\/webp/);
+  await sql(`UPDATE storage.buckets SET allowed_mime_types = ARRAY['image/jpeg', 'image/png', 'image/webp']
+    WHERE id = 'imagenes-lugares'`);
+});
+
+test("la verificación del bucket rechaza escritura sin acotar el bucket", async () => {
+  await sql("CREATE POLICY objetos_escritura_abierta ON storage.objects FOR INSERT TO anon WITH CHECK (true)");
+  await assert.rejects(() => sql(verificarBucket), /permite escritura de clientes/);
+  await sql("DROP POLICY objetos_escritura_abierta ON storage.objects");
+});
+
+test("la verificación del bucket acepta escritura acotada a otro bucket", async () => {
+  await sql(`CREATE POLICY objetos_escritura_otro ON storage.objects FOR INSERT TO anon
+    WITH CHECK (bucket_id = 'otros')`);
+  await sql(verificarBucket);
+  await sql("DROP POLICY objetos_escritura_otro ON storage.objects");
 });
 
 test("la verificación del bucket rechaza escritura de clientes", async () => {
