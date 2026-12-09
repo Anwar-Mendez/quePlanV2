@@ -49,12 +49,14 @@ BEGIN
   INSERT INTO public.cuota_busqueda_cliente AS c
     VALUES (p_cliente_hash, m, d, 1, 1)
   ON CONFLICT (cliente_hash) DO UPDATE SET
-    minuto = m,
-    dia = d,
-    solicitudes_minuto = CASE WHEN c.minuto = m THEN c.solicitudes_minuto + 1 ELSE 1 END,
-    solicitudes_dia = CASE WHEN c.dia = d THEN c.solicitudes_dia + 1 ELSE 1 END
-  WHERE (c.minuto <> m OR c.solicitudes_minuto < 6)
-    AND (c.dia <> d OR c.solicitudes_dia < 60)
+    -- GREATEST impide que una transacción atrasada devuelva la ventana al pasado:
+    -- solo una ventana posterior reinicia el contador; una anterior lo incrementa.
+    minuto = GREATEST(c.minuto, m),
+    dia = GREATEST(c.dia, d),
+    solicitudes_minuto = CASE WHEN m > c.minuto THEN 1 ELSE c.solicitudes_minuto + 1 END,
+    solicitudes_dia = CASE WHEN d > c.dia THEN 1 ELSE c.solicitudes_dia + 1 END
+  WHERE (m > c.minuto OR c.solicitudes_minuto < 6)
+    AND (d > c.dia OR c.solicitudes_dia < 60)
   RETURNING true INTO ok;
 
   IF NOT coalesce(ok, false) THEN

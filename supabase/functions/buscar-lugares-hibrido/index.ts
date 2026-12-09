@@ -3,6 +3,8 @@ import { rankResults } from "./ranking.mjs";
 const session = new Supabase.ai.Session("gte-small");
 const url = Deno.env.get("SUPABASE_URL");
 const key = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
+// Sin sal, el SHA-256 de la dirección de red se revierte por diccionario sobre todo
+// el espacio IPv4. El valor se valida al calcular el hash, antes de escribir cuota.
 const quotaSalt = Deno.env.get("QUOTA_HASH_SALT") ?? "";
 // Orígenes de los clientes reales: WebView de Android (`https://localhost`), de
 // iOS (`capacitor://localhost`) y servidores de desarrollo. Cualquier dominio
@@ -117,12 +119,17 @@ export function clientAddress(req: Request): string | null {
   const advertised = addressGroup(req.headers.get("cf-connecting-ip") ?? "");
   return advertised && isPublicGroup(advertised) ? advertised : null;
 }
+export function requireQuotaSalt(salt: string): string {
+  if (salt.trim().length === 0)
+    throw new Error("QUOTA_HASH_SALT ausente: no se escribe estado de cuota");
+  return salt;
+}
 export async function clientHash(req: Request): Promise<string | null> {
   const group = clientAddress(req);
   if (!group) return null;
   const digest = await crypto.subtle.digest(
     "SHA-256",
-    new TextEncoder().encode(quotaSalt + ":" + group),
+    new TextEncoder().encode(requireQuotaSalt(quotaSalt) + ":" + group),
   );
   return Array.from(
     new Uint8Array(digest),

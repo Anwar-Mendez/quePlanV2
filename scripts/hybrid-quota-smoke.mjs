@@ -21,7 +21,7 @@ globalThis.Supabase = {
   },
 };
 
-const { addressGroup, clientAddress, clientHash, cors, isPublicGroup } = await import(
+const { addressGroup, clientAddress, clientHash, cors, isPublicGroup, requireQuotaSalt } = await import(
   "../supabase/functions/buscar-lugares-hibrido/index.ts"
 );
 
@@ -103,6 +103,13 @@ test("el hash identifica al cliente sin exponer la IP", async () => {
     hash,
     "cf-connecting-ip y x-forwarded-for deben resolver al mismo cliente",
   );
+});
+
+test("sin QUOTA_HASH_SALT no se escribe estado de cuota", () => {
+  for (const vacia of ["", "   ", "\t\n"]) {
+    assert.throws(() => requireQuotaSalt(vacia), /QUOTA_HASH_SALT ausente/);
+  }
+  assert.equal(requireQuotaSalt("sal-de-prueba"), "sal-de-prueba");
 });
 
 test("rotar el sufijo IPv6 no crea cuotas nuevas", async () => {
