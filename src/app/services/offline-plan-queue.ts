@@ -123,10 +123,16 @@ export class OfflinePlanQueue {
       result = await this.io.send(request.filters, controller.signal);
     } catch (error) {
       const failure = error instanceof HybridSearchError ? error : null;
-      const retry = failure?.retryable && request.attempts < MAX_ATTEMPTS;
-      const delay = Math.max(backoff[Math.min(request.attempts - 1, backoff.length - 1)] + Math.random() * 1000,
-        failure?.retryAfterMs ?? 0, failure?.status === 429 ? 60000 : 0);
+      // Un 429 aplaza la solicitud: no es un fallo de transporte ni consume
+      // uno de los cinco intentos. La caducidad original de 24 h sigue vigente.
+      const quotaDeferred = failure?.status === 429;
+      const retry = quotaDeferred || (failure?.retryable && request.attempts < MAX_ATTEMPTS);
+      const delay = quotaDeferred
+        ? Math.max(60000, failure?.retryAfterMs ?? 0)
+        : Math.max(backoff[Math.min(request.attempts - 1, backoff.length - 1)] + Math.random() * 1000,
+          failure?.retryAfterMs ?? 0);
       await this.serialize(() => this.replace({ ...request, status: retry ? 'pending' : 'failed',
+        attempts: quotaDeferred ? request.attempts - 1 : request.attempts,
         error: failure?.message ?? 'No se pudo enviar el plan.', nextAttemptAt: Date.now() + Math.ceil(delay) }));
       return;
     } finally { clearTimeout(timeout); }

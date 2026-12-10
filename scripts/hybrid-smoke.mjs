@@ -29,6 +29,8 @@ async function request(body, status = 200) {
     });
     if (consume && response.status === 429 && intento < 2) {
       const espera = Number(response.headers.get('retry-after') ?? 60);
+      if (!Number.isFinite(espera) || espera < 0 || espera > 120)
+        throw Error('Cuota no disponible para este smoke; Retry-After: ' + espera + 's. Repetir tras el reset.');
       console.warn(`Cuota del cliente agotada; esperando ${espera}s según Retry-After`);
       ventana = 0; usadas = 0;
       await dormir(espera * 1000 + 100);

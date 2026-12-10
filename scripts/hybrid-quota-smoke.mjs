@@ -7,9 +7,10 @@ const env = {
   QUOTA_HASH_SALT: "sal-de-prueba",
   ALLOWED_ORIGINS: "https://queplan.app",
 };
+let handler;
 globalThis.Deno = {
   env: { get: (name) => env[name] },
-  serve: () => {},
+  serve: (callback) => { handler = callback; },
 };
 globalThis.Supabase = {
   ai: {
@@ -154,5 +155,53 @@ test("CORS no devuelve comodín ni autoriza orígenes ajenos", () => {
   assert.equal(sinOrigen.Vary, "Origin");
   for (const cabecera of Object.values(cors(request({ origin: "https://localhost" })))) {
     assert.notEqual(cabecera, "*");
+  }
+});
+
+const searchRequest = () => new Request("https://proyecto.supabase.co/functions/v1/buscar-lugares-hibrido", {
+  method: "POST",
+  headers: { "content-type": "application/json", "x-forwarded-for": "203.0.113.9", origin: "https://localhost" },
+  body: JSON.stringify({ limit: 3 }),
+});
+
+test("429 expone la espera real de cuota, incluida la diaria", async (t) => {
+  let delay = 17;
+  const calls = [];
+  t.mock.method(globalThis, "fetch", async (url, init) => {
+    calls.push(String(url));
+    assert.match(JSON.parse(init.body).p_cliente_hash, /^[0-9a-f]{64}$/);
+    return Response.json(delay);
+  });
+  for (const seconds of [17, 21600]) {
+    delay = seconds;
+    const response = await handler(searchRequest());
+    assert.equal(response.status, 429);
+    assert.equal(response.headers.get("Retry-After"), String(seconds));
+    assert.equal(response.headers.get("Access-Control-Expose-Headers"), "Retry-After");
+    assert.deepEqual(await response.json(), { error: "quota" });
+  }
+  assert.equal(calls.length, 2);
+  assert.ok(calls.every(url => url.endsWith("/reservar_busqueda_hibrida_con_reintento")));
+});
+
+test("solo 404 permite volver a la RPC previa; error o respuesta inválida no repiten la reserva", async (t) => {
+  const calls = [];
+  let status = 404;
+  t.mock.method(globalThis, "fetch", async (url) => {
+    calls.push(String(url));
+    if (String(url).endsWith("/reservar_busqueda_hibrida_con_reintento"))
+      return status === 200 ? Response.json(null) : Response.json({}, { status });
+    return Response.json(false);
+  });
+  const legacy = await handler(searchRequest());
+  assert.equal(legacy.status, 429);
+  assert.equal(legacy.headers.get("Retry-After"), "60");
+  assert.equal(calls.length, 2);
+  assert.ok(calls[1].endsWith("/reservar_busqueda_hibrida_cliente"));
+  for (const invalid of [503, 200]) {
+    calls.length = 0;
+    status = invalid;
+    assert.equal((await handler(searchRequest())).status, 503);
+    assert.equal(calls.length, 1);
   }
 });

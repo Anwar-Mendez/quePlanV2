@@ -11,6 +11,7 @@ const file = (path) => readFile(path, "utf8");
 const cuotaPorCliente = await file("supabase/migrations/20261201090000_cuota_busqueda_por_cliente.sql");
 const bucketImagenes = await file("supabase/migrations/20261201091000_endurecer_bucket_imagenes_lugares.sql");
 const atomicQuota = await file("supabase/migrations/20261210195743_asegurar_reserva_atomica_cuotas.sql");
+const retryQuota = await file("supabase/migrations/20261210211500_informar_reintento_cuota_hibrida.sql");
 const verificarCuentas = await file("supabase/scripts/verificar_politicas_cuentas.sql");
 const verificarBucket = await file("supabase/scripts/verificar_bucket_imagenes.sql");
 
@@ -54,14 +55,22 @@ await sql(`
 `);
 await sql(cuotaPorCliente);
 await sql(atomicQuota);
+await sql(retryQuota);
 
 test("la migración de cuota corta en 6 solicitudes por minuto y cliente", async () => {
-  let concedidas = 0;
-  for (let intento = 0; intento < 8; intento += 1) {
-    const fila = await one(`SELECT public.reservar_busqueda_hibrida_cliente('${clienteA}') AS ok`);
-    if (fila.ok) concedidas += 1;
+  await sql("BEGIN");
+  try {
+    let concedidas = 0;
+    for (let intento = 0; intento < 8; intento += 1) {
+      const fila = await one(`SELECT public.reservar_busqueda_hibrida_cliente('${clienteA}') AS ok`);
+      if (fila.ok) concedidas += 1;
+    }
+    assert.equal(concedidas, 6);
+    await sql("COMMIT");
+  } catch (error) {
+    await sql("ROLLBACK");
+    throw error;
   }
-  assert.equal(concedidas, 6);
 });
 
 test("un cliente agotado no bloquea a otro ni al respaldo global", async () => {
@@ -156,6 +165,44 @@ test("la reserva atómica conserva los límites de ambas cuotas", async (t) => {
     assert.deepEqual(await one("SELECT solicitudes_minuto, solicitudes_dia FROM public.cuota_busqueda_cliente"), {
       solicitudes_minuto: 3, solicitudes_dia: 21,
     });
+  });
+
+  await t.test("RPC de reintento concede y reserva una sola vez", async () => {
+    const result = await one(`SELECT public.reservar_busqueda_hibrida_con_reintento('${clienteA}') AS segundos`);
+    assert.equal(result.segundos, 0);
+    assert.equal((await one("SELECT solicitudes_minuto FROM public.cuota_busqueda_hibrida")).solicitudes_minuto, 11);
+    assert.equal((await one("SELECT solicitudes_minuto FROM public.cuota_busqueda_cliente")).solicitudes_minuto, 3);
+  });
+
+  await t.test("cuota corta devuelve segundos hasta el siguiente minuto sin consumir cuota", async () => {
+    await sql("UPDATE public.cuota_busqueda_cliente SET solicitudes_minuto = 6");
+    const result = await one(`SELECT public.reservar_busqueda_hibrida_con_reintento('${clienteA}') AS segundos`);
+    assert.ok(result.segundos >= 1 && result.segundos <= 60);
+    assert.equal((await one("SELECT solicitudes_minuto FROM public.cuota_busqueda_hibrida")).solicitudes_minuto, 10);
+    assert.equal((await one("SELECT solicitudes_minuto FROM public.cuota_busqueda_cliente")).solicitudes_minuto, 6);
+  });
+
+  await t.test("cuota diaria del cliente espera hasta medianoche UTC aunque la global tenga capacidad", async () => {
+    await sql("UPDATE public.cuota_busqueda_cliente SET solicitudes_dia = 60");
+    const expected = await one("SELECT ceil(extract(epoch FROM ((((now() AT TIME ZONE 'UTC')::date + 1)::timestamp AT TIME ZONE 'UTC') - now())))::int AS segundos");
+    const result = await one(`SELECT public.reservar_busqueda_hibrida_con_reintento('${clienteA}') AS segundos`);
+    assert.equal(result.segundos, expected.segundos);
+    assert.equal((await one("SELECT solicitudes_dia FROM public.cuota_busqueda_hibrida")).solicitudes_dia, 100);
+  });
+
+  await t.test("cuota global diaria prevalece sobre cuota corta, incluso sin cliente", async () => {
+    await sql("UPDATE public.cuota_busqueda_hibrida SET solicitudes_dia = 500; UPDATE public.cuota_busqueda_cliente SET solicitudes_minuto = 6");
+    const expected = await one("SELECT ceil(extract(epoch FROM ((((now() AT TIME ZONE 'UTC')::date + 1)::timestamp AT TIME ZONE 'UTC') - now())))::int AS segundos");
+    for (const input of ["NULL", `'${clienteA}'`]) {
+      const result = await one(`SELECT public.reservar_busqueda_hibrida_con_reintento(${input}) AS segundos`);
+      assert.equal(result.segundos, expected.segundos);
+    }
+    assert.equal((await one("SELECT solicitudes_dia FROM public.cuota_busqueda_hibrida")).solicitudes_dia, 500);
+  });
+
+  await t.test("solo service_role ejecuta la RPC de reintento", async () => {
+    const result = await one("SELECT has_function_privilege('anon', 'public.reservar_busqueda_hibrida_con_reintento(text)', 'EXECUTE') AS anon, has_function_privilege('authenticated', 'public.reservar_busqueda_hibrida_con_reintento(text)', 'EXECUTE') AS authenticated, has_function_privilege('service_role', 'public.reservar_busqueda_hibrida_con_reintento(text)', 'EXECUTE') AS service_role");
+    assert.deepEqual(result, { anon: false, authenticated: false, service_role: true });
   });
 
   await t.test("una reserva global atrasada mantiene el minuto y el día más recientes", async () => {

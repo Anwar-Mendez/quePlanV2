@@ -16,6 +16,11 @@ RPC y vectores privados, service_role solo en Edge. Endpoint deliberadamente pú
 rechazo global evita la escritura en la tabla de clientes y un rechazo por cliente revierte la
 reserva global. Las solicitudes atrasadas conservan las ventanas más recientes. Aplica esta
 migración antes de desplegar la función que invoca la cuota por cliente.
+`20261210211500_informar_reintento_cuota_hibrida.sql` añade una RPC privada que conserva
+la reserva atómica y devuelve segundos hasta que se liberen las cuotas agotadas (minuto
+o medianoche UTC). El HTTP 429 publica este valor en `Retry-After`; la cola offline
+conserva el plan sin gastar un intento, respetando la caducidad de 24 h. La Edge Function
+mantiene compatibilidad con las RPC anteriores únicamente ante 404 durante el despliegue.
 
 ## QA
 En /test se mantiene la búsqueda convencional y se añade botón separado Probar búsqueda híbrida. Plan (¿Qué plan?) consume la Edge Function con `limit: 3` y `rankingVersion: 2` usando las preferencias de Perfil; si responde con error (429 incluido) muestra 3 opciones de `buscar_lugares_v2` con el aviso de que no hay similitud vectorial. Para cuidar la cuota global, Plan no repite la consulta al volver a la pestaña si las preferencias no cambiaron y difiere la petición para que el doble montaje de StrictMode no la duplique. Inicio no usa la búsqueda híbrida. Ejecutar node scripts/hybrid-smoke.mjs con VITE_SUPABASE_URL y VITE_SUPABASE_PUBLISHABLE_KEY configurados. CI lo ejecuta solo por `workflow_dispatch` porque cada llamada consume cuota real; en cada PR corre `node --test scripts/seguridad-sql-smoke.mjs` como regresión de cuotas y políticas. No utilizar credenciales privadas.

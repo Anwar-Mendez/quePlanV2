@@ -67,11 +67,12 @@ type PendingPlanV1 = {
 | Resultado | Acción |
 | --- | --- |
 | 200 válido (incluye vacío/fallback) | completar y retirar de cola; mostrar respuesta real |
-| Sin red, timeout, 408, 429, 5xx | volver a pending; backoff con jitter; respetar Retry-After si existe; para 429 esperar al menos 60 s |
+| Sin red, timeout, 408, 5xx | volver a pending; backoff con jitter; respetar Retry-After si existe; máximo cinco intentos |
+| 429 cuota | conservar pending sin consumir intento; respetar Retry-After (mínimo 60 s) hasta recuperación o caducidad original de 24 h |
 | 400, 413, 401/403, 404/405 u otro 4xx | failed, detener reenvío automático; mostrar error corregible/configuración |
 | 200 con contrato inesperado | failed; no mostrar datos ni reintentar automáticamente |
 
-Backoff sugerido: 5 s, 15 s, 60 s, 120 s entre intentos, con pequeña variación aleatoria; tras el quinto fallo, detener automatismo. Nunca reintentar en bucle con red inestable. La cuota actual es global (30/minuto y 500/día UTC).
+Backoff sugerido: 5 s, 15 s, 60 s, 120 s entre intentos, con pequeña variación aleatoria; tras el quinto fallo, detener automatismo. Nunca reintentar en bucle con red inestable. La cuota actual es por grupo de red (6/minuto y 60/día UTC) y global (30/minuto y 500/día UTC). La nueva RPC informa el tiempo hasta la ventana disponible más tardía de las cuotas agotadas; el contrato HTTP conserva 429 y Retry-After. Las negativas de cuota no consumen los cinco intentos de transporte; la fecha de reintento se persiste y la solicitud conserva su TTL original de 24 h.
 
 **Punto de integración:** el servicio exporta `HybridSearchError` con `kind`, `status` (null sin HTTP), `retryable` y `retryAfterMs` (null si el encabezado no está disponible). Anwar/Abad deben usar estos campos, no comparar mensajes de UI. El servicio no reintenta por sí solo: el procesador de cola controla timeout, backoff y máximo de intentos. Un abort explícito no se reintenta automáticamente; un timeout sí. Si CORS no expone Retry-After o la API no lo devuelve, utilizar el backoff local, mínimo 60 s para 429. Una respuesta 200 de versión incorrecta, IDs duplicados o modos/puntuaciones inconsistentes se rechaza como error de contrato. Este documento no implementa el almacenamiento ni los handlers de Ionic; son las tareas separadas https://trello.com/c/9jOsY87a y https://trello.com/c/Tvk1H0NA.
 

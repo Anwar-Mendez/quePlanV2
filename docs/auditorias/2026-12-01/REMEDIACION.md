@@ -37,6 +37,10 @@ liga a un **hash SHA-256 salado del grupo de red del solicitante**, no a la IP.
   techo global. Si se agota, la tabla de clientes queda intacta. Si se agota el límite del
   cliente, la subtransacción revierte la reserva global. Una solicitud atrasada conserva las
   ventanas más recientes de ambos contadores.
+- La RPC `reservar_busqueda_hibrida_con_reintento` conserva la reserva atómica y, ante negativa,
+  informa la espera hasta la ventana más tardía de los límites agotados. El HTTP 429 devuelve ese
+  valor en `Retry-After`. La cola offline conserva la solicitud y no consume un intento de transporte,
+  dentro del TTL original de 24 h.
 - Sin dirección pública o con hash inválido, la función degrada a la cuota global histórica.
 - La tabla `cuota_busqueda_cliente` tiene RLS activa, sin privilegios para `anon` ni
   `authenticated`, y purga los contadores de días anteriores a ayer en cada reserva conjunta concedida.
@@ -142,7 +146,8 @@ bundle. Cuando entre el registro se reevaluará junto con el traslado de la cuot
    `pg_dump --schema-only`. Verificar que existan la RPC global y el bucket `imagenes-lugares`.
 2. Aplicar las migraciones pendientes en orden, con aprobación individual de cada escritura.
    `20261201090000` crea la cuota por cliente, `20261201091000` configura el bucket existente y
-   `20261210195743` actualiza ambas RPC de cuota. Completar la secuencia antes del deploy.
+   `20261210195743` actualiza ambas RPC de cuota y `20261210211500` añade la RPC que informa
+   el tiempo de recuperación de la cuota. Completar la secuencia antes del deploy.
 3. Definir `QUOTA_HASH_SALT` (aleatorio, ≥ 32 caracteres) y `ALLOWED_ORIGINS` si se necesita un
    dominio adicional. Después desplegar `buscar-lugares-hibrido` con `verify_jwt = false`.
    Una sal ausente o en blanco provoca `503` antes de reservar cuota. La longitud y la aleatoriedad

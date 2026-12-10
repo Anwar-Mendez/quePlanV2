@@ -142,21 +142,36 @@ export async function clientHash(
     (byte) => byte.toString(16).padStart(2, "0"),
   ).join("");
 }
-// Solo degrada a la cuota global cuando la RPC por cliente no existe todavía
-// (404): un fallo transitorio debe propagarse como 503, no relajar el límite.
-async function reserve(client: string | null): Promise<boolean> {
+// 0 concede la reserva; un valor positivo indica Retry-After en segundos.
+async function reserve(client: string | null): Promise<number> {
+  try {
+    const delay: unknown = await rpc("reservar_busqueda_hibrida_con_reintento", {
+      p_cliente_hash: client,
+    });
+    if (typeof delay !== "number" || !Number.isSafeInteger(delay) || delay < 0)
+      throw new Error("invalid quota response");
+    return delay;
+  } catch (error) {
+    // Compatibilidad de despliegue: solo 404 de la nueva RPC permite usar la
+    // anterior. Nunca repetir una reserva por error transitorio o respuesta inválida.
+    if (!(error instanceof RpcError) || error.status !== 404) throw error;
+    console.error("quota rpc missing", "reservar_busqueda_hibrida_con_reintento");
+  }
   if (client) {
     try {
-      const perClient = await rpc("reservar_busqueda_hibrida_cliente", {
+      const perClient: unknown = await rpc("reservar_busqueda_hibrida_cliente", {
         p_cliente_hash: client,
       });
-      if (typeof perClient === "boolean") return perClient;
+      if (typeof perClient !== "boolean") throw new Error("invalid quota response");
+      return perClient ? 0 : 60;
     } catch (error) {
       if (!(error instanceof RpcError) || error.status !== 404) throw error;
       console.error("quota rpc missing", "reservar_busqueda_hibrida_cliente");
     }
   }
-  return (await rpc("reservar_busqueda_hibrida", {})) === true;
+  const global: unknown = await rpc("reservar_busqueda_hibrida", {});
+  if (typeof global !== "boolean") throw new Error("invalid quota response");
+  return global ? 0 : 60;
 }
 const slugs: Record<string, readonly string[]> = {
   category: [
@@ -251,8 +266,9 @@ Deno.serve(async (req) => {
     const rankingV2 = input.rankingVersion === 2;
     const client = await clientHash(req);
     if (!client) console.error("quota client unresolved");
-    if (!(await reserve(client)))
-      return reply(req, 429, { error: "quota" }, { "Retry-After": "60" });
+    const retryAfter = await reserve(client);
+    if (retryAfter > 0)
+      return reply(req, 429, { error: "quota" }, { "Retry-After": String(retryAfter) });
     const query =
       typeof input.query === "string"
         ? input.query.normalize("NFC").trim()
