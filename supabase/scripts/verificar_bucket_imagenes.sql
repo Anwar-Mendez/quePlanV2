@@ -1,17 +1,22 @@
 -- Verificación de solo lectura del bucket público de imágenes del catálogo.
 -- Falla con excepción si el bucket admite contenido grande o tipos distintos de
--- JPEG, PNG y WebP, o si algún rol de cliente conserva escritura sobre el bucket.
--- Es una comprobación de configuración y de texto: acepta una política de escritura
--- solo cuando su expresión se limita, de forma simple y sin disyunciones, a otros
--- buckets. No demuestra los privilegios efectivos del proyecto desplegado.
+-- JPEG, PNG y WebP. Para las políticas de escritura de clientes, comprueba que
+-- cada cláusula aplicable compare bucket_id por igualdad con otro bucket.
+-- El resultado describe la configuración y el texto de las políticas.
 -- No escribe datos.
 DO $$
 DECLARE
   b record;
   p record;
-  alcance text;
+  invalid_clause text;
+  original_search_path text := pg_catalog.current_setting('search_path');
+  bucket_equality constant text :=
+    $pattern$^\(\s*(?:bucket_id\s*=\s*'([^'\\]+)'::text|'([^'\\]+)'::text\s*=\s*bucket_id)\s*\)$pattern$;
   permitidos constant text[] := ARRAY['image/jpeg', 'image/png', 'image/webp'];
 BEGIN
+  -- La ruta de búsqueda determina cuándo pg_policies califica los operadores.
+  PERFORM pg_catalog.set_config('search_path', 'pg_catalog', true);
+
   IF to_regclass('storage.buckets') IS NULL THEN
     RAISE EXCEPTION 'storage.buckets no existe en este entorno';
   END IF;
@@ -44,7 +49,7 @@ BEGIN
 
   FOR p IN
     SELECT policyname, cmd, roles, qual, with_check
-      FROM pg_policies
+      FROM pg_catalog.pg_policies
      WHERE schemaname = 'storage' AND tablename = 'objects'
   LOOP
     CONTINUE WHEN p.cmd NOT IN ('INSERT', 'UPDATE', 'DELETE', 'ALL');
@@ -60,22 +65,25 @@ BEGIN
              END
     );
 
-    alcance := coalesce(p.qual, '') || ' ' || coalesce(p.with_check, '');
+    -- UPDATE y ALL reutilizan USING para comprobar la fila nueva cuando se omite WITH CHECK.
+    SELECT candidate.clause
+      INTO invalid_clause
+      FROM (VALUES
+        ('USING', p.qual, p.cmd IN ('UPDATE', 'DELETE', 'ALL')),
+        ('WITH CHECK', coalesce(p.with_check, p.qual), p.cmd IN ('INSERT', 'UPDATE', 'ALL'))
+      ) AS candidate(clause, predicate, applies)
+      CROSS JOIN LATERAL (
+        SELECT regexp_match(candidate.predicate, bucket_equality) AS buckets
+      ) AS matched
+     WHERE candidate.applies
+       AND (coalesce(matched.buckets[1], matched.buckets[2]) <> 'imagenes-lugares') IS NOT TRUE
+     LIMIT 1;
 
-    -- Nombrar otro bucket no basta: `bucket_id = 'otros' OR true` también alcanza
-    -- imagenes-lugares, y `WITH CHECK (true)` no lo nombra. Solo se acepta un texto
-    -- sin disyunción ni constante verdadera que contenga una igualdad de bucket_id
-    -- y ningún literal de este bucket.
-    CONTINUE WHEN alcance !~* '\mOR\M'
-      AND alcance !~* '\mTRUE\M'
-      AND alcance !~* 'imagenes-lugares'
-      AND EXISTS (
-        SELECT 1
-          FROM regexp_matches(alcance, 'bucket_id[[:space:]]*=[[:space:]]*''([^'']+)''', 'gi')
-      );
-
-    RAISE EXCEPTION 'La política % de storage.objects permite escritura de clientes sin acotar el bucket a uno distinto de imagenes-lugares', p.policyname;
+    IF FOUND THEN
+      RAISE EXCEPTION 'La política % de storage.objects permite escritura de clientes sin acotar % a un bucket distinto de imagenes-lugares', p.policyname, invalid_clause;
+    END IF;
   END LOOP;
 
-  RAISE NOTICE 'Bucket imagenes-lugares: lectura pública, límite de % bytes, tipos exactos % y sin escritura de clientes', b.file_size_limit, b.allowed_mime_types;
+  PERFORM pg_catalog.set_config('search_path', original_search_path, true);
+  RAISE NOTICE 'Bucket imagenes-lugares: lectura pública, límite de % bytes, tipos exactos % y cláusulas de escritura de clientes acotadas a otros buckets', b.file_size_limit, b.allowed_mime_types;
 END $$;

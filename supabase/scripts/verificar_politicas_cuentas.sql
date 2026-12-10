@@ -2,22 +2,32 @@
 -- Falla con excepción si RLS está deshabilitada, si anon conserva privilegios o si
 -- alguna política de perfiles/favoritos no acota el propietario con auth.uid() en
 -- cada comando que cubre.
--- Es una comprobación de configuración: exige que auth.uid() participe en una
--- comparación de propietario, porque mencionarlo no basta (`auth.uid() IS NOT
--- NULL` no restringe ninguna fila). No demuestra por sí sola el aislamiento
--- efectivo del proyecto desplegado.
+-- Comprueba que el predicado completo sea una igualdad entre la columna de
+-- propietario y auth.uid(), directa o mediante la subconsulta escalar que usa
+-- producción. El aislamiento efectivo requiere pruebas adicionales por rol.
 -- No escribe datos.
 DO $$
 DECLARE
   t text;
   p record;
   n integer;
-  -- auth.uid() como operando de una comparación, en cualquiera de los dos lados.
-  acota constant text :=
-    'auth\.uid\(\)\s*(=|<>|!=|<|>|\sIN\s|\sIS\s+NOT\s+DISTINCT\s+FROM\s)' ||
-    '|(=|<>|!=|<|>|\sIN\s)\s*\(?\s*auth\.uid\(\)';
+  propietario text;
+  acota text;
+  ruta_busqueda text := pg_catalog.current_setting('search_path');
+  -- pg_policies puede representar la subconsulta como ( SELECT auth.uid() AS uid).
+  identidad constant text :=
+    '(auth\.uid\(\)|\(\s*SELECT\s+auth\.uid\(\)(\s+AS\s+uid)?\s*\))';
 BEGIN
+  -- La ruta de búsqueda también afecta cómo pg_policies califica auth.uid().
+  PERFORM pg_catalog.set_config('search_path', 'pg_catalog', true);
+
   FOREACH t IN ARRAY ARRAY['perfiles', 'favoritos'] LOOP
+    propietario := CASE t WHEN 'perfiles' THEN 'id' ELSE 'usuario_id' END;
+    acota := format(
+      '^\s*\(?\s*(%1$s\s*=\s*%2$s|%2$s\s*=\s*%1$s)\s*\)?\s*$',
+      propietario, identidad
+    );
+
     IF to_regclass('public.' || t) IS NULL THEN
       RAISE EXCEPTION 'Falta la tabla public.%', t;
     END IF;
@@ -46,22 +56,24 @@ BEGIN
       -- USING decide qué filas se leen y, en UPDATE/ALL sin WITH CHECK, también
       -- las que se pueden escribir: PostgreSQL reutiliza USING como WITH CHECK.
       IF p.cmd IN ('SELECT', 'UPDATE', 'DELETE', 'ALL')
-         AND coalesce(p.qual, '') !~ acota THEN
-        RAISE EXCEPTION 'La política % de public.% no acota el propietario en USING para %: falta una comparación con auth.uid()', p.policyname, t, p.cmd;
+         AND coalesce(p.qual, '') !~* acota THEN
+        RAISE EXCEPTION 'La política % de public.% no acota el propietario en USING para %: se esperaba una igualdad entre % y auth.uid()', p.policyname, t, p.cmd, propietario;
       END IF;
 
       -- INSERT no admite USING: el alcance de las filas nuevas es WITH CHECK.
-      IF p.cmd = 'INSERT' AND coalesce(p.with_check, '') !~ acota THEN
+      IF p.cmd = 'INSERT' AND coalesce(p.with_check, '') !~* acota THEN
         RAISE EXCEPTION 'La política % de public.% no acota el propietario en WITH CHECK para INSERT', p.policyname, t;
       END IF;
 
       IF p.cmd IN ('UPDATE', 'ALL')
          AND coalesce(p.with_check, '') <> ''
-         AND p.with_check !~ acota THEN
+         AND p.with_check !~* acota THEN
         RAISE EXCEPTION 'La política % de public.% no acota el propietario en WITH CHECK para %', p.policyname, t, p.cmd;
       END IF;
     END LOOP;
 
     RAISE NOTICE 'public.%: RLS activa, % políticas con propietario acotado por comando, anon sin privilegios', t, n;
   END LOOP;
+
+  PERFORM pg_catalog.set_config('search_path', ruta_busqueda, true);
 END $$;

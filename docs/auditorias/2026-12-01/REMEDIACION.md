@@ -1,18 +1,18 @@
 # Remediación de los hallazgos de seguridad — 1 de diciembre de 2026
 
 Rama `vibe/seguridad-hallazgos-d70fac`, creada desde `main` (`ec4fdec`). Atiende los siete puntos
-del informe de análisis de seguridad: seis quedan corregidos en el repositorio y uno (versionar
-las políticas de cuentas) sigue abierto porque necesita un insumo que no existe aquí.
+del informe de seguridad. La revisión del 10 de diciembre recuperó las migraciones originales
+del historial de producción y volvió a comprobar la configuración de RLS.
 
 ## Estado de cada hallazgo
 
 | # | Severidad | Hallazgo | Cambio aplicado |
 | --- | --- | --- | --- |
-| 1 | Media | Cuota de búsqueda global, no por cliente | `reservar_busqueda_hibrida_cliente` y `public.cuota_busqueda_cliente` en `20261201090000_cuota_busqueda_por_cliente.sql`; la Edge Function envía el hash del cliente y conserva la cuota global como respaldo |
-| 2 | Media | Falta la migración base con las políticas RLS de cuentas | **No cerrado.** Se agrega `supabase/scripts/verificar_politicas_cuentas.sql` para auditar RLS, privilegios de `anon` y aislamiento por `auth.uid()`, pero versionar el esquema requiere un `pg_dump --schema-only` autorizado |
+| 1 | Media | Cuota de búsqueda global, no por cliente | `20261201090000_cuota_busqueda_por_cliente.sql` añade el contador por cliente. `20261210195743_asegurar_reserva_atomica_cuotas.sql` hace atómica la reserva de ambas cuotas y preserva las ventanas más recientes |
+| 2 | Media | Falta la migración base con las políticas RLS de cuentas | `20261020010139_crear_esquema_mvp_queplan.sql` recupera el DDL original, incluidas las seis políticas vigentes. El verificador acepta la subconsulta escalar usada en producción |
 | 3 | Baja | Claves publicables hardcodeadas en CI | Los cinco workflows leen `secrets.VITE_SUPABASE_URL` y `secrets.VITE_SUPABASE_PUBLISHABLE_KEY` con la clave publicable como *fallback*; añadidos `permissions: contents: read` y `persist-credentials: false` |
 | 4 | Baja | CORS `*` en la Edge Function | Sin comodín: allowlist fija de los orígenes reales (WebView de Android e iOS y servidores de desarrollo) ampliable con `ALLOWED_ORIGINS`, más `Vary: Origin` |
-| 5 | Baja | Bucket público sin límites declarados | `20261201091000_endurecer_bucket_imagenes_lugares.sql` fija 5 MB y solo `image/jpeg`, `image/png`, `image/webp`; `verificar_bucket_imagenes.sql` comprueba que ningún cliente pueda escribir |
+| 5 | Baja | Bucket público sin límites declarados | `20261201091000_endurecer_bucket_imagenes_lugares.sql` fija 5 MB y solo `image/jpeg`, `image/png`, `image/webp`. El verificador comprueba la configuración y los predicados de escritura de clientes por operación |
 | 6 | Informativa | Dependencias sin auditoría en CI | `overrides` de `tar` a `^8.1.2` (cierra los dos avisos altos de `@capacitor/cli`) y `npm audit --audit-level=high` sobre el árbol completo en los workflows de catálogo y de dependencias |
 | 7 | Informativa | No se usa `@supabase/supabase-js` | Sin cambio de dependencias; se documenta la decisión y el criterio para migrar cuando exista registro |
 
@@ -32,45 +32,35 @@ liga a un **hash SHA-256 salado del grupo de red del solicitante**, no a la IP.
   de modo que rotar el sufijo o el relleno con ceros no multiplica cuotas. La IP nunca se
   persiste; `QUOTA_HASH_SALT` (secreto de la función) evita que el hash sea reversible por
   diccionario, y si falta la función responde `503` en vez de escribir filas sin sal.
-- `reservar_busqueda_hibrida_cliente(p_cliente_hash)` admite **6 solicitudes/minuto y 60/día**
-  por cliente y después aplica la cuota global vigente de 30/minuto y 500/día. Un cliente no
-  puede agotar el presupuesto del resto, y el techo global sigue protegiendo el costo de
-  inferencia.
+- `reservar_busqueda_hibrida_cliente(p_cliente_hash)` aplica **6 solicitudes/minuto y 60/día**
+  por cliente y un techo global de 30/minuto y 500/día. La reserva conjunta comprueba primero el
+  techo global. Si se agota, la tabla de clientes queda intacta. Si se agota el límite del
+  cliente, la subtransacción revierte la reserva global. Una solicitud atrasada conserva las
+  ventanas más recientes de ambos contadores.
 - Sin dirección pública o con hash inválido, la función degrada a la cuota global histórica.
 - La tabla `cuota_busqueda_cliente` tiene RLS activa, sin privilegios para `anon` ni
-  `authenticated`, y purga los contadores de días anteriores a ayer en cada reserva.
+  `authenticated`, y purga los contadores de días anteriores a ayer en cada reserva conjunta concedida.
 - Si la RPC nueva aún no está desplegada, `reserve()` solo degrada a la cuota global ante un
   `404` (función inexistente), de modo que el despliegue no corta el servicio. Cualquier otro
   fallo se propaga como `503`: un error transitorio no puede relajar el límite a la baja.
 
-### 2. Políticas RLS de cuentas — pendiente, con verificación versionada
+### 2. Políticas RLS de cuentas
 
-**Este hallazgo no queda cerrado.** Versionar las políticas exige el DDL real y el repositorio
-sigue sin el esquema base: `AGENTS.md` lo prohíbe explícitamente («no la inventes») y hacerlo aquí
-produciría una migración que no refleja producción. La única vía es un `pg_dump --schema-only`
-autorizado del proyecto, seguido de una migración base revisada.
+El SQL de la migración base se recuperó de `supabase_migrations.schema_migrations`. Sus seis
+políticas de cuentas coinciden con el catálogo de producción. Las concesiones a `authenticated`
+están en `20261020020849_agregar_busqueda_catalogo_y_seguridad_mvp.sql`.
 
-Lo que sí se versiona es una comprobación reproducible:
+`supabase/scripts/verificar_politicas_cuentas.sql` comprueba la configuración:
 
 - Las tablas existen, tienen RLS activa y `anon` no conserva `SELECT`/`INSERT`/`UPDATE`/`DELETE`.
 - Hay al menos una política por tabla (RLS sin políticas deja la tabla inaccesible).
-- Toda política de esas tablas contiene una comparación con `auth.uid()` en el comando que cubre:
-  `USING` para `SELECT`/`UPDATE`/`DELETE`/`ALL` (que además hace de `WITH CHECK` cuando falta) y
-  `WITH CHECK` para `INSERT`. Mencionar `auth.uid()` sin compararlo, como en `auth.uid() IS NOT
-  NULL`, no cuenta: la comprobación aborta y nombra la política infractora.
-- Es una búsqueda textual de comparaciones, no una prueba del alcance real de las filas. Un
-  predicado como `USING (usuario_id = auth.uid() OR true)` supera la comprobación y sin embargo
-  permite leer o modificar filas ajenas. El aislamiento efectivo se comprueba en el smoke, que
-  consulta con dos usuarios autenticados mediante `SET ROLE`; contra el proyecto desplegado hace
-  falta una prueba equivalente por rol.
+- El predicado completo compara por igualdad la columna de propietario (`perfiles.id` o
+  `favoritos.usuario_id`) con `auth.uid()` o `(SELECT auth.uid())`. Se revisan `USING` y
+  `WITH CHECK` según la operación. La comprobación rechaza disyunciones, desigualdades y
+  comparaciones con otras columnas, e identifica la política que requiere revisión.
 
-La comprobación recorre `pg_policies`, así que funciona con los nombres de política que ya tenga
-producción. Puede lanzarse a mano con `supabase/scripts/verificar_politicas_cuentas.sql`, y el
-smoke SQL comprueba los casos de fallo (`RED`) y los correctos (`GREEN`), incluido el aislamiento
-real entre dos usuarios autenticados con `SET ROLE`.
-
-Límite explícito: el smoke la ejecuta contra un esquema sintético, no contra producción. Nadie ha
-verificado todavía el estado desplegado; eso requiere acceso al proyecto y tu autorización.
+El verificador pasó en una transacción de solo lectura sobre producción. Las pruebas de
+aislamiento efectivo con dos usuarios autenticados usan `SET ROLE` sobre datos sintéticos.
 
 ### 3. Claves en CI
 
@@ -105,16 +95,13 @@ correcto para un endpoint público sin comodín.
 
 ### 5. Bucket de imágenes
 
-El bucket sigue siendo de lectura pública (el catálogo lo necesita), pero queda acotado a 5 MB y
-exactamente a `image/jpeg`, `image/png` e `image/webp`. `verificar_bucket_imagenes.sql` falla si
-falta el límite, si la lista de tipos no es exactamente esa o si alguna política de `storage.objects`
-permite escribir a un rol de cliente sin acotar `bucket_id` a otro bucket. Los roles se resuelven con
-`pg_has_role`, así que también alcanza a quien hereda el rol nombrado en `TO` (por ejemplo un
-`storage_writer` concedido a `authenticated`). Nombrar el bucket no basta: `FOR INSERT ... WITH CHECK
-(true)` también lo alcanza, y `bucket_id = 'otros' OR true` se rechaza porque la disyunción amplía el
-alcance. La comprobación es textual y conservadora: solo acepta una igualdad simple de `bucket_id`,
-sin `OR` ni `TRUE`, de modo que una política acotada a varios buckets mediante `OR` también aborta.
-No demuestra los privilegios efectivos del proyecto desplegado.
+El bucket conserva la lectura pública y limita las cargas a 5 MB, con `image/jpeg`, `image/png` e
+`image/webp` como tipos admitidos. `verificar_bucket_imagenes.sql` comprueba esos ajustes y el
+texto de las políticas de escritura de `storage.objects`. Resuelve la herencia de roles con
+`pg_has_role` y exige una igualdad positiva completa de `bucket_id` con otro bucket. Comprueba
+`USING` y `WITH CHECK` por separado y aplica el respaldo de `USING` cuando PostgreSQL lo usa para
+evaluar la fila nueva. El script rechaza las negaciones, disyunciones y cláusulas de alcance
+indeterminado. Los privilegios efectivos del proyecto requieren una comprobación por rol.
 
 ### 6. `npm audit`
 
@@ -149,18 +136,18 @@ bundle. Cuando entre el registro se reevaluará junto con el traslado de la cuot
 
 ## Despliegue
 
-1. Aplicar `20261201090000_cuota_busqueda_por_cliente.sql` (depende de
-   `20261130023845_busqueda_vectorial_hibrida.sql`, ya desplegada en producción).
-2. Aplicar `20261201091000_endurecer_bucket_imagenes_lugares.sql`; es idempotente y tolera
-   entornos sin `storage.buckets`.
-3. Definir `QUOTA_HASH_SALT` (aleatorio, ≥ 32 caracteres) —y `ALLOWED_ORIGINS` cuando exista dominio
-   propio— con `supabase secrets set`. **Después** desplegar `buscar-lugares-hibrido` con
-   `supabase functions deploy`: sin el secreto la función responde `503` en vez de escribir cuota,
-   y si se desplegara primero dejaría hashes sin sal en `cuota_busqueda_cliente`.
-4. Ejecutar `verificar_politicas_cuentas.sql` y `verificar_bucket_imagenes.sql` contra el
-   proyecto para dejar evidencia del estado efectivo.
-5. Definir los secretos `VITE_SUPABASE_URL` y `VITE_SUPABASE_PUBLISHABLE_KEY` en GitHub y rotar
-   la clave publicable.
+1. Confirmar el proyecto, contrastar el historial local con el remoto y generar el respaldo
+   `pg_dump --schema-only`. Verificar que existan la RPC global y el bucket `imagenes-lugares`.
+2. Aplicar las migraciones pendientes en orden, con aprobación individual de cada escritura.
+   `20261201090000` crea la cuota por cliente, `20261201091000` configura el bucket existente y
+   `20261210195743` actualiza ambas RPC de cuota. Completar la secuencia antes del deploy.
+3. Definir `QUOTA_HASH_SALT` (aleatorio, ≥ 32 caracteres) y `ALLOWED_ORIGINS` si se necesita un
+   dominio adicional. Después desplegar `buscar-lugares-hibrido` con `verify_jwt = false`.
+   Sin una sal válida la función responde `503` antes de reservar cuota.
+4. Ejecutar `verificar_politicas_cuentas.sql` y `verificar_bucket_imagenes.sql` sobre el proyecto
+   para comprobar la configuración. Confirmar tamaño, tipos y privilegios de cuota en el catálogo.
+5. Definir `VITE_SUPABASE_URL` y `VITE_SUPABASE_PUBLISHABLE_KEY` en GitHub con aprobación. Si se
+   decide sustituir la clave publicable, coordinar primero los respaldos de CI y los clientes publicados.
 
 Ninguna migración se ejecutó contra un proyecto remoto desde este entorno.
 
@@ -202,9 +189,8 @@ No se probó la Edge Function desplegada ni se compiló Android/iOS en este ento
 
 ## Pendientes fuera de este alcance
 
-- **Esquema base versionado (QP-03/QP-04):** sigue faltando el `pg_dump --schema-only` autorizado
-  de las nueve tablas y las políticas de cuentas. La comprobación nueva detecta el problema, no
-  lo sustituye.
+- **Respaldo de producción:** el historial recuperado conserva el SQL original. Antes de aplicar
+  migraciones pendientes, genera un `pg_dump --schema-only` autorizado del estado actual.
 - **Cuota por identidad:** al existir registro, la cuota debe moverse a `auth.uid()` con la IP
   como respaldo, y `verify_jwt` pasa a `true`.
 - **CORS definitivo:** fijar `ALLOWED_ORIGINS` cuando se publique el dominio web.
