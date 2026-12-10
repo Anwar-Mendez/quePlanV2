@@ -124,12 +124,18 @@ export function requireQuotaSalt(salt: string): string {
     throw new Error("QUOTA_HASH_SALT ausente: no se escribe estado de cuota");
   return salt;
 }
-export async function clientHash(req: Request): Promise<string | null> {
+export async function clientHash(
+  req: Request,
+  salt = quotaSalt,
+): Promise<string | null> {
+  // La sal se valida antes de resolver la dirección: sin ella no se escribe estado
+  // de cuota ni siquiera cuando el cliente cae en el respaldo global.
+  const signing = requireQuotaSalt(salt);
   const group = clientAddress(req);
   if (!group) return null;
   const digest = await crypto.subtle.digest(
     "SHA-256",
-    new TextEncoder().encode(requireQuotaSalt(quotaSalt) + ":" + group),
+    new TextEncoder().encode(signing + ":" + group),
   );
   return Array.from(
     new Uint8Array(digest),

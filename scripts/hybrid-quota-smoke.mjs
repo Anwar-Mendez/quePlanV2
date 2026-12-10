@@ -112,6 +112,14 @@ test("sin QUOTA_HASH_SALT no se escribe estado de cuota", () => {
   assert.equal(requireQuotaSalt("sal-de-prueba"), "sal-de-prueba");
 });
 
+test("sin sal se rechaza incluso sin dirección pública; con sal se degrada", async () => {
+  // Sin cabeceras de dirección el cliente cae en la cuota global, pero la falta de
+  // sal debe fallar antes de llegar a esa escritura.
+  await assert.rejects(() => clientHash(request({}), ""), /QUOTA_HASH_SALT ausente/);
+  await assert.rejects(() => clientHash(request({}), "   "), /QUOTA_HASH_SALT ausente/);
+  assert.equal(await clientHash(request({}), "sal-de-prueba"), null);
+});
+
 test("rotar el sufijo IPv6 no crea cuotas nuevas", async () => {
   const primero = await clientHash(request({ "x-forwarded-for": "2001:db8:1:2::1" }));
   const segundo = await clientHash(request({ "x-forwarded-for": "2001:db8:1:2:aaaa:bbbb:cccc:dddd" }));
