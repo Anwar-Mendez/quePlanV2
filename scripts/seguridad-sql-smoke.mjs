@@ -228,6 +228,29 @@ test("la verificación del bucket acepta escritura acotada a otro bucket", async
   await sql("DROP POLICY objetos_escritura_otro ON storage.objects");
 });
 
+test("la verificación del bucket rechaza una disyunción que amplía el alcance", async () => {
+  await sql(`CREATE POLICY objetos_escritura_ampliada ON storage.objects FOR INSERT TO anon
+    WITH CHECK (bucket_id = 'otros' OR true)`);
+  await assert.rejects(() => sql(verificarBucket), /permite escritura de clientes/);
+  await sql("DROP POLICY objetos_escritura_ampliada ON storage.objects");
+});
+
+test("la verificación del bucket alcanza los roles heredados por authenticated", async () => {
+  await sql("CREATE ROLE storage_writer; GRANT storage_writer TO authenticated");
+  try {
+    await sql(`CREATE POLICY objetos_escritura_heredada ON storage.objects FOR INSERT TO storage_writer
+      WITH CHECK (true)`);
+    await assert.rejects(() => sql(verificarBucket), /permite escritura de clientes/);
+    await sql("DROP POLICY objetos_escritura_heredada ON storage.objects");
+    await sql(`CREATE POLICY objetos_escritura_heredada ON storage.objects FOR INSERT TO storage_writer
+      WITH CHECK (bucket_id = 'otros')`);
+    await sql(verificarBucket);
+  } finally {
+    await sql("DROP POLICY IF EXISTS objetos_escritura_heredada ON storage.objects");
+    await sql("DROP ROLE IF EXISTS storage_writer");
+  }
+});
+
 test("la verificación del bucket rechaza escritura de clientes", async () => {
   await sql(`CREATE POLICY objetos_escritura ON storage.objects FOR INSERT TO anon
     WITH CHECK (bucket_id = 'imagenes-lugares')`);

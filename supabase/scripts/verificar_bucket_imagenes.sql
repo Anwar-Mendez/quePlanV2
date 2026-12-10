@@ -1,15 +1,15 @@
 -- Verificación de solo lectura del bucket público de imágenes del catálogo.
 -- Falla con excepción si el bucket admite contenido grande o tipos distintos de
 -- JPEG, PNG y WebP, o si algún rol de cliente conserva escritura sobre el bucket.
--- Es una comprobación de configuración: no demuestra el resultado efectivo de los
--- privilegios concedidos en el proyecto desplegado.
+-- Es una comprobación de configuración y de texto: acepta una política de escritura
+-- solo cuando su expresión se limita, de forma simple y sin disyunciones, a otros
+-- buckets. No demuestra los privilegios efectivos del proyecto desplegado.
 -- No escribe datos.
 DO $$
 DECLARE
   b record;
   p record;
   alcance text;
-  buckets text[];
   permitidos constant text[] := ARRAY['image/jpeg', 'image/png', 'image/webp'];
 BEGIN
   IF to_regclass('storage.buckets') IS NULL THEN
@@ -48,20 +48,31 @@ BEGIN
      WHERE schemaname = 'storage' AND tablename = 'objects'
   LOOP
     CONTINUE WHEN p.cmd NOT IN ('INSERT', 'UPDATE', 'DELETE', 'ALL');
-    CONTINUE WHEN NOT (p.roles && ARRAY['anon', 'authenticated', 'public']::name[]);
+
+    -- PostgreSQL aplica la política a quien hereda el rol nombrado en TO, no solo a
+    -- anon/authenticated escritos tal cual. `public` no es un rol y pg_has_role no
+    -- lo acepta: el CASE evita evaluarlo.
+    CONTINUE WHEN NOT EXISTS (
+      SELECT 1 FROM unnest(p.roles) AS r(rol)
+       WHERE CASE WHEN r.rol = 'public'::name THEN true
+                  ELSE pg_has_role('anon'::name, r.rol, 'USAGE'::text)
+                       OR pg_has_role('authenticated'::name, r.rol, 'USAGE'::text)
+             END
+    );
 
     alcance := coalesce(p.qual, '') || ' ' || coalesce(p.with_check, '');
 
-    -- Nombrar el bucket no es condición necesaria ni suficiente: una política
-    -- `FOR INSERT TO anon WITH CHECK (true)` también alcanza imagenes-lugares. Solo
-    -- se acepta la política si acota bucket_id a literales de otros buckets.
-    buckets := ARRAY(
-      SELECT (regexp_matches(alcance, 'bucket_id[[:space:]]*=[[:space:]]*''([^'']+)''', 'g'))[1]
-    );
-
-    CONTINUE WHEN cardinality(buckets) > 0
-      AND NOT ('imagenes-lugares' = ANY (buckets))
-      AND alcance NOT LIKE '%imagenes-lugares%';
+    -- Nombrar otro bucket no basta: `bucket_id = 'otros' OR true` también alcanza
+    -- imagenes-lugares, y `WITH CHECK (true)` no lo nombra. Solo se acepta un texto
+    -- sin disyunción ni constante verdadera que contenga una igualdad de bucket_id
+    -- y ningún literal de este bucket.
+    CONTINUE WHEN alcance !~* '\mOR\M'
+      AND alcance !~* '\mTRUE\M'
+      AND alcance !~* 'imagenes-lugares'
+      AND EXISTS (
+        SELECT 1
+          FROM regexp_matches(alcance, 'bucket_id[[:space:]]*=[[:space:]]*''([^'']+)''', 'gi')
+      );
 
     RAISE EXCEPTION 'La política % de storage.objects permite escritura de clientes sin acotar el bucket a uno distinto de imagenes-lugares', p.policyname;
   END LOOP;
