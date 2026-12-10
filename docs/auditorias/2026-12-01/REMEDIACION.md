@@ -59,8 +59,10 @@ están en `20261020020849_agregar_busqueda_catalogo_y_seguridad_mvp.sql`.
   `WITH CHECK` según la operación. La comprobación rechaza disyunciones, desigualdades y
   comparaciones con otras columnas, e identifica la política que requiere revisión.
 
-El verificador pasó en una transacción de solo lectura sobre producción. Las pruebas de
-aislamiento efectivo con dos usuarios autenticados usan `SET ROLE` sobre datos sintéticos.
+El verificador pasó en una transacción de solo lectura sobre producción. La prueba con dos usuarios
+autenticados usa `SET ROLE` y comprueba únicamente las lecturas de `perfiles` con políticas
+sintéticas. Validar el acceso efectivo de `favoritos` y las políticas recuperadas requiere pruebas
+por rol adicionales.
 
 ### 3. Claves en CI
 
@@ -143,7 +145,8 @@ bundle. Cuando entre el registro se reevaluará junto con el traslado de la cuot
    `20261210195743` actualiza ambas RPC de cuota. Completar la secuencia antes del deploy.
 3. Definir `QUOTA_HASH_SALT` (aleatorio, ≥ 32 caracteres) y `ALLOWED_ORIGINS` si se necesita un
    dominio adicional. Después desplegar `buscar-lugares-hibrido` con `verify_jwt = false`.
-   Sin una sal válida la función responde `503` antes de reservar cuota.
+   Una sal ausente o en blanco provoca `503` antes de reservar cuota. La longitud y la aleatoriedad
+   se comprueban al generar el secreto para el despliegue.
 4. Ejecutar `verificar_politicas_cuentas.sql` y `verificar_bucket_imagenes.sql` sobre el proyecto
    para comprobar la configuración. Confirmar tamaño, tipos y privilegios de cuota en el catálogo.
 5. Definir `VITE_SUPABASE_URL` y `VITE_SUPABASE_PUBLISHABLE_KEY` en GitHub con aprobación. Si se
