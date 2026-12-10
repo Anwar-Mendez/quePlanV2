@@ -54,10 +54,15 @@ Lo que sí se versiona es una comprobación reproducible:
 
 - Las tablas existen, tienen RLS activa y `anon` no conserva `SELECT`/`INSERT`/`UPDATE`/`DELETE`.
 - Hay al menos una política por tabla (RLS sin políticas deja la tabla inaccesible).
-- Toda política de esas tablas acota el propietario con una comparación sobre `auth.uid()` en cada
-  comando que cubre: `USING` para `SELECT`/`UPDATE`/`DELETE`/`ALL` (que además hace de `WITH CHECK`
-  cuando falta) y `WITH CHECK` para `INSERT`. Mencionar `auth.uid()` sin compararlo, como en
-  `auth.uid() IS NOT NULL`, no cuenta: la comprobación aborta y nombra la política infractora.
+- Toda política de esas tablas contiene una comparación con `auth.uid()` en el comando que cubre:
+  `USING` para `SELECT`/`UPDATE`/`DELETE`/`ALL` (que además hace de `WITH CHECK` cuando falta) y
+  `WITH CHECK` para `INSERT`. Mencionar `auth.uid()` sin compararlo, como en `auth.uid() IS NOT
+  NULL`, no cuenta: la comprobación aborta y nombra la política infractora.
+- Es una búsqueda textual de comparaciones, no una prueba del alcance real de las filas. Un
+  predicado como `USING (usuario_id = auth.uid() OR true)` supera la comprobación y sin embargo
+  permite leer o modificar filas ajenas. El aislamiento efectivo se comprueba en el smoke, que
+  consulta con dos usuarios autenticados mediante `SET ROLE`; contra el proyecto desplegado hace
+  falta una prueba equivalente por rol.
 
 La comprobación recorre `pg_policies`, así que funciona con los nombres de política que ya tenga
 producción. Puede lanzarse a mano con `supabase/scripts/verificar_politicas_cuentas.sql`, y el
@@ -103,9 +108,13 @@ correcto para un endpoint público sin comodín.
 El bucket sigue siendo de lectura pública (el catálogo lo necesita), pero queda acotado a 5 MB y
 exactamente a `image/jpeg`, `image/png` e `image/webp`. `verificar_bucket_imagenes.sql` falla si
 falta el límite, si la lista de tipos no es exactamente esa o si alguna política de `storage.objects`
-permite escribir a `anon`, `authenticated` o `public` sin acotar `bucket_id` a otro bucket. Nombrar
-el bucket no basta: una política `FOR INSERT ... WITH CHECK (true)` también lo alcanza. Es una
-comprobación de configuración, no una prueba de los privilegios efectivos del proyecto desplegado.
+permite escribir a un rol de cliente sin acotar `bucket_id` a otro bucket. Los roles se resuelven con
+`pg_has_role`, así que también alcanza a quien hereda el rol nombrado en `TO` (por ejemplo un
+`storage_writer` concedido a `authenticated`). Nombrar el bucket no basta: `FOR INSERT ... WITH CHECK
+(true)` también lo alcanza, y `bucket_id = 'otros' OR true` se rechaza porque la disyunción amplía el
+alcance. La comprobación es textual y conservadora: solo acepta una igualdad simple de `bucket_id`,
+sin `OR` ni `TRUE`, de modo que una política acotada a varios buckets mediante `OR` también aborta.
+No demuestra los privilegios efectivos del proyecto desplegado.
 
 ### 6. `npm audit`
 
