@@ -99,6 +99,13 @@ Al publicar el sitio web habrá que agregar su dominio a `ALLOWED_ORIGINS`; hast
 página alojada en un dominio desconocido no podrá consumir el endpoint, que es el comportamiento
 correcto para un endpoint público sin comodín.
 
+Las pruebas de Vite desde otro dispositivo en la misma red local también requieren autorizar el
+origen exacto temporal en `ALLOWED_ORIGINS` del proyecto de desarrollo/QA. De otro modo, el
+preflight se bloquea y la cola puede agotar los reintentos de transporte. Se documenta el
+[procedimiento de configuración y comprobación](../../../README.md#pruebas-web-desde-otro-dispositivo-lan),
+incluida la alternativa de loopback o compilación nativa. No se amplía la allowlist en código
+ni se modifica ningún secreto remoto.
+
 ### 5. Bucket de imágenes
 
 El bucket conserva la lectura pública y limita las cargas a 5 MB, con `image/jpeg`, `image/png` e

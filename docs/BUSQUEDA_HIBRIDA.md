@@ -22,6 +22,10 @@ o medianoche UTC). El HTTP 429 publica este valor en `Retry-After`; la cola offl
 conserva el plan sin gastar un intento, respetando la caducidad de 24 h. La Edge Function
 mantiene compatibilidad con las RPC anteriores únicamente ante 404 durante el despliegue.
 
+### Desarrollo por red local
+
+La lista CORS predeterminada admite los WebView nativos y los orígenes de loopback especificados en la función, pero no las IP LAN que imprime Vite. Para probar desde otro dispositivo, el operador autorizado debe agregar el origen exacto (esquema, host y puerto, sin barra final) a `ALLOWED_ORIGINS` en el proyecto de desarrollo/QA, conservando las entradas existentes y retirando la temporal al finalizar. Si no se autoriza, el navegador bloquea el preflight del POST JSON con `apikey` y la cola offline lo interpreta como fallo de transporte, no como HTTP 429. Consulta los [pasos y comprobaciones de LAN](../README.md#pruebas-web-desde-otro-dispositivo-lan). Como alternativa usa loopback en la computadora o una compilación nativa con origen permitido. No reintroducir el comodín.
+
 ## QA
 En /test se mantiene la búsqueda convencional y se añade botón separado Probar búsqueda híbrida. Plan (¿Qué plan?) consume la Edge Function con `limit: 3` y `rankingVersion: 2` usando las preferencias de Perfil; si responde con error (429 incluido) muestra 3 opciones de `buscar_lugares_v2` con el aviso de que no hay similitud vectorial. Para cuidar la cuota global, Plan no repite la consulta al volver a la pestaña si las preferencias no cambiaron y difiere la petición para que el doble montaje de StrictMode no la duplique. Inicio no usa la búsqueda híbrida. Ejecutar node scripts/hybrid-smoke.mjs con VITE_SUPABASE_URL y VITE_SUPABASE_PUBLISHABLE_KEY configurados. CI lo ejecuta solo por `workflow_dispatch` porque cada llamada consume cuota real; en cada PR corre `node --test scripts/seguridad-sql-smoke.mjs` como regresión de cuotas y políticas. No utilizar credenciales privadas.
 

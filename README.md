@@ -126,6 +126,16 @@ npm run preview -- --host 127.0.0.1
 
 Vite imprime la URL de desarrollo. El GPS web requiere HTTPS o localhost. El script de desarrollo escucha en la red local; para limitarlo a la máquina, usa `npm run dev -- --host 127.0.0.1`.
 
+### Pruebas web desde otro dispositivo (LAN)
+
+Si abres la URL de red que imprime Vite desde un teléfono conectado a la misma Wi-Fi, la búsqueda híbrida requiere autorizar el origen exacto del navegador. Por ejemplo, si Vite muestra `http://192.168.1.50:5173/`, el origen es `http://192.168.1.50:5173` (IP y puerto ilustrativos; utiliza los reales que imprime Vite). No basta con que el catálogo REST cargue.
+
+1. En el proyecto Supabase de desarrollo o QA que corresponda a `VITE_SUPABASE_URL`, el operador autorizado añade ese origen a la variable de entorno de Edge Functions `ALLOWED_ORIGINS` (lista separada por comas). Conservar las entradas existentes, si las hay. Usar exactamente esquema, host y puerto, sin ruta ni barra final. Si la IP o el puerto cambian, actualizar la entrada.
+2. Comprobar que la función `buscar-lugares-hibrido` desplegada utiliza la configuración actualizada. En el navegador del teléfono, abrir `/test` y ejecutar la búsqueda híbrida. En herramientas de red verificar que `OPTIONS` incluye `Access-Control-Allow-Origin` con el origen exacto, que permite `POST` y las cabeceras `apikey` y `content-type`, y que el `POST` devuelve una respuesta HTTP accesible (200 para una búsqueda válida con cuota disponible; 429 con `Retry-After` si se agota). Un bloqueo de CORS se ve como fallo de transporte y puede agotar los reintentos de la cola de planes; no es una negativa de cuota.
+3. Retirar únicamente el origen temporal al terminar, preservando los demás. No usar `*`, patrones amplios ni claves de servicio en el cliente. No agregar IP de desarrollo al entorno productivo sin autorización.
+
+Si no se dispone de un operador autorizado, usar el navegador en la propia computadora en `http://localhost:5173` o `http://127.0.0.1:5173`, o una compilación nativa de Capacitor con el origen predeterminado permitido. Para GPS en el navegador móvil, HTTP sobre una IP LAN no es un contexto seguro: utilizar HTTPS con certificado confiable y autorizar también su origen exacto, o probar GPS en la app nativa. Más detalles en [búsqueda híbrida](docs/BUSQUEDA_HIBRIDA.md).
+
 ## API y base de datos
 
 La app consume HTTPS con la cabecera `apikey` de clave publicable. Las peticiones JSON incluyen `Content-Type: application/json`.
