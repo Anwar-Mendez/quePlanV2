@@ -15,6 +15,8 @@ jobs:
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
@@ -36,8 +38,8 @@ jobs:
           "$SDKMANAGER" --sdk_root="$SDK_ROOT" --install "platforms;android-36" "build-tools;36.0.0"
       - name: Preparar web y plataforma Android
         env:
-          VITE_SUPABASE_URL: https://trwzekuhympmhtqejwui.supabase.co
-          VITE_SUPABASE_PUBLISHABLE_KEY: sb_publishable_cG-Ym4wEwQ_sZbPlax0dNw_4Pngdhi_
+          VITE_SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL || 'https://trwzekuhympmhtqejwui.supabase.co' }}
+          VITE_SUPABASE_PUBLISHABLE_KEY: ${{ secrets.VITE_SUPABASE_PUBLISHABLE_KEY || 'sb_publishable_cG-Ym4wEwQ_sZbPlax0dNw_4Pngdhi_' }}
         run: |
           npm ci
           npm run android:init
@@ -50,6 +52,21 @@ jobs:
         run: |
           chmod +x gradlew
           ./gradlew --no-daemon assembleDebug
+      - name: Verificar tráfico en claro en el manifiesto fusionado
+        working-directory: android
+        run: |
+          mapfile -t manifests < <(find app/build/intermediates/merged_manifests -name AndroidManifest.xml 2>/dev/null)
+          if [ "${#manifests[@]}" -eq 0 ]; then
+            echo "::error::No se encontró el manifiesto fusionado tras assembleDebug"
+            exit 1
+          fi
+          for manifest in "${manifests[@]}"; do
+            if grep -Eq 'usesCleartextTraffic="true"' "$manifest"; then
+              echo "::error::El manifiesto fusionado habilita HTTP en claro: $manifest"
+              exit 1
+            fi
+          done
+          echo "Manifiestos fusionados sin tráfico en claro permitido."
       - name: Guardar APK como evidencia
         uses: actions/upload-artifact@v4
         with:

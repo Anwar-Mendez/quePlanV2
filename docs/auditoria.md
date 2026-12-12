@@ -2,6 +2,8 @@
 
 Esta auditoría corresponde a la rama `fix/auditoria-backend` y cubre las migraciones, los scripts, las Edge Functions y el workflow de catálogo. Las pruebas HTTP de la auditoría inicial consumieron cuota del endpoint híbrido. La segunda revisión consultó únicamente metadatos de producción.
 
+La [revisión del 10 de diciembre](auditorias/2026-12-01/REMEDIACION.md#2-políticas-rls-de-cuentas) recuperó el esquema base, incluidas las políticas de cuentas, y concilió en el repositorio las ocho versiones del historial de Supabase FK.
+
 ## Método
 
 1. Lectura completa de las 6 migraciones existentes, las 2 Edge Functions, `ranking.mjs`, los 16 scripts SQL preexistentes y `supabase/config.toml` (nuevo). Después se añadieron dos migraciones y un script de regresión.
@@ -62,12 +64,11 @@ Esta auditoría corresponde a la rama `fix/auditoria-backend` y cubre las migrac
 - **Filtro de compañía degenerado en los datos:** los lotes 1–4 etiquetan cada lugar con `pareja` y `amigos` a la vez, así que el filtro de compañía no discrimina en 24 de 30 lugares. Corregirlo requiere una revisión editorial lugar por lugar y un script de actualización; no se hizo a ciegas para no alterar el catálogo productivo.
 - **Carrera del despachador:** la revisión sugirió que una invalidación entre la lectura y el `UPDATE` de `cola_embeddings` podría gastar un intento. El `FOR UPDATE` de la fila y el reseteo de `intentos` en `invalidar_embedding` la mitigan; no se reprodujo ni se cambió el despachador.
 - **Guardas de nombre exactas:** si un lugar se renombra legítimamente, reejecutar `preparar_catalogo_lote_*` aborta con `UUID ocupado por otro lugar`. Es deliberado para que un humano revise; no se relajó la guarda.
-- **Base no reproducible:** sigue faltando el esquema base de las nueve tablas; se necesita un `pg_dump --schema-only` autorizado. Es la brecha estructural más importante y no se puede cerrar sin ese insumo.
-- **Políticas de cuentas:** las políticas por propietario existen en producción. Falta versionarlas junto con el esquema base.
+- **Respaldo de producción:** el esquema base y las políticas de cuentas ya se recuperaron del historial remoto. El respaldo del estado actual con `pg_dump --schema-only` sigue pendiente antes de desplegar.
 
 ## Despliegue sugerido
 
-1. Resolver las discrepancias del historial y hacer un respaldo lógico antes de aplicar las migraciones pendientes.
+1. Contrastar el historial conciliado con el entorno de destino y hacer un respaldo lógico antes de aplicar las migraciones pendientes.
 2. Confirmar que se ejecuta el worker v5 o desplegarlo primero. La CLI lee `verify_jwt = false` de `supabase/config.toml` al desplegar las funciones. El worker v4 deja de poder reclamar trabajos con revisión.
 3. Aplicar `20261130205900_extensiones_backend.sql`. Un fallo de dependencias detiene el despliegue antes de aplicar la migración siguiente.
 4. Aplicar `20261130210000_endurecer_backend.sql` en una ventana de baja carga. `lock_timeout = 5s` limita cuánto espera cada intento de adquirir un bloqueo.

@@ -12,6 +12,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
@@ -19,5 +21,6 @@ jobs:
       - name: Validar dependencias bloqueadas y proyecto web
         run: |
           npm ci
+          npm audit --audit-level=high
           npm run typecheck
           npm run build

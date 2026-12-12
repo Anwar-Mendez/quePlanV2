@@ -3,18 +3,51 @@ import { rankResults } from "./ranking.mjs";
 const session = new Supabase.ai.Session("gte-small");
 const url = Deno.env.get("SUPABASE_URL");
 const key = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
-const cors = {
-  "Access-Control-Allow-Origin": "*",
-  "Access-Control-Allow-Headers":
-    "apikey, authorization, content-type, x-client-info",
-  "Access-Control-Allow-Methods": "POST, OPTIONS",
-  "Access-Control-Expose-Headers": "Retry-After",
-};
+// Sin sal, el SHA-256 de la dirección de red se revierte por diccionario sobre todo
+// el espacio IPv4. El valor se valida al calcular el hash, antes de escribir cuota.
+const quotaSalt = Deno.env.get("QUOTA_HASH_SALT") ?? "";
+// Orígenes de los clientes reales: WebView de Android (`https://localhost`), de
+// iOS (`capacitor://localhost`) y servidores de desarrollo. Cualquier dominio
+// adicional debe declararse en ALLOWED_ORIGINS; no hay comodín.
+const allowedOrigins = [
+  "capacitor://localhost",
+  "https://localhost",
+  "http://localhost",
+  "http://localhost:5173",
+  "http://127.0.0.1:5173",
+  "http://localhost:4173",
+  "http://127.0.0.1:4173",
+  ...(Deno.env.get("ALLOWED_ORIGINS") ?? "")
+    .split(",")
+    .map((value) => value.trim())
+    .filter(Boolean),
+];
+export function cors(req: Request) {
+  const headers: Record<string, string> = {
+    "Access-Control-Allow-Headers":
+      "apikey, authorization, content-type, x-client-info",
+    "Access-Control-Allow-Methods": "POST, OPTIONS",
+    "Access-Control-Expose-Headers": "Retry-After",
+    Vary: "Origin",
+  };
+  const origin = req.headers.get("origin");
+  if (origin && allowedOrigins.includes(origin))
+    headers["Access-Control-Allow-Origin"] = origin;
+  return headers;
+}
 const reply = (
+  req: Request,
   status: number,
   body: unknown,
   headers: Record<string, string> = {},
-) => Response.json(body, { status, headers: { ...cors, ...headers } });
+) => Response.json(body, { status, headers: { ...cors(req), ...headers } });
+class RpcError extends Error {
+  status: number;
+  constructor(status: number) {
+    super("database");
+    this.status = status;
+  }
+}
 async function rpc(name: string, args: unknown) {
   if (!url || !key) throw new Error("configuration");
   const r = await fetch(url + "/rest/v1/rpc/" + name, {
@@ -27,8 +60,118 @@ async function rpc(name: string, args: unknown) {
     body: JSON.stringify(args),
     signal: AbortSignal.timeout(15000),
   });
-  if (!r.ok) throw new Error("database");
+  if (!r.ok) throw new RpcError(r.status);
   return await r.json();
+}
+const ipv4 = /^(?:\d{1,3}\.){3}\d{1,3}$/;
+const hexGroup = /^[0-9a-f]{1,4}$/;
+// Agrupa IPv6 por prefijo /64 con grupos normalizados: rotar el sufijo o el
+// relleno con ceros no multiplica la cuota del cliente.
+export function addressGroup(value: string): string | null {
+  const address = value.trim().toLowerCase();
+  if (ipv4.test(address)) return address;
+  if (!address.includes(":")) return null;
+  const parts = address.split("::");
+  if (parts.length > 2) return null;
+  const [head, tail] = parts;
+  const left = head ? head.split(":") : [];
+  const right = tail === undefined ? [] : tail ? tail.split(":") : [];
+  let groups = [...left, ...right];
+  if (tail === undefined) {
+    if (groups.length !== 8) return null;
+  } else {
+    const fill = 8 - groups.length;
+    if (fill < 1) return null;
+    groups = [...left, ...new Array<string>(fill).fill("0"), ...right];
+  }
+  if (!groups.every((group) => hexGroup.test(group))) return null;
+  return groups
+    .slice(0, 4)
+    .map((group) => parseInt(group, 16).toString(16))
+    .join(":");
+}
+// Descarta rangos privados, loopback, CGNAT y enlaces locales para que una
+// entrada falsa del cliente en x-forwarded-for no se use como identidad.
+export function isPublicGroup(group: string): boolean {
+  if (ipv4.test(group)) {
+    const [a, b] = group.split(".").map(Number);
+    if (a === 0 || a === 10 || a === 127 || a >= 224) return false;
+    if (a === 169 && b === 254) return false;
+    if (a === 172 && b >= 16 && b <= 31) return false;
+    if (a === 192 && b === 168) return false;
+    if (a === 100 && b >= 64 && b <= 127) return false;
+    return true;
+  }
+  return parseInt(group.split(":")[0], 16) < 0xfc00 && group !== "0:0:0:0";
+}
+// El proxy añade su salto al final de x-forwarded-for, así que se recorre de
+// derecha a izquierda y se toma la primera dirección pública: las entradas
+// inyectadas por el cliente a la izquierda quedan descartadas.
+export function clientAddress(req: Request): string | null {
+  const forwarded = (req.headers.get("x-forwarded-for") ?? "")
+    .split(",")
+    .map((value) => value.trim())
+    .filter(Boolean);
+  for (let index = forwarded.length - 1; index >= 0; index -= 1) {
+    const group = addressGroup(forwarded[index]);
+    if (group && isPublicGroup(group)) return group;
+  }
+  const advertised = addressGroup(req.headers.get("cf-connecting-ip") ?? "");
+  return advertised && isPublicGroup(advertised) ? advertised : null;
+}
+export function requireQuotaSalt(salt: string): string {
+  if (salt.trim().length === 0)
+    throw new Error("QUOTA_HASH_SALT ausente: no se escribe estado de cuota");
+  return salt;
+}
+export async function clientHash(
+  req: Request,
+  salt = quotaSalt,
+): Promise<string | null> {
+  // La sal se valida antes de resolver la dirección: sin ella no se escribe estado
+  // de cuota ni siquiera cuando el cliente cae en el respaldo global.
+  const signing = requireQuotaSalt(salt);
+  const group = clientAddress(req);
+  if (!group) return null;
+  const digest = await crypto.subtle.digest(
+    "SHA-256",
+    new TextEncoder().encode(signing + ":" + group),
+  );
+  return Array.from(
+    new Uint8Array(digest),
+    (byte) => byte.toString(16).padStart(2, "0"),
+  ).join("");
+}
+// 0 concede la reserva; un valor positivo indica Retry-After en segundos.
+async function reserve(client: string | null): Promise<number> {
+  try {
+    const delay: unknown = await rpc("reservar_busqueda_hibrida_con_reintento", {
+      p_cliente_hash: client,
+    });
+    if (typeof delay !== "number" || !Number.isSafeInteger(delay) || delay < 0)
+      throw new Error("invalid quota response");
+    return delay;
+  } catch (error) {
+    // Compatibilidad de despliegue: solo 404 de la nueva RPC permite usar la
+    // anterior. Nunca repetir una reserva por error transitorio o respuesta inválida.
+    if (!(error instanceof RpcError) || error.status !== 404) throw error;
+    console.error("quota rpc missing", "reservar_busqueda_hibrida_con_reintento");
+  }
+  if (client) {
+    try {
+      const perClient: unknown = await rpc("reservar_busqueda_hibrida_cliente", {
+        p_cliente_hash: client,
+      });
+      if (typeof perClient !== "boolean") throw new Error("invalid quota response");
+      return perClient ? 0 : 60;
+    } catch (error) {
+      if (!(error instanceof RpcError) || error.status !== 404) throw error;
+      console.error("quota rpc missing", "reservar_busqueda_hibrida_cliente");
+    }
+  }
+  const global: unknown = await rpc("reservar_busqueda_hibrida", {});
+  if (typeof global !== "boolean") throw new Error("invalid quota response");
+  return global ? 0 : 60;
 }
 const slugs: Record<string, readonly string[]> = {
   category: [
@@ -44,12 +187,12 @@ const slugs: Record<string, readonly string[]> = {
 };
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS")
-    return new Response(null, { status: 204, headers: cors });
+    return new Response(null, { status: 204, headers: cors(req) });
   if (req.method !== "POST")
-    return reply(405, { error: "method" }, { Allow: "POST, OPTIONS" });
+    return reply(req, 405, { error: "method" }, { Allow: "POST, OPTIONS" });
   try {
     const reader = req.body?.getReader();
-    if (!reader) return reply(400, { error: "body" });
+    if (!reader) return reply(req, 400, { error: "body" });
     const decoder = new TextDecoder();
     let raw = "",
       bytes = 0;
@@ -59,7 +202,7 @@ Deno.serve(async (req) => {
       bytes += value.length;
       if (bytes > 4096) {
         await reader.cancel();
-        return reply(413, { error: "body" });
+        return reply(req, 413, { error: "body" });
       }
       raw += decoder.decode(value, { stream: true });
     }
@@ -68,10 +211,10 @@ Deno.serve(async (req) => {
     try {
       input = JSON.parse(raw);
     } catch {
-      return reply(400, { error: "body" });
+      return reply(req, 400, { error: "body" });
     }
     if (!input || typeof input !== "object" || Array.isArray(input))
-      return reply(400, { error: "body" });
+      return reply(req, 400, { error: "body" });
     if (
       Object.keys(input).some(
         (k) =>
@@ -88,10 +231,10 @@ Deno.serve(async (req) => {
           ].includes(k),
       )
     )
-      return reply(400, { error: "field" });
+      return reply(req, 400, { error: "field" });
     for (const [k, values] of Object.entries(slugs))
       if (input[k] != null && !values.includes(input[k] as string))
-        return reply(400, { error: "filter" });
+        return reply(req, 400, { error: "filter" });
     for (const k of ["minBudget", "maxBudget"])
       if (
         input[k] != null &&
@@ -99,30 +242,33 @@ Deno.serve(async (req) => {
           Number(input[k]) < 0 ||
           Number(input[k]) > 2147483647)
       )
-        return reply(400, { error: "budget" });
+        return reply(req, 400, { error: "budget" });
     if (
       input.minBudget != null &&
       input.maxBudget != null &&
       Number(input.minBudget) > Number(input.maxBudget)
     )
-      return reply(400, { error: "budget" });
+      return reply(req, 400, { error: "budget" });
     if (
       input.query != null &&
       (typeof input.query !== "string" || input.query.length > 300)
     )
-      return reply(400, { error: "query" });
+      return reply(req, 400, { error: "query" });
     if (
       input.limit != null &&
       (!Number.isInteger(input.limit) ||
         Number(input.limit) < 1 ||
         Number(input.limit) > 50)
     )
-      return reply(400, { error: "limit" });
+      return reply(req, 400, { error: "limit" });
     if (input.rankingVersion != null && input.rankingVersion !== 2)
-      return reply(400, { error: "rankingVersion" });
+      return reply(req, 400, { error: "rankingVersion" });
     const rankingV2 = input.rankingVersion === 2;
-    if (!(await rpc("reservar_busqueda_hibrida", {})))
-      return reply(429, { error: "quota" }, { "Retry-After": "60" });
+    const client = await clientHash(req);
+    if (!client) console.error("quota client unresolved");
+    const retryAfter = await reserve(client);
+    if (retryAfter > 0)
+      return reply(req, 429, { error: "quota" }, { "Retry-After": String(retryAfter) });
     const query =
       typeof input.query === "string"
         ? input.query.normalize("NFC").trim()
@@ -170,6 +316,7 @@ Deno.serve(async (req) => {
     if (inferenceFailed && result.modo === "catalogo")
       result.motivo_fallback = "inferencia_no_disponible";
     return reply(
+      req,
       200,
       rankingV2
         ? rankResults(result, { ...input, query }, Number(input.limit ?? 10))
@@ -180,6 +327,6 @@ Deno.serve(async (req) => {
       "hybrid search failed",
       error instanceof Error ? error.message : "unknown",
     );
-    return reply(503, { error: "service_unavailable" });
+    return reply(req, 503, { error: "service_unavailable" });
   }
 });

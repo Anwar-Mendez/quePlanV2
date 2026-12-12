@@ -32,6 +32,8 @@ jobs:
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
@@ -42,8 +44,8 @@ jobs:
           xcrun --sdk iphonesimulator --show-sdk-version
       - name: Instalar dependencias y generar iOS
         env:
-          VITE_SUPABASE_URL: https://trwzekuhympmhtqejwui.supabase.co
-          VITE_SUPABASE_PUBLISHABLE_KEY: sb_publishable_cG-Ym4wEwQ_sZbPlax0dNw_4Pngdhi_
+          VITE_SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL || 'https://trwzekuhympmhtqejwui.supabase.co' }}
+          VITE_SUPABASE_PUBLISHABLE_KEY: ${{ secrets.VITE_SUPABASE_PUBLISHABLE_KEY || 'sb_publishable_cG-Ym4wEwQ_sZbPlax0dNw_4Pngdhi_' }}
         run: |
           npm ci
           if test -f ios/App/App.xcodeproj/project.pbxproj; then

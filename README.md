@@ -126,6 +126,16 @@ npm run preview -- --host 127.0.0.1
 
 Vite imprime la URL de desarrollo. El GPS web requiere HTTPS o localhost. El script de desarrollo escucha en la red local; para limitarlo a la máquina, usa `npm run dev -- --host 127.0.0.1`.
 
+### Pruebas web desde otro dispositivo (LAN)
+
+Si abres la URL de red que imprime Vite desde un teléfono conectado a la misma Wi-Fi, la búsqueda híbrida requiere autorizar el origen exacto del navegador. Por ejemplo, si Vite muestra `http://192.168.1.50:5173/`, el origen es `http://192.168.1.50:5173` (IP y puerto ilustrativos; utiliza los reales que imprime Vite). No basta con que el catálogo REST cargue.
+
+1. En el proyecto Supabase de desarrollo o QA que corresponda a `VITE_SUPABASE_URL`, el operador autorizado añade ese origen a la variable de entorno de Edge Functions `ALLOWED_ORIGINS` (lista separada por comas). Conservar las entradas existentes, si las hay. Usar exactamente esquema, host y puerto, sin ruta ni barra final. Si la IP o el puerto cambian, actualizar la entrada.
+2. Comprobar que la función `buscar-lugares-hibrido` desplegada utiliza la configuración actualizada. En el navegador del teléfono, abrir `/test` y ejecutar la búsqueda híbrida. En herramientas de red verificar que `OPTIONS` incluye `Access-Control-Allow-Origin` con el origen exacto, que permite `POST` y las cabeceras `apikey` y `content-type`, y que el `POST` devuelve una respuesta HTTP accesible (200 para una búsqueda válida con cuota disponible; 429 con `Retry-After` si se agota). Un bloqueo de CORS se ve como fallo de transporte y puede agotar los reintentos de la cola de planes; no es una negativa de cuota.
+3. Retirar únicamente el origen temporal al terminar, preservando los demás. No usar `*`, patrones amplios ni claves de servicio en el cliente. No agregar IP de desarrollo al entorno productivo sin autorización.
+
+Si no se dispone de un operador autorizado, usar el navegador en la propia computadora en `http://localhost:5173` o `http://127.0.0.1:5173`, o una compilación nativa de Capacitor con el origen predeterminado permitido. Para GPS en el navegador móvil, HTTP sobre una IP LAN no es un contexto seguro: utilizar HTTPS con certificado confiable y autorizar también su origen exacto, o probar GPS en la app nativa. Más detalles en [búsqueda híbrida](docs/BUSQUEDA_HIBRIDA.md).
+
 ## API y base de datos
 
 La app consume HTTPS con la cabecera `apikey` de clave publicable. Las peticiones JSON incluyen `Content-Type: application/json`.
@@ -153,9 +163,9 @@ Ejemplo de cuerpo para búsqueda híbrida:
 }
 ```
 
-Respuesta: `modo` (hibrido/catalogo/vacio), `motivo_fallback`, `version_ranking` y `resultados` con datos, similitud, score y razones. El contrato admite hasta 300 caracteres de texto y 4096 bytes de cuerpo. La cuota global actual es 30 solicitudes por minuto y 500 por día UTC; no equivale a un límite por consumidor. Errores relevantes: HTTP 400, 413, 429 y 503. La RPC interna híbrida y las funciones de administración están reservadas al servidor.
+Respuesta: `modo` (hibrido/catalogo/vacio), `motivo_fallback`, `version_ranking` y `resultados` con datos, similitud, score y razones. El contrato admite hasta 300 caracteres de texto y 4096 bytes de cuerpo. La cuota actual es 6 solicitudes por minuto y 60 por día UTC por cliente (hash salado del grupo de red, sin almacenar la IP) con techo global de 30 por minuto y 500 por día UTC; todavía no es un límite por identidad. Errores relevantes: HTTP 400, 413, 429 y 503. La RPC interna híbrida y las funciones de administración están reservadas al servidor.
 
-El catálogo productivo es de lectura para el cliente. No habilitar escrituras públicas para demostrar CRUD. La base usa tablas de lugares, categorías, etiquetas, imágenes, relaciones, perfiles, favoritos, embeddings y colas internas. Las migraciones versionadas **no constituyen por sí solas una reconstrucción completa del esquema histórico**. No ejecutar `db reset` contra producción. Antes de desplegar, contrastar historial, políticas, extensiones y funciones desplegadas; ejecutar los scripts operativos únicamente en el entorno autorizado. Las cuatro migraciones de endurecimiento del 30 de noviembre seguían sin registrarse en producción en la revisión del 1 de diciembre; su despliegue y comprobación quedan pendientes.
+El catálogo productivo es de lectura para el cliente. No habilitar escrituras públicas para demostrar CRUD. El esquema base recuperado incluye las tablas de catálogo, cuentas y embeddings, y las migraciones incrementales añaden las colas internas. La carga del catálogo, la creación del bucket y la programación del cron requieren sus pasos operativos. Reserva `db reset` para entornos desechables. Antes de desplegar, contrasta el historial, las políticas, las extensiones y las funciones desplegadas. Las cuatro migraciones de endurecimiento del 30 de noviembre, las dos del 1 de diciembre y la reserva atómica de cuota del 10 de diciembre siguen pendientes en producción.
 
 ## Pruebas y evidencias
 
@@ -231,9 +241,9 @@ Usar `ios:init` únicamente si la plataforma no existe; en otro caso, sincroniza
 
 ## Seguridad, privacidad y estado de entrega
 
-El MVP no exige iniciar sesión. Se usan RLS, roles de mínimo privilegio para el cliente, validación de entradas, cuota global y tokens de trabajos con caducidad. La ubicación se solicita por acción explícita; el ranking de distancia se calcula en el dispositivo. El centrado por GPS puede comunicar la zona aproximada mediante teselas a OpenStreetMap. El texto libre del Perfil se almacena localmente en la versión integrada y se envía a la Edge Function para inferencia; evitar información personal.
+El MVP no exige iniciar sesión. Se usan RLS, roles de mínimo privilegio para el cliente, validación de entradas, cuota por cliente con techo global, CORS cerrado a orígenes conocidos y tokens de trabajos con caducidad. La ubicación se solicita por acción explícita; el ranking de distancia se calcula en el dispositivo. El centrado por GPS puede comunicar la zona aproximada mediante teselas a OpenStreetMap. El texto libre del Perfil se almacena localmente en la versión integrada y se envía a la Edge Function para inferencia; evitar información personal.
 
-La [auditoría estática del 1 de diciembre](docs/auditorias/2026-12-01/REPORT.md) reportó cero vulnerabilidades confirmadas con su criterio probatorio y seis riesgos pendientes de validar. No equivale a certificación de seguridad. El cierre requiere validar permisos efectivos, retirada del catálogo, cuotas, worker, privacidad GPS y configuración del APK, además de pruebas de regresión y revisión independiente. Ver [riesgos pendientes](docs/auditorias/2026-12-01/NEEDS-VALIDATION.md), [auditoría anterior](docs/auditoria.md) y [seguridad móvil](docs/SEGURIDAD_MOVIL.md) como antecedentes.
+La [auditoría estática del 1 de diciembre](docs/auditorias/2026-12-01/REPORT.md) reportó cero vulnerabilidades confirmadas con su criterio probatorio y seis riesgos pendientes de validar. No equivale a certificación de seguridad. El cierre requiere validar permisos efectivos, retirada del catálogo, cuotas, worker, privacidad GPS y configuración del APK, además de pruebas de regresión y revisión independiente. Ver [riesgos pendientes](docs/auditorias/2026-12-01/NEEDS-VALIDATION.md), [remediación de los hallazgos](docs/auditorias/2026-12-01/REMEDIACION.md), [auditoría anterior](docs/auditoria.md) y [seguridad móvil](docs/SEGURIDAD_MOVIL.md) como antecedentes.
 
 **Entregable de fase 3:** integración de servicios, API REST y persistencia. **Fase 4:** optimización, seguridad, validación y entrega final. El tag académico `v0.8.0-avance3` debe apuntar al commit aprobado de `main` una vez cumplidos los criterios de cierre y QA; no confundirlo con la versión npm `0.1.0` o la versión nativa del APK. Este README no publica ni certifica ese tag.
 

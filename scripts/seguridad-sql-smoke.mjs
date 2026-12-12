@@ -1,0 +1,504 @@
+import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+import test from "node:test";
+import { PGlite } from "@electric-sql/pglite";
+
+const db = new PGlite();
+const sql = async (query) => (await db.exec(query)).flatMap((result) => result.rows ?? []);
+const one = async (query) => (await sql(query))[0];
+const file = (path) => readFile(path, "utf8");
+
+const cuotaPorCliente = await file("supabase/migrations/20261201090000_cuota_busqueda_por_cliente.sql");
+const bucketImagenes = await file("supabase/migrations/20261201091000_endurecer_bucket_imagenes_lugares.sql");
+const atomicQuota = await file("supabase/migrations/20261210195743_asegurar_reserva_atomica_cuotas.sql");
+const retryQuota = await file("supabase/migrations/20261210211500_informar_reintento_cuota_hibrida.sql");
+const verificarCuentas = await file("supabase/scripts/verificar_politicas_cuentas.sql");
+const verificarBucket = await file("supabase/scripts/verificar_bucket_imagenes.sql");
+
+const clienteA = "a".repeat(64);
+const clienteB = "b".repeat(64);
+
+// Esquema mínimo: roles de la Data API, auth.uid() y la cuota global vigente de
+// 20261130023845_busqueda_vectorial_hibrida.sql, que la nueva migración consume.
+await sql(`
+  CREATE ROLE anon; CREATE ROLE authenticated; CREATE ROLE service_role;
+  CREATE SCHEMA auth;
+  CREATE FUNCTION auth.uid() RETURNS uuid LANGUAGE sql STABLE AS $$ SELECT NULL::uuid $$;
+  CREATE SCHEMA storage;
+  CREATE TABLE storage.buckets (
+    id text PRIMARY KEY, public boolean NOT NULL DEFAULT false,
+    file_size_limit bigint, allowed_mime_types text[]
+  );
+  CREATE TABLE storage.objects (
+    id uuid PRIMARY KEY DEFAULT gen_random_uuid(), bucket_id text, name text
+  );
+  CREATE TABLE public.cuota_busqueda_hibrida (
+    id boolean PRIMARY KEY DEFAULT true CHECK (id), minuto timestamptz NOT NULL, dia date NOT NULL,
+    solicitudes_minuto integer NOT NULL, solicitudes_dia integer NOT NULL
+  );
+  ALTER TABLE public.cuota_busqueda_hibrida ENABLE ROW LEVEL SECURITY;
+  GRANT SELECT, INSERT, UPDATE ON public.cuota_busqueda_hibrida TO service_role;
+  CREATE FUNCTION public.reservar_busqueda_hibrida() RETURNS boolean
+  LANGUAGE plpgsql VOLATILE SECURITY INVOKER SET search_path = '' AS $$
+   DECLARE m timestamptz := date_trunc('minute',now()); d date := (now() AT TIME ZONE 'UTC')::date; ok boolean;
+   BEGIN
+    INSERT INTO public.cuota_busqueda_hibrida AS q VALUES(true,m,d,1,1)
+    ON CONFLICT(id) DO UPDATE SET minuto=m,dia=d,
+     solicitudes_minuto=CASE WHEN q.minuto=m THEN q.solicitudes_minuto+1 ELSE 1 END,
+     solicitudes_dia=CASE WHEN q.dia=d THEN q.solicitudes_dia+1 ELSE 1 END
+    WHERE (q.minuto<>m OR q.solicitudes_minuto<30) AND (q.dia<>d OR q.solicitudes_dia<500)
+    RETURNING true INTO ok;
+    RETURN coalesce(ok,false);
+   END; $$;
+  REVOKE ALL ON FUNCTION public.reservar_busqueda_hibrida() FROM PUBLIC, anon, authenticated;
+  GRANT EXECUTE ON FUNCTION public.reservar_busqueda_hibrida() TO service_role;
+`);
+await sql(cuotaPorCliente);
+await sql(atomicQuota);
+await sql(retryQuota);
+
+test("la migración de cuota corta en 6 solicitudes por minuto y cliente", async () => {
+  await sql("BEGIN");
+  try {
+    let concedidas = 0;
+    for (let intento = 0; intento < 8; intento += 1) {
+      const fila = await one(`SELECT public.reservar_busqueda_hibrida_cliente('${clienteA}') AS ok`);
+      if (fila.ok) concedidas += 1;
+    }
+    assert.equal(concedidas, 6);
+    await sql("COMMIT");
+  } catch (error) {
+    await sql("ROLLBACK");
+    throw error;
+  }
+});
+
+test("un cliente agotado no bloquea a otro ni al respaldo global", async () => {
+  const otro = await one(`SELECT public.reservar_busqueda_hibrida_cliente('${clienteB}') AS ok`);
+  assert.equal(otro.ok, true);
+  const sinCliente = await one("SELECT public.reservar_busqueda_hibrida_cliente(NULL) AS ok");
+  assert.equal(sinCliente.ok, true);
+  const hashInvalido = await one(`SELECT public.reservar_busqueda_hibrida_cliente('${"z".repeat(64)}') AS ok`);
+  assert.equal(hashInvalido.ok, true);
+});
+
+test("la migración purga contadores de días anteriores", async () => {
+  await sql(`INSERT INTO public.cuota_busqueda_cliente
+    VALUES ('${"c".repeat(64)}', now(), current_date - 5, 1, 1)`);
+  await one(`SELECT public.reservar_busqueda_hibrida_cliente('${clienteB}') AS ok`);
+  const viejos = await one(
+    "SELECT count(*)::int AS n FROM public.cuota_busqueda_cliente WHERE dia < current_date - 1",
+  );
+  assert.equal(viejos.n, 0);
+});
+
+test("una reserva atrasada no retrocede la ventana ni reinicia el contador", async () => {
+  const atrasado = "d".repeat(64);
+  await sql(`INSERT INTO public.cuota_busqueda_cliente (cliente_hash, minuto, dia, solicitudes_minuto, solicitudes_dia)
+    VALUES ('${atrasado}', date_trunc('minute', now()) + interval '5 minutes', (now() AT TIME ZONE 'UTC')::date, 5, 1)`);
+  const reserva = await one(`SELECT public.reservar_busqueda_hibrida_cliente('${atrasado}') AS ok`);
+  assert.equal(reserva.ok, true);
+  const fila = await one(
+    `SELECT minuto, solicitudes_minuto FROM public.cuota_busqueda_cliente WHERE cliente_hash = '${atrasado}'`,
+  );
+  assert.equal(fila.solicitudes_minuto, 6);
+  assert.ok(new Date(fila.minuto).getTime() > Date.now() + 60000);
+});
+
+test("la cuota por cliente es privada y solo la usa service_role", async () => {
+  const filas = await sql(`
+    SELECT r.rolname,
+           has_function_privilege(r.rolname, 'public.reservar_busqueda_hibrida_cliente(text)', 'EXECUTE') AS exec,
+           has_table_privilege(r.rolname, 'public.cuota_busqueda_cliente', 'SELECT') AS sel
+      FROM (VALUES ('anon'), ('authenticated'), ('service_role')) AS r(rolname)`);
+  const roles = Object.fromEntries(filas.map((fila) => [fila.rolname, fila]));
+  assert.equal(roles.anon.exec, false);
+  assert.equal(roles.authenticated.exec, false);
+  assert.equal(roles.anon.sel, false);
+  assert.equal(roles.service_role.exec, true);
+  assert.equal(roles.service_role.sel, true);
+});
+
+test("la reserva atómica conserva los límites de ambas cuotas", async (t) => {
+  t.beforeEach(async () => {
+    await sql(`BEGIN;
+      DELETE FROM public.cuota_busqueda_cliente;
+      DELETE FROM public.cuota_busqueda_hibrida;
+      INSERT INTO public.cuota_busqueda_hibrida
+      VALUES (true, date_trunc('minute', now()), (now() AT TIME ZONE 'UTC')::date, 10, 100);
+      INSERT INTO public.cuota_busqueda_cliente
+      VALUES ('${clienteA}', date_trunc('minute', now()), (now() AT TIME ZONE 'UTC')::date, 2, 20);
+    `);
+  });
+  t.afterEach(async () => { await sql("ROLLBACK"); });
+
+  await t.test("un rechazo global conserva las filas y los contadores por cliente", async () => {
+    await sql(`UPDATE public.cuota_busqueda_hibrida SET solicitudes_minuto = 30;
+      INSERT INTO public.cuota_busqueda_cliente
+      VALUES ('${"c".repeat(64)}', now(), (now() AT TIME ZONE 'UTC')::date - 5, 1, 1)`);
+    const before = await sql("SELECT * FROM public.cuota_busqueda_cliente ORDER BY cliente_hash");
+    for (const client of [clienteA, clienteB]) {
+      const result = await one(`SELECT public.reservar_busqueda_hibrida_cliente('${client}') AS ok`);
+      assert.equal(result.ok, false);
+    }
+    assert.deepEqual(await sql("SELECT * FROM public.cuota_busqueda_cliente ORDER BY cliente_hash"), before);
+  });
+
+  await t.test("un rechazo por cliente conserva los dos presupuestos", async () => {
+    await sql("UPDATE public.cuota_busqueda_cliente SET solicitudes_dia = 60");
+    const result = await one(`SELECT public.reservar_busqueda_hibrida_cliente('${clienteA}') AS ok`);
+    assert.equal(result.ok, false);
+    assert.deepEqual(await one("SELECT solicitudes_minuto, solicitudes_dia FROM public.cuota_busqueda_hibrida"), {
+      solicitudes_minuto: 10, solicitudes_dia: 100,
+    });
+    assert.deepEqual(await one("SELECT solicitudes_minuto, solicitudes_dia FROM public.cuota_busqueda_cliente"), {
+      solicitudes_minuto: 2, solicitudes_dia: 60,
+    });
+  });
+
+  await t.test("una reserva concedida incrementa ambos contadores una vez", async () => {
+    const result = await one(`SELECT public.reservar_busqueda_hibrida_cliente('${clienteA}') AS ok`);
+    assert.equal(result.ok, true);
+    assert.deepEqual(await one("SELECT solicitudes_minuto, solicitudes_dia FROM public.cuota_busqueda_hibrida"), {
+      solicitudes_minuto: 11, solicitudes_dia: 101,
+    });
+    assert.deepEqual(await one("SELECT solicitudes_minuto, solicitudes_dia FROM public.cuota_busqueda_cliente"), {
+      solicitudes_minuto: 3, solicitudes_dia: 21,
+    });
+  });
+
+  await t.test("RPC de reintento concede y reserva una sola vez", async () => {
+    const result = await one(`SELECT public.reservar_busqueda_hibrida_con_reintento('${clienteA}') AS segundos`);
+    assert.equal(result.segundos, 0);
+    assert.equal((await one("SELECT solicitudes_minuto FROM public.cuota_busqueda_hibrida")).solicitudes_minuto, 11);
+    assert.equal((await one("SELECT solicitudes_minuto FROM public.cuota_busqueda_cliente")).solicitudes_minuto, 3);
+  });
+
+  await t.test("cuota corta devuelve segundos hasta el siguiente minuto sin consumir cuota", async () => {
+    await sql("UPDATE public.cuota_busqueda_cliente SET solicitudes_minuto = 6");
+    const result = await one(`SELECT public.reservar_busqueda_hibrida_con_reintento('${clienteA}') AS segundos`);
+    assert.ok(result.segundos >= 1 && result.segundos <= 60);
+    assert.equal((await one("SELECT solicitudes_minuto FROM public.cuota_busqueda_hibrida")).solicitudes_minuto, 10);
+    assert.equal((await one("SELECT solicitudes_minuto FROM public.cuota_busqueda_cliente")).solicitudes_minuto, 6);
+  });
+
+  await t.test("cuota diaria del cliente espera hasta medianoche UTC aunque la global tenga capacidad", async () => {
+    await sql("UPDATE public.cuota_busqueda_cliente SET solicitudes_dia = 60");
+    const expected = await one("SELECT ceil(extract(epoch FROM ((((now() AT TIME ZONE 'UTC')::date + 1)::timestamp AT TIME ZONE 'UTC') - now())))::int AS segundos");
+    const result = await one(`SELECT public.reservar_busqueda_hibrida_con_reintento('${clienteA}') AS segundos`);
+    assert.equal(result.segundos, expected.segundos);
+    assert.equal((await one("SELECT solicitudes_dia FROM public.cuota_busqueda_hibrida")).solicitudes_dia, 100);
+  });
+
+  await t.test("cuota global diaria prevalece sobre cuota corta, incluso sin cliente", async () => {
+    await sql("UPDATE public.cuota_busqueda_hibrida SET solicitudes_dia = 500; UPDATE public.cuota_busqueda_cliente SET solicitudes_minuto = 6");
+    const expected = await one("SELECT ceil(extract(epoch FROM ((((now() AT TIME ZONE 'UTC')::date + 1)::timestamp AT TIME ZONE 'UTC') - now())))::int AS segundos");
+    for (const input of ["NULL", `'${clienteA}'`]) {
+      const result = await one(`SELECT public.reservar_busqueda_hibrida_con_reintento(${input}) AS segundos`);
+      assert.equal(result.segundos, expected.segundos);
+    }
+    assert.equal((await one("SELECT solicitudes_dia FROM public.cuota_busqueda_hibrida")).solicitudes_dia, 500);
+  });
+
+  await t.test("solo service_role ejecuta la RPC de reintento", async () => {
+    const result = await one("SELECT has_function_privilege('anon', 'public.reservar_busqueda_hibrida_con_reintento(text)', 'EXECUTE') AS anon, has_function_privilege('authenticated', 'public.reservar_busqueda_hibrida_con_reintento(text)', 'EXECUTE') AS authenticated, has_function_privilege('service_role', 'public.reservar_busqueda_hibrida_con_reintento(text)', 'EXECUTE') AS service_role");
+    assert.deepEqual(result, { anon: false, authenticated: false, service_role: true });
+  });
+
+  await t.test("una reserva global atrasada mantiene el minuto y el día más recientes", async () => {
+    await sql(`UPDATE public.cuota_busqueda_hibrida
+      SET minuto = minuto + interval '1 day', dia = dia + 1, solicitudes_minuto = 29, solicitudes_dia = 499`);
+    const windows = await one("SELECT minuto, dia FROM public.cuota_busqueda_hibrida");
+    assert.equal((await one("SELECT public.reservar_busqueda_hibrida() AS ok")).ok, true);
+    assert.equal((await one("SELECT public.reservar_busqueda_hibrida() AS ok")).ok, false);
+    assert.deepEqual(await one("SELECT minuto, dia, solicitudes_minuto, solicitudes_dia FROM public.cuota_busqueda_hibrida"), {
+      ...windows, solicitudes_minuto: 30, solicitudes_dia: 500,
+    });
+  });
+
+  await t.test("la cuota global reinicia sus contadores al avanzar la ventana", async () => {
+    await sql("UPDATE public.cuota_busqueda_hibrida SET minuto = minuto - interval '1 day', dia = dia - 1");
+    assert.equal((await one("SELECT public.reservar_busqueda_hibrida() AS ok")).ok, true);
+    assert.deepEqual(await one("SELECT solicitudes_minuto, solicitudes_dia FROM public.cuota_busqueda_hibrida"), {
+      solicitudes_minuto: 1, solicitudes_dia: 1,
+    });
+  });
+});
+
+await sql(`
+  CREATE TABLE public.perfiles (
+    id uuid PRIMARY KEY
+  );
+  CREATE TABLE public.favoritos (
+    usuario_id uuid REFERENCES public.perfiles(id), lugar_id uuid
+  );
+  ALTER TABLE public.perfiles ENABLE ROW LEVEL SECURITY;
+  ALTER TABLE public.favoritos ENABLE ROW LEVEL SECURITY;
+  REVOKE ALL ON public.perfiles, public.favoritos FROM anon;
+  CREATE POLICY perfiles_propietario ON public.perfiles FOR ALL TO authenticated
+    USING (id = auth.uid()) WITH CHECK (id = auth.uid());
+  CREATE POLICY favoritos_propietario ON public.favoritos FOR ALL TO authenticated
+    USING (usuario_id = auth.uid());
+`);
+
+test("la verificación de cuentas acepta aislamiento por propietario", async () => {
+  await sql(verificarCuentas);
+});
+
+test("la verificación de cuentas detecta privilegios CRUD de tabla y de columna", async (t) => {
+  for (const [tabla, columna] of [["perfiles", "id"], ["favoritos", "usuario_id"]]) {
+    for (const permiso of ["SELECT", "INSERT", "UPDATE"]) {
+      await t.test(`${tabla}: ${permiso} de columna sin permiso de tabla`, async () => {
+        await sql("BEGIN");
+        try {
+          await sql(`GRANT ${permiso} (${columna}) ON public.${tabla} TO anon`);
+          const permisos = await one(`SELECT
+            has_table_privilege('anon', 'public.${tabla}', '${permiso}') AS tabla,
+            has_any_column_privilege('anon', 'public.${tabla}', '${permiso}') AS columna`);
+          assert.deepEqual(permisos, { tabla: false, columna: true });
+          await assert.rejects(() => sql(verificarCuentas),
+            new RegExp(`anon conserva privilegios sobre public\\.${tabla}`));
+        } finally {
+          await sql("ROLLBACK");
+        }
+        await sql(verificarCuentas);
+      });
+    }
+    await t.test(`${tabla}: DELETE de tabla`, async () => {
+      await sql("BEGIN");
+      try {
+        await sql(`GRANT DELETE ON public.${tabla} TO anon`);
+        await assert.rejects(() => sql(verificarCuentas),
+          new RegExp(`anon conserva privilegios sobre public\\.${tabla}`));
+      } finally {
+        await sql("ROLLBACK");
+      }
+      await sql(verificarCuentas);
+    });
+  }
+  await t.test("permiso de columna heredado por anon", async () => {
+    await sql("BEGIN");
+    try {
+      await sql(`CREATE ROLE cuentas_lectura_prueba;
+        GRANT cuentas_lectura_prueba TO anon;
+        GRANT SELECT (id) ON public.perfiles TO cuentas_lectura_prueba`);
+      const permisos = await one(`SELECT
+        has_table_privilege('anon', 'public.perfiles', 'SELECT') AS tabla,
+        has_any_column_privilege('anon', 'public.perfiles', 'SELECT') AS columna`);
+      assert.deepEqual(permisos, { tabla: false, columna: true });
+      await assert.rejects(() => sql(verificarCuentas), /anon conserva privilegios sobre public\.perfiles/);
+    } finally {
+      await sql("ROLLBACK");
+    }
+    await sql(verificarCuentas);
+  });
+});
+
+test("la verificación de cuentas acepta la subconsulta escalar usada en producción", async () => {
+  await sql(`CREATE POLICY perfiles_actualizar_propio ON public.perfiles FOR UPDATE TO authenticated
+      USING (id = (SELECT auth.uid())) WITH CHECK (id = (SELECT auth.uid()));
+    CREATE POLICY favoritos_agregar_propios ON public.favoritos FOR INSERT TO authenticated
+      WITH CHECK ((SELECT auth.uid()) = usuario_id)`);
+  try {
+    await sql(verificarCuentas);
+  } finally {
+    await sql(`DROP POLICY perfiles_actualizar_propio ON public.perfiles;
+      DROP POLICY favoritos_agregar_propios ON public.favoritos`);
+  }
+});
+
+test("la verificación de cuentas califica auth.uid con auth en search_path", async () => {
+  await sql("BEGIN READ ONLY; SET LOCAL search_path TO public, auth");
+  try {
+    await sql(verificarCuentas);
+    assert.equal((await one("SHOW search_path")).search_path, "public, auth");
+  } finally {
+    await sql("ROLLBACK");
+  }
+});
+
+test("la verificación de cuentas rechaza predicados que amplían el acceso", async (t) => {
+  for (const [caso, predicado] of [
+    ["disyunción", "usuario_id = auth.uid() OR true"],
+    ["desigualdad", "usuario_id <> auth.uid()"],
+    ["otra columna", "lugar_id = auth.uid()"],
+  ]) {
+    await t.test(caso, async () => {
+      await sql(`CREATE POLICY favoritos_ampliado ON public.favoritos FOR SELECT TO authenticated USING (${predicado})`);
+      try {
+        await assert.rejects(() => sql(verificarCuentas), /favoritos_ampliado.*no acota el propietario en USING/);
+      } finally {
+        await sql("DROP POLICY favoritos_ampliado ON public.favoritos");
+      }
+    });
+  }
+});
+
+test("la verificación de cuentas rechaza una política sin propietario", async () => {
+  await sql("CREATE POLICY favoritos_abierto ON public.favoritos FOR SELECT TO authenticated USING (true)");
+  await assert.rejects(() => sql(verificarCuentas), /no acota el propietario/);
+  await sql("DROP POLICY favoritos_abierto ON public.favoritos");
+});
+
+test("la verificación de cuentas rechaza mencionar auth.uid() sin compararlo", async () => {
+  await sql(`CREATE POLICY favoritos_solo_sesion ON public.favoritos FOR SELECT TO authenticated
+    USING (auth.uid() IS NOT NULL)`);
+  await assert.rejects(() => sql(verificarCuentas), /no acota el propietario en USING/);
+  await sql("DROP POLICY favoritos_solo_sesion ON public.favoritos");
+});
+
+test("la verificación de cuentas rechaza un USING abierto con WITH CHECK correcto", async () => {
+  await sql(`CREATE POLICY favoritos_ampliado ON public.favoritos FOR ALL TO authenticated
+    USING (true) WITH CHECK (usuario_id = auth.uid())`);
+  await assert.rejects(() => sql(verificarCuentas), /no acota el propietario en USING/);
+  await sql("DROP POLICY favoritos_ampliado ON public.favoritos");
+});
+
+test("la verificación de cuentas rechaza un INSERT sin propietario y acepta el correcto", async () => {
+  await sql("CREATE POLICY favoritos_alta ON public.favoritos FOR INSERT TO authenticated WITH CHECK (true)");
+  await assert.rejects(() => sql(verificarCuentas), /no acota el propietario en WITH CHECK para INSERT/);
+  await sql("DROP POLICY favoritos_alta ON public.favoritos");
+  await sql(`CREATE POLICY favoritos_alta ON public.favoritos FOR INSERT TO authenticated
+    WITH CHECK (usuario_id = auth.uid())`);
+  await sql(verificarCuentas);
+  await sql("DROP POLICY favoritos_alta ON public.favoritos");
+});
+
+test("la verificación de cuentas rechaza RLS deshabilitada", async () => {
+  await sql("ALTER TABLE public.favoritos DISABLE ROW LEVEL SECURITY");
+  await assert.rejects(() => sql(verificarCuentas), /RLS deshabilitada/);
+  await sql("ALTER TABLE public.favoritos ENABLE ROW LEVEL SECURITY");
+});
+
+// Los verificadores son comprobaciones de configuración, así que el aislamiento se
+// comprueba además ejecutando consultas con el rol y el usuario de cada cliente.
+await sql(`
+  GRANT USAGE ON SCHEMA public TO authenticated;
+  GRANT SELECT, INSERT, UPDATE, DELETE ON public.perfiles, public.favoritos TO authenticated;
+  CREATE OR REPLACE FUNCTION auth.uid() RETURNS uuid LANGUAGE sql STABLE AS $$
+    SELECT nullif(current_setting('request.jwt.claim.sub', true), '')::uuid
+  $$;
+`);
+
+test("el aislamiento por propietario se sostiene con dos usuarios distintos", async () => {
+  const usuarioA = "11111111-1111-1111-1111-111111111111";
+  const usuarioB = "22222222-2222-2222-2222-222222222222";
+  try {
+    await sql(`SET request.jwt.claim.sub = '${usuarioA}'; SET ROLE authenticated;
+      INSERT INTO public.perfiles (id) VALUES ('${usuarioA}')`);
+    const propios = await one("SELECT count(*)::int AS n FROM public.perfiles");
+    assert.equal(propios.n, 1);
+    await sql(`SET request.jwt.claim.sub = '${usuarioB}'`);
+    const ajenos = await one("SELECT count(*)::int AS n FROM public.perfiles");
+    assert.equal(ajenos.n, 0);
+  } finally {
+    await sql("RESET ROLE");
+  }
+});
+
+await sql(`
+  INSERT INTO storage.buckets (id, public) VALUES ('imagenes-lugares', true);
+  CREATE POLICY objetos_lectura ON storage.objects FOR SELECT TO anon USING (bucket_id = 'imagenes-lugares');
+`);
+
+test("la verificación del bucket rechaza un límite de tamaño ausente", async () => {
+  await assert.rejects(() => sql(verificarBucket), /5 MB/);
+});
+
+test("la migración del bucket fija tamaño y tipos de imagen", async () => {
+  await sql(bucketImagenes);
+  await sql(verificarBucket);
+  const bucket = await one("SELECT allowed_mime_types FROM storage.buckets WHERE id = 'imagenes-lugares'");
+  assert.deepEqual([...bucket.allowed_mime_types], ["image/jpeg", "image/png", "image/webp"]);
+});
+
+test("la verificación del bucket rechaza tipos distintos de JPEG, PNG y WebP", async () => {
+  await sql(`UPDATE storage.buckets SET allowed_mime_types = ARRAY['image/jpeg', 'image/svg+xml']
+    WHERE id = 'imagenes-lugares'`);
+  await assert.rejects(() => sql(verificarBucket), /exactamente image\/jpeg, image\/png e image\/webp/);
+  await sql(`UPDATE storage.buckets SET allowed_mime_types = ARRAY['image/jpeg', 'image/png', 'image/webp']
+    WHERE id = 'imagenes-lugares'`);
+});
+
+test("la verificación del bucket rechaza escritura sin acotar el bucket", async () => {
+  await sql("CREATE POLICY objetos_escritura_abierta ON storage.objects FOR INSERT TO anon WITH CHECK (true)");
+  await assert.rejects(() => sql(verificarBucket), /permite escritura de clientes/);
+  await sql("DROP POLICY objetos_escritura_abierta ON storage.objects");
+});
+
+test("la verificación del bucket acepta escritura acotada a otro bucket", async () => {
+  await sql(`CREATE POLICY objetos_escritura_otro ON storage.objects FOR INSERT TO anon
+    WITH CHECK (bucket_id = 'otros')`);
+  await sql(verificarBucket);
+  await sql("DROP POLICY objetos_escritura_otro ON storage.objects");
+});
+
+test("la verificación del bucket rechaza una disyunción que amplía el alcance", async () => {
+  await sql(`CREATE POLICY objetos_escritura_ampliada ON storage.objects FOR INSERT TO anon
+    WITH CHECK (bucket_id = 'otros' OR true)`);
+  await assert.rejects(() => sql(verificarBucket), /permite escritura de clientes/);
+  await sql("DROP POLICY objetos_escritura_ampliada ON storage.objects");
+});
+
+test("la verificación del bucket rechaza cláusulas sin restricción positiva al bucket", async (t) => {
+  const policies = [
+    ["la igualdad negada", "FOR INSERT TO anon WITH CHECK (NOT (bucket_id = 'otros'))", "WITH CHECK"],
+    ["la fila existente sin acotar", "FOR UPDATE TO authenticated USING (bucket_id IS NOT NULL) WITH CHECK (bucket_id = 'otros')", "USING"],
+    ["la fila nueva sin acotar", "FOR UPDATE TO authenticated USING (bucket_id = 'otros') WITH CHECK (bucket_id IS NOT NULL)", "WITH CHECK"],
+    ["la política ALL sin USING", "FOR ALL TO public WITH CHECK (bucket_id = 'otros')", "USING"],
+  ];
+
+  for (const [name, policy, clause] of policies) {
+    await t.test(name, async () => {
+      await sql(`CREATE POLICY objetos_alcance_inseguro ON storage.objects ${policy}`);
+      try {
+        await assert.rejects(() => sql(verificarBucket), new RegExp(`objetos_alcance_inseguro.*${clause}`));
+      } finally {
+        await sql("DROP POLICY objetos_alcance_inseguro ON storage.objects");
+      }
+    });
+  }
+});
+
+test("la verificación del bucket acepta cláusulas acotadas a otros buckets", async () => {
+  await sql(`
+    CREATE POLICY objetos_mover_entre_otros ON storage.objects FOR UPDATE TO authenticated
+      USING ('otros' = bucket_id) WITH CHECK (bucket_id = 'archivos');
+    CREATE POLICY objetos_archivo ON storage.objects FOR ALL TO authenticated
+      USING (bucket_id = 'imagenes-lugares-archivo');
+  `);
+  try {
+    await sql(verificarBucket);
+  } finally {
+    await sql(`
+      DROP POLICY objetos_mover_entre_otros ON storage.objects;
+      DROP POLICY objetos_archivo ON storage.objects;
+    `);
+  }
+});
+
+test("la verificación del bucket alcanza los roles heredados por authenticated", async () => {
+  await sql("CREATE ROLE storage_writer; GRANT storage_writer TO authenticated");
+  try {
+    await sql(`CREATE POLICY objetos_escritura_heredada ON storage.objects FOR INSERT TO storage_writer
+      WITH CHECK (true)`);
+    await assert.rejects(() => sql(verificarBucket), /permite escritura de clientes/);
+    await sql("DROP POLICY objetos_escritura_heredada ON storage.objects");
+    await sql(`CREATE POLICY objetos_escritura_heredada ON storage.objects FOR INSERT TO storage_writer
+      WITH CHECK (bucket_id = 'otros')`);
+    await sql(verificarBucket);
+  } finally {
+    await sql("DROP POLICY IF EXISTS objetos_escritura_heredada ON storage.objects");
+    await sql("DROP ROLE IF EXISTS storage_writer");
+  }
+});
+
+test("la verificación del bucket rechaza escritura de clientes", async () => {
+  await sql(`CREATE POLICY objetos_escritura ON storage.objects FOR INSERT TO anon
+    WITH CHECK (bucket_id = 'imagenes-lugares')`);
+  await assert.rejects(() => sql(verificarBucket), /permite escritura de clientes/);
+});
+
+test.after(async () => {
+  await db.close();
+});
