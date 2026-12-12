@@ -1,5 +1,6 @@
 -- Verificación de solo lectura del aislamiento por propietario en cuentas.
--- Falla con excepción si RLS está deshabilitada, si anon conserva privilegios o si
+-- Falla con excepción si RLS está deshabilitada, si anon conserva privilegios
+-- CRUD de tabla o de columna, o si
 -- alguna política de perfiles/favoritos no acota el propietario con auth.uid() en
 -- cada comando que cubre.
 -- Comprueba que el predicado completo sea una igualdad entre la columna de
@@ -39,7 +40,10 @@ BEGIN
       RAISE EXCEPTION 'RLS deshabilitada en public.%', t;
     END IF;
 
-    IF has_table_privilege('anon', 'public.' || t, 'SELECT,INSERT,UPDATE,DELETE') THEN
+    -- Los privilegios de columna no aparecen en has_table_privilege. Comprobar
+    -- ambos niveles, incluidos los permisos efectivos heredados por anon.
+    IF has_table_privilege('anon', 'public.' || t, 'SELECT,INSERT,UPDATE,DELETE')
+       OR has_any_column_privilege('anon', 'public.' || t, 'SELECT,INSERT,UPDATE') THEN
       RAISE EXCEPTION 'anon conserva privilegios sobre public.%', t;
     END IF;
 
@@ -72,7 +76,7 @@ BEGIN
       END IF;
     END LOOP;
 
-    RAISE NOTICE 'public.%: RLS activa, % políticas con propietario acotado por comando, anon sin privilegios', t, n;
+    RAISE NOTICE 'public.%: RLS activa, % políticas con propietario acotado por comando, anon sin privilegios CRUD de tabla ni columna', t, n;
   END LOOP;
 
   PERFORM pg_catalog.set_config('search_path', ruta_busqueda, true);

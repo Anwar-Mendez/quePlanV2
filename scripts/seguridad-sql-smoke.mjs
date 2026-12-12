@@ -245,6 +245,55 @@ test("la verificación de cuentas acepta aislamiento por propietario", async () 
   await sql(verificarCuentas);
 });
 
+test("la verificación de cuentas detecta privilegios CRUD de tabla y de columna", async (t) => {
+  for (const [tabla, columna] of [["perfiles", "id"], ["favoritos", "usuario_id"]]) {
+    for (const permiso of ["SELECT", "INSERT", "UPDATE"]) {
+      await t.test(`${tabla}: ${permiso} de columna sin permiso de tabla`, async () => {
+        await sql("BEGIN");
+        try {
+          await sql(`GRANT ${permiso} (${columna}) ON public.${tabla} TO anon`);
+          const permisos = await one(`SELECT
+            has_table_privilege('anon', 'public.${tabla}', '${permiso}') AS tabla,
+            has_any_column_privilege('anon', 'public.${tabla}', '${permiso}') AS columna`);
+          assert.deepEqual(permisos, { tabla: false, columna: true });
+          await assert.rejects(() => sql(verificarCuentas),
+            new RegExp(`anon conserva privilegios sobre public\\.${tabla}`));
+        } finally {
+          await sql("ROLLBACK");
+        }
+        await sql(verificarCuentas);
+      });
+    }
+    await t.test(`${tabla}: DELETE de tabla`, async () => {
+      await sql("BEGIN");
+      try {
+        await sql(`GRANT DELETE ON public.${tabla} TO anon`);
+        await assert.rejects(() => sql(verificarCuentas),
+          new RegExp(`anon conserva privilegios sobre public\\.${tabla}`));
+      } finally {
+        await sql("ROLLBACK");
+      }
+      await sql(verificarCuentas);
+    });
+  }
+  await t.test("permiso de columna heredado por anon", async () => {
+    await sql("BEGIN");
+    try {
+      await sql(`CREATE ROLE cuentas_lectura_prueba;
+        GRANT cuentas_lectura_prueba TO anon;
+        GRANT SELECT (id) ON public.perfiles TO cuentas_lectura_prueba`);
+      const permisos = await one(`SELECT
+        has_table_privilege('anon', 'public.perfiles', 'SELECT') AS tabla,
+        has_any_column_privilege('anon', 'public.perfiles', 'SELECT') AS columna`);
+      assert.deepEqual(permisos, { tabla: false, columna: true });
+      await assert.rejects(() => sql(verificarCuentas), /anon conserva privilegios sobre public\.perfiles/);
+    } finally {
+      await sql("ROLLBACK");
+    }
+    await sql(verificarCuentas);
+  });
+});
+
 test("la verificación de cuentas acepta la subconsulta escalar usada en producción", async () => {
   await sql(`CREATE POLICY perfiles_actualizar_propio ON public.perfiles FOR UPDATE TO authenticated
       USING (id = (SELECT auth.uid())) WITH CHECK (id = (SELECT auth.uid()));
