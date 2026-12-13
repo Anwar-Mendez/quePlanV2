@@ -1,6 +1,6 @@
 import type { CatalogFilters } from './catalog.service';
 import { HybridSearchError, type HybridResult } from './hybrid-search.service';
-import { MAX_ATTEMPTS, MAX_REQUESTS, PLAN_TTL, normalizePlan, restorePlans, type PendingPlan, type StoredPlans } from './offline-plan-state';
+import { MAX_ATTEMPTS, MAX_REQUESTS, PLAN_TTL, normalizePlan, restorePlans, type PendingPlan, type PlanResult, type StoredPlans } from './offline-plan-state';
 
 interface QueueDependencies {
   load(): Promise<string | null>;
@@ -9,6 +9,7 @@ interface QueueDependencies {
 }
 
 const backoff = [5000, 15000, 60000, 120000];
+const storageFailure = 'No se pudo acceder al almacenamiento de planes. Revisa el espacio disponible.';
 
 export class OfflinePlanQueue {
   private state: StoredPlans = { version: 1, requests: [], results: [] };
@@ -19,6 +20,7 @@ export class OfflinePlanQueue {
   private operations: Promise<void> = Promise.resolve();
   private loaded = false;
   private running = false;
+  private delivered?: PlanResult | PendingPlan;
   private timer?: ReturnType<typeof setTimeout>;
 
   constructor(private readonly io: QueueDependencies) {}
@@ -108,6 +110,8 @@ export class OfflinePlanQueue {
   }
 
   private async take() {
+    // La respuesta ya recibida se guarda antes de que la cola pueda volver a enviar.
+    await this.saveDelivery();
     const pending = this.connected && this.state.requests.find(r => r.status === 'pending' && r.nextAttemptAt <= Date.now());
     if (!pending) return null;
     const sending: PendingPlan = { ...pending, status: 'sending', attempts: pending.attempts + 1 };
@@ -118,9 +122,9 @@ export class OfflinePlanQueue {
   private async deliver(request: PendingPlan) {
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(new DOMException('Tiempo agotado', 'TimeoutError')), 60000);
-    let result: HybridResult;
     try {
-      result = await this.io.send(request.filters, controller.signal);
+      const result = await this.io.send(request.filters, controller.signal);
+      this.delivered = { requestId: request.requestId, filters: request.filters, result, createdAt: Date.now() };
     } catch (error) {
       const failure = error instanceof HybridSearchError ? error : null;
       // Un 429 aplaza la solicitud: no es un fallo de transporte ni consume
@@ -131,19 +135,37 @@ export class OfflinePlanQueue {
         ? Math.max(60000, failure?.retryAfterMs ?? 0)
         : Math.max(backoff[Math.min(request.attempts - 1, backoff.length - 1)] + Math.random() * 1000,
           failure?.retryAfterMs ?? 0);
-      await this.serialize(() => this.replace({ ...request, status: retry ? 'pending' : 'failed',
+      this.delivered = {
+        ...request,
+        status: retry ? 'pending' : 'failed',
         attempts: quotaDeferred ? request.attempts - 1 : request.attempts,
-        error: failure?.message ?? 'No se pudo enviar el plan.', nextAttemptAt: Date.now() + Math.ceil(delay) }));
-      return;
-    } finally { clearTimeout(timeout); }
+        error: failure?.message ?? 'No se pudo enviar el plan.',
+        nextAttemptAt: Date.now() + Math.ceil(delay),
+      };
+    } finally {
+      clearTimeout(timeout);
+    }
+  }
 
-    await this.serialize(async () => {
-      if (!this.state.requests.some(r => r.requestId === request.requestId)) return;
-      const latest = { requestId: request.requestId, filters: request.filters, result, createdAt: Date.now() };
-      const previous = this.state.results.filter(r => JSON.stringify(r.filters) !== JSON.stringify(request.filters));
-      await this.commit({ ...this.state, requests: this.state.requests.filter(r => r.requestId !== request.requestId),
-        results: [latest, ...previous].slice(0, MAX_REQUESTS) });
-    });
+  private async saveDelivery() {
+    const delivery = this.delivered;
+    if (!delivery) return;
+
+    if (this.state.requests.some(request => request.requestId === delivery.requestId)) {
+      if ('result' in delivery) {
+        const requests = this.state.requests.filter(request => request.requestId !== delivery.requestId);
+        const previous = this.state.results.filter(result =>
+          JSON.stringify(result.filters) !== JSON.stringify(delivery.filters));
+        await this.commit({ ...this.state, requests, results: [delivery, ...previous].slice(0, MAX_REQUESTS) });
+      } else {
+        await this.replace(delivery);
+      }
+    }
+    this.delivered = undefined;
+    if (this.notice === storageFailure) {
+      this.notice = null;
+      this.publish();
+    }
   }
 
   private schedule() {
@@ -168,8 +190,8 @@ export class OfflinePlanQueue {
       while ((request = await this.serialize(() => this.take()))) await this.deliver(request);
       this.schedule();
     } catch {
-      this.loaded = false;
-      this.report('No se pudo acceder al almacenamiento de planes. Revisa el espacio disponible.');
+      if (!this.delivered) this.loaded = false;
+      this.report(storageFailure);
       this.timer = setTimeout(() => this.wake(), 60000);
     } finally { this.running = false; }
   }

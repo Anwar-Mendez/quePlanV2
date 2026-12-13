@@ -1,7 +1,4 @@
 import type { Category } from './category';
-import type { Review } from './review';
-
-export type PlaceIllustration = 'warm' | 'cool' | 'green';
 
 /** Registro de la tabla `public.lugares`. */
 export interface Place {
@@ -27,20 +24,12 @@ export type PlaceSummary = Pick<Place, 'id' | 'nombre' | 'ubicacion' | 'precio_m
   imagenes_lugar?: { ruta_storage: string; es_portada: boolean; orden: number }[];
 };
 
-export interface PlaceCatalog {
+export interface PlaceCardData {
   id: string;
   name: string;
   category: string;
   description: string;
-  tags: string;
-  rating: number;
-  reviews: number;
-  distanceKm: number;
-  illustration: PlaceIllustration;
-  headline: string;
-  longDescription: string;
-  chips: string[];
-  /** Imágenes dummy del carrusel (máximo 8). */
-  gallery: PlaceIllustration[];
-  reviewsList: Review[];
+  address: string;
+  imageUrl: string | null;
+  priceLabel: string;
 }

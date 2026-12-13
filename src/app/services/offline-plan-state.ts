@@ -1,5 +1,6 @@
 import type { CatalogFilters } from './catalog.service';
-import { CATALOG_CATEGORIES } from '../data/catalog-options';
+import { CATALOG_AUDIENCES, CATALOG_CATEGORIES, CATALOG_COMPANIONS, CATALOG_INTENTIONS } from '../data/catalog-options';
+import { isRecord, UUID_PATTERN } from '../data/catalog-validation';
 import { isHybridResult, type HybridResult } from './hybrid-search.service';
 
 export const PLAN_TTL = 24 * 60 * 60 * 1000;
@@ -23,22 +24,21 @@ export interface StoredPlans {
   results: PlanResult[];
 }
 
-const isObject = (value: unknown): value is Record<string, unknown> =>
-  typeof value === 'object' && value !== null && !Array.isArray(value);
 const isUint = (value: unknown): value is number =>
   typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
 const uuid = (value: unknown): value is string =>
-  typeof value === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value);
+  typeof value === 'string' && UUID_PATTERN.test(value);
 const fresh = (value: unknown, now: number): value is number =>
   isUint(value) && value <= now && now - value < PLAN_TTL;
 
 export function normalizePlan(value: unknown): CatalogFilters | null {
-  if (!isObject(value)) return null;
-  const { audience, company, intention, category, minBudget, maxBudget } = value;
-  if (Object.keys(value).some(key => !['audience','company','intention','category','minBudget','maxBudget'].includes(key)) ||
-      (audience !== 'residente' && audience !== 'turista') ||
-      typeof company !== 'string' || !['pareja','amigos','solo','familia'].includes(company) ||
-      typeof intention !== 'string' || !['comer-conversar','relajarse','crear-aprender','explorar'].includes(intention) ||
+  if (!isRecord(value)) return null;
+  const { company, intention, category, minBudget, maxBudget } = value;
+  const audience = CATALOG_AUDIENCES.find(([slug]) => slug === value.audience)?.[0];
+  if (Object.keys(value).some(key => !['audience', 'company', 'intention', 'category', 'minBudget', 'maxBudget'].includes(key)) ||
+      !audience ||
+      typeof company !== 'string' || !CATALOG_COMPANIONS.some(([slug]) => slug === company) ||
+      typeof intention !== 'string' || !CATALOG_INTENTIONS.some(([slug]) => slug === intention) ||
       (category !== undefined && (typeof category !== 'string' || !CATALOG_CATEGORIES.some(([slug]) => slug === category))) ||
       (minBudget !== undefined && (!isUint(minBudget) || minBudget > 2147483647)) ||
       (maxBudget !== undefined && (!isUint(maxBudget) || maxBudget > 2147483647)) ||
@@ -52,10 +52,10 @@ export function restorePlans(raw: string | null, now = Date.now()) {
   if (raw === null) return { state, discarded };
   try {
     const data: unknown = JSON.parse(raw);
-    if (!isObject(data) || data.version !== 1 || !Array.isArray(data.requests)) return { state, discarded: true };
+    if (!isRecord(data) || data.version !== 1 || !Array.isArray(data.requests)) return { state, discarded: true };
     for (const row of data.requests) {
-      const filters = isObject(row) && normalizePlan(row.filters);
-      if (!isObject(row) || !filters || !uuid(row.requestId) || !fresh(row.createdAt, now) ||
+      const filters = isRecord(row) && normalizePlan(row.filters);
+      if (!isRecord(row) || !filters || !uuid(row.requestId) || !fresh(row.createdAt, now) ||
           !isUint(row.attempts) || row.attempts > MAX_ATTEMPTS || !isUint(row.nextAttemptAt) ||
           !['pending','sending','failed'].includes(String(row.status)) ||
           state.requests.length >= MAX_REQUESTS || state.requests.some(item => item.requestId === row.requestId)) {
@@ -71,8 +71,8 @@ export function restorePlans(raw: string | null, now = Date.now()) {
     }
     if (!Array.isArray(data.results)) discarded = true;
     for (const last of Array.isArray(data.results) ? data.results : []) {
-      const filters = isObject(last) && normalizePlan(last.filters);
-      if (isObject(last) && filters && uuid(last.requestId) && fresh(last.createdAt, now) &&
+      const filters = isRecord(last) && normalizePlan(last.filters);
+      if (isRecord(last) && filters && uuid(last.requestId) && fresh(last.createdAt, now) &&
           isHybridResult(last.result, 3) && state.results.length < MAX_REQUESTS) {
         state.results.push({ requestId: last.requestId, filters, createdAt: last.createdAt, result: last.result });
       } else discarded = true;

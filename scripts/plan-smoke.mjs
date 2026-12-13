@@ -60,7 +60,7 @@ const browser = await chromium.launch(executablePath ? { executablePath } : {});
 after(() => browser.close());
 
 /** `hybrid`: 'ok' | 'quota' | 'fail'. */
-async function openPlan(t, { preferences = DEFAULT_PREFERENCES, hybrid = 'ok', failCatalog = false } = {}) {
+async function openPlan(t, { preferences = DEFAULT_PREFERENCES, hybrid = 'ok', failCatalog = false, pending } = {}) {
   const page = await browser.newPage({ viewport: { width: 393, height: 852 } });
   t.after(() => page.close());
   page.setDefaultTimeout(8000);
@@ -76,6 +76,7 @@ async function openPlan(t, { preferences = DEFAULT_PREFERENCES, hybrid = 'ok', f
   await page.route('**/functions/v1/buscar-lugares-hibrido', route => {
     const body = route.request().postDataJSON();
     hybridRequests.push(body);
+    if (pending === 'hybrid') return;
     if (state.hybrid === 'quota') return route.fulfill({ status: 429, json: { error: 'quota' } });
     if (state.hybrid === 'fail') return route.fulfill({ status: 503, json: { error: 'service_unavailable' } });
     const resultados = filterLikeV2(body).slice(0, body.limit).map(place => ({
@@ -91,6 +92,7 @@ async function openPlan(t, { preferences = DEFAULT_PREFERENCES, hybrid = 'ok', f
   await page.route('**/rest/v1/rpc/buscar_lugares_v2', route => {
     const body = route.request().postDataJSON();
     catalogRequests.push(body);
+    if (pending === 'catalog') return;
     if (state.failCatalog) return route.fulfill({ status: 503, json: { message: 'caído' } });
     return route.fulfill({
       json: filterLikeV2({
@@ -106,7 +108,12 @@ async function openPlan(t, { preferences = DEFAULT_PREFERENCES, hybrid = 'ok', f
 
   await page.route('**/storage/v1/object/public/imagenes-lugares/**', route =>
     route.fulfill({ contentType: 'image/png', body: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aG1sAAAAASUVORK5CYII=', 'base64') }));
+  if (pending) await page.clock.install();
+  const available = pending && page.waitForResponse(response => response.url().endsWith(
+    pending === 'hybrid' ? '/buscar_lugares_v2' : '/buscar-lugares-hibrido',
+  ));
   await page.goto(`${PREVIEW_URL}/plan`, { waitUntil: 'domcontentloaded' });
+  if (available) await available;
   return { page, errors, hybridRequests, catalogRequests, state };
 }
 
@@ -178,6 +185,20 @@ test('Sin cuota híbrida, Plan usa el catálogo V2 con motivos verificables', as
   await assertNoLocalData(page);
   await mkdir('artifacts', { recursive: true });
   await page.screenshot({ path: 'artifacts/plan-respaldo-v2.png', fullPage: true });
+});
+
+test('Plan muestra la respuesta disponible cuando la otra consulta se queda pendiente', async t => {
+  for (const [pending, expected] of [
+    ['hybrid', '3 opción(es) del catálogo, sin similitud vectorial'],
+    ['catalog', '3 recomendación(es) según tu contexto'],
+  ]) {
+    const { page, hybridRequests, catalogRequests } = await openPlan(t, { pending });
+    await page.getByText('Buscando lugares para tu plan…').waitFor();
+    await page.clock.fastForward(11_000);
+    await page.getByText(expected, { exact: true }).waitFor({ timeout: 3000 });
+    assert.equal(hybridRequests.length, 1);
+    assert.equal(catalogRequests.length, 1);
+  }
 });
 
 test('Si fallan híbrida y catálogo hay alerta y Reintentar recupera', async t => {

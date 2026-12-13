@@ -22,6 +22,7 @@ export interface PlanRecommendations {
 }
 
 const RECOMMENDATION_LIMIT = 3;
+const PLAN_REQUEST_TIMEOUT_MS = 10_000;
 
 function labelFor(options: ReadonlyArray<readonly [string, string]>, slug: string | undefined): string | null {
   return options.find(([value]) => value === slug)?.[1] ?? null;
@@ -80,10 +81,6 @@ function catalogFallback(places: CatalogPlace[], filters: CatalogFilters): Hybri
   };
 }
 
-function isAbort(reason: unknown, signal?: AbortSignal): boolean {
-  return signal?.aborted === true || (reason instanceof Error && reason.name === 'AbortError');
-}
-
 /**
  * Plan: búsqueda híbrida (ranking V2 con motivos) y catálogo V2 en paralelo.
  * El texto libre solo va a la híbrida: `searchCatalog` lo filtraría en local y vaciaría el pool
@@ -96,13 +93,23 @@ export async function loadPlanRecommendations(
   signal?: AbortSignal,
   location?: DeviceLocation | null,
 ): Promise<PlanRecommendations> {
+  signal?.throwIfAborted();
   const { query: _query, ...structured } = filters;
+  const controller = new AbortController();
+  const cancel = () => controller.abort(signal?.reason);
+  signal?.addEventListener('abort', cancel, { once: true });
+  const timeout = setTimeout(() => {
+    controller.abort(new DOMException('La búsqueda agotó el tiempo de espera.', 'TimeoutError'));
+  }, PLAN_REQUEST_TIMEOUT_MS);
   const [hybrid, catalog] = await Promise.allSettled([
-    searchHybrid(filters, location ? 50 : RECOMMENDATION_LIMIT, signal),
-    searchCatalog(structured, signal),
-  ]);
+    searchHybrid(filters, location ? 50 : RECOMMENDATION_LIMIT, controller.signal),
+    searchCatalog(structured, controller.signal),
+  ]).finally(() => {
+    clearTimeout(timeout);
+    signal?.removeEventListener('abort', cancel);
+  });
 
-  if (signal?.aborted) throw new DOMException('Búsqueda cancelada.', 'AbortError');
+  signal?.throwIfAborted();
 
   if (hybrid.status === 'fulfilled') {
     const pool: CatalogPlace[] = catalog.status === 'fulfilled' ? catalog.value : hybrid.value.resultados;
@@ -118,6 +125,6 @@ export async function loadPlanRecommendations(
     const resultados = rankByProximity(candidates, location, filters.query).slice(0, RECOMMENDATION_LIMIT);
     return { recommendations: { ...catalogFallback(catalog.value, filters), resultados }, pool: catalog.value };
   }
-  if (isAbort(catalog.reason, signal)) throw catalog.reason;
+  if (controller.signal.aborted) throw controller.signal.reason;
   throw catalog.reason instanceof Error ? catalog.reason : new Error('No se pudieron cargar tus recomendaciones.');
 }

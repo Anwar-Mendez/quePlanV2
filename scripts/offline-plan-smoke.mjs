@@ -3,7 +3,10 @@ import { test } from 'node:test';
 import { createServer } from 'vite';
 
 test('Cola offline: persistencia, reconexión, reintentos y vencimiento', async t => {
-  const vite = await createServer({ server: { middlewareMode: true, ws: false, watch: null, hmr: false } });
+  const vite = await createServer({
+    server: { middlewareMode: true, ws: false, watch: null, hmr: false },
+    optimizeDeps: { noDiscovery: true },
+  });
   t.after(() => vite.close());
   const { OfflinePlanQueue } = await vite.ssrLoadModule('/src/app/services/offline-plan-queue.ts');
   const { restorePlans, PLAN_TTL } = await vite.ssrLoadModule('/src/app/services/offline-plan-state.ts');
@@ -74,7 +77,10 @@ test('Cola offline: persistencia, reconexión, reintentos y vencimiento', async 
 });
 
 test('Cuota diaria: el plan sobrevive al quinto envío y al reinicio hasta Retry-After', async t => {
-  const vite = await createServer({ server: { middlewareMode: true, ws: false, watch: null, hmr: false } });
+  const vite = await createServer({
+    server: { middlewareMode: true, ws: false, watch: null, hmr: false },
+    optimizeDeps: { noDiscovery: true },
+  });
   t.after(() => vite.close());
   const { OfflinePlanQueue } = await vite.ssrLoadModule('/src/app/services/offline-plan-queue.ts');
   const { HybridSearchError } = await vite.ssrLoadModule('/src/app/services/hybrid-search.service.ts');
@@ -123,4 +129,53 @@ test('Cuota diaria: el plan sobrevive al quinto envío y al reinicio hasta Retry
   assert.equal(calls, 2);
   assert.equal(restarted.getSnapshot().latest.requestId, id);
   assert.equal(restarted.getSnapshot().requests.length, 0);
+});
+
+test('La cola vuelve a guardar el quinto resultado sin reenviarlo tras un fallo de escritura', async t => {
+  const vite = await createServer({
+    server: { middlewareMode: true, ws: false, watch: null, hmr: false },
+    optimizeDeps: { noDiscovery: true },
+  });
+  t.after(() => vite.close());
+  const { OfflinePlanQueue } = await vite.ssrLoadModule('/src/app/services/offline-plan-queue.ts');
+  const now = Date.now();
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now });
+  const flush = () => new Promise(resolve => setImmediate(resolve));
+  const requestId = crypto.randomUUID();
+  const filters = { audience: 'residente', company: 'amigos', intention: 'explorar' };
+  const result = { modo: 'vacio', version_ranking: 2, resultados: [], motivo_fallback: null };
+  let disk = JSON.stringify({
+    version: 1,
+    requests: [{ requestId, filters, createdAt: now, nextAttemptAt: now, attempts: 4, status: 'pending' }],
+    results: [],
+  });
+  let sends = 0;
+  let failedWrites = 0;
+  const queue = new OfflinePlanQueue({
+    load: async () => disk,
+    save: async value => {
+      if (JSON.parse(value).results.length > 0 && failedWrites === 0) {
+        failedWrites++;
+        throw new Error('Escritura temporalmente no disponible');
+      }
+      disk = value;
+    },
+    send: async () => {
+      sends++;
+      return result;
+    },
+  });
+  queue.setConnected(true);
+  await flush();
+  assert.equal(failedWrites, 1);
+  assert.equal(sends, 1);
+  assert.equal(JSON.parse(disk).requests[0].status, 'sending');
+
+  t.mock.timers.tick(60_000);
+  await flush();
+  assert.equal(sends, 1);
+  assert.deepEqual(JSON.parse(disk).requests, []);
+  assert.deepEqual(JSON.parse(disk).results[0].result, result);
+  assert.equal(queue.getSnapshot().latest?.requestId, requestId);
+  assert.equal(queue.getSnapshot().notice, null);
 });
