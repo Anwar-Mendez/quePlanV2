@@ -46,7 +46,7 @@ export function normalizePlan(value: unknown): CatalogFilters | null {
   return { audience, company, intention, category, minBudget, maxBudget };
 }
 
-export function restorePlans(raw: string | null, now = Date.now()) {
+export function restorePlans(raw: string | null, now = Date.now(), recoverSending = true) {
   const state: StoredPlans = { version: 1, requests: [], results: [] };
   let discarded = false;
   if (raw === null) return { state, discarded };
@@ -66,7 +66,7 @@ export function restorePlans(raw: string | null, now = Date.now()) {
       // Un reloj alterado o un valor corrupto no debe dejar la cola esperando fuera de la ventana útil.
       const nextAttemptAt = row.nextAttemptAt <= now + PLAN_TTL ? row.nextAttemptAt : now;
       state.requests.push({ requestId: row.requestId, filters, createdAt: row.createdAt, attempts: row.attempts,
-        nextAttemptAt, status: failed ? 'failed' : 'pending',
+        nextAttemptAt, status: failed ? 'failed' : row.status === 'sending' && !recoverSending ? 'sending' : 'pending',
         error: failed ? 'La solicitud se detuvo. Puedes descartarla y volver a solicitarla.' : undefined });
     }
     if (!Array.isArray(data.results)) discarded = true;

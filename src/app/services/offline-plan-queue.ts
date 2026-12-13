@@ -52,14 +52,23 @@ export class OfflinePlanQueue {
     this.publish();
   }
 
+  private async refresh(options: { recoverSending?: boolean; persistNormalization?: boolean } = {}) {
+    const { recoverSending = true, persistNormalization = true } = options;
+    const raw = await this.io.load();
+    const { state, discarded } = restorePlans(raw, Date.now(), recoverSending);
+    if (discarded) this.notice = 'Se descartaron datos de planes vencidos o ilegibles.';
+    const serialized = JSON.stringify(state);
+    if (persistNormalization && raw !== null && raw !== serialized) await this.io.save(serialized);
+    const changed = JSON.stringify(this.state) !== serialized;
+    this.state = state;
+    if (changed || discarded) this.publish();
+  }
+
   // Solo las transiciones en disco toman el bloqueo. La red puede tardar un minuto.
   private serialize<T>(action: () => Promise<T>): Promise<T> {
     const task = this.operations.then(async () => {
       if (!this.loaded) {
-        const raw = await this.io.load();
-        const { state, discarded } = restorePlans(raw);
-        if (discarded) this.notice = 'Se descartaron datos de planes vencidos o ilegibles.';
-        if (raw !== null) await this.commit(state);
+        await this.refresh();
         this.loaded = true;
       }
       const now = Date.now();
@@ -151,16 +160,20 @@ export class OfflinePlanQueue {
     const delivery = this.delivered;
     if (!delivery) return;
 
+    // Otra pestaña puede haber guardado solicitudes o resultados desde la última lectura.
+    await this.refresh({ recoverSending: false, persistNormalization: false });
     const requestExists = this.state.requests.some(request => request.requestId === delivery.requestId);
     if ('result' in delivery) {
       const now = Date.now();
-      const resultIsFresh = delivery.createdAt <= now && delivery.createdAt + PLAN_TTL > now;
+      // Si el reloj retrocede tras recibir la respuesta, ancla su TTL al momento de guardarla.
+      const createdAt = Math.min(delivery.createdAt, now);
+      const resultIsFresh = createdAt + PLAN_TTL > now;
       if (resultIsFresh) {
         const requests = this.state.requests.filter(request => request.requestId !== delivery.requestId);
         const previous = this.state.results.filter(result =>
           result.createdAt + PLAN_TTL > now &&
           JSON.stringify(result.filters) !== JSON.stringify(delivery.filters));
-        await this.commit({ ...this.state, requests, results: [delivery, ...previous].slice(0, MAX_REQUESTS) });
+        await this.commit({ ...this.state, requests, results: [{ ...delivery, createdAt }, ...previous].slice(0, MAX_REQUESTS) });
       }
     } else if (requestExists) {
       await this.replace(delivery);

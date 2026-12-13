@@ -227,3 +227,114 @@ test('La respuesta recién recibida se guarda aunque su solicitud venza durante 
   assert.deepEqual(persisted.results[0].result, result);
   assert.equal(queue.getSnapshot().latest?.requestId, requestId);
 });
+
+test('La respuesta se conserva si el reloj retrocede y falla su primera escritura', async t => {
+  const vite = await createServer({
+    server: { middlewareMode: true, ws: false, watch: null, hmr: false },
+    optimizeDeps: { noDiscovery: true },
+  });
+  t.after(() => vite.close());
+  const { OfflinePlanQueue } = await vite.ssrLoadModule('/src/app/services/offline-plan-queue.ts');
+  const now = Date.parse('2026-12-11T12:00:00Z');
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now });
+  const flush = () => new Promise(resolve => setImmediate(resolve));
+  const filters = { audience: 'residente', company: 'amigos', intention: 'explorar' };
+  const result = { modo: 'vacio', version_ranking: 2, resultados: [], motivo_fallback: null };
+  let disk = null;
+  let failedWrites = 0;
+  let finishSend;
+  let sendStarted;
+  const started = new Promise(resolve => { sendStarted = resolve; });
+  const queue = new OfflinePlanQueue({
+    load: async () => disk,
+    save: async value => {
+      if (JSON.parse(value).results.length > 0 && failedWrites === 0) {
+        failedWrites++;
+        throw new Error('Escritura temporalmente no disponible');
+      }
+      disk = value;
+    },
+    send: async () => {
+      sendStarted();
+      return new Promise(resolve => { finishSend = resolve; });
+    },
+  });
+
+  await queue.submit(filters);
+  queue.setConnected(true);
+  await started;
+  t.mock.timers.setTime(now + 1000);
+  finishSend(result);
+  await Promise.resolve();
+  t.mock.timers.setTime(now);
+  await flush();
+  await flush();
+
+  assert.equal(failedWrites, 1);
+  assert.equal(JSON.parse(disk).requests[0].status, 'sending');
+  t.mock.timers.tick(60_000);
+  await flush();
+  await flush();
+
+  const persisted = JSON.parse(disk);
+  assert.deepEqual(persisted.requests, []);
+  assert.deepEqual(persisted.results[0].result, result);
+  assert.equal(persisted.results[0].createdAt, now);
+  assert.equal(queue.getSnapshot().latest?.result, result);
+});
+
+test('El reintento de una entrega conserva cambios guardados por otra pestaña', async t => {
+  const vite = await createServer({
+    server: { middlewareMode: true, ws: false, watch: null, hmr: false },
+    optimizeDeps: { noDiscovery: true },
+  });
+  t.after(() => vite.close());
+  const { OfflinePlanQueue } = await vite.ssrLoadModule('/src/app/services/offline-plan-queue.ts');
+  const now = Date.parse('2026-12-12T12:00:00Z');
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now });
+  const flush = () => new Promise(resolve => setImmediate(resolve));
+  const requestId = crypto.randomUUID();
+  const peerRequestId = crypto.randomUUID();
+  const peerResultId = crypto.randomUUID();
+  const filters = { audience: 'residente', company: 'amigos', intention: 'explorar' };
+  const peerFilters = { audience: 'residente', company: 'solo', intention: 'explorar' };
+  const result = { modo: 'vacio', version_ranking: 2, resultados: [], motivo_fallback: null };
+  let disk = JSON.stringify({
+    version: 1,
+    requests: [{ requestId, filters, createdAt: now, nextAttemptAt: now, attempts: 0, status: 'pending' }],
+    results: [],
+  });
+  let failedWrites = 0;
+  const queue = new OfflinePlanQueue({
+    load: async () => disk,
+    save: async value => {
+      if (JSON.parse(value).results.length > 0 && failedWrites === 0) {
+        failedWrites++;
+        throw new Error('Escritura temporalmente no disponible');
+      }
+      disk = value;
+    },
+    send: async () => result,
+  });
+
+  queue.setConnected(true);
+  await flush();
+  assert.equal(failedWrites, 1);
+
+  const peerState = JSON.parse(disk);
+  peerState.requests.push({
+    requestId: peerRequestId, filters: peerFilters, createdAt: now,
+    nextAttemptAt: now + 120_000, attempts: 0, status: 'pending',
+  });
+  peerState.results.push({ requestId: peerResultId, filters: peerFilters, result, createdAt: now });
+  disk = JSON.stringify(peerState);
+
+  t.mock.timers.tick(60_000);
+  await flush();
+  await flush();
+
+  const persisted = JSON.parse(disk);
+  assert.deepEqual(persisted.requests.map(request => request.requestId), [peerRequestId]);
+  assert.deepEqual(persisted.results.map(saved => saved.requestId), [requestId, peerResultId]);
+  assert.equal(queue.getSnapshot().latest?.requestId, requestId);
+});
