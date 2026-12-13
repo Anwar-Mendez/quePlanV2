@@ -1,4 +1,4 @@
-import { lazy, Suspense, type ReactNode } from 'react';
+import { Component, lazy, Suspense, type ReactNode } from 'react';
 import { IonContent, IonIcon, IonLabel, IonPage, IonRouterOutlet, IonTabBar, IonTabButton, IonTabs } from '@ionic/react';
 import { compassOutline, mapOutline, sparklesOutline } from 'ionicons/icons';
 import { Redirect, Route, useLocation } from 'react-router-dom';
@@ -18,15 +18,44 @@ const tabs = [
   { tab: 'map', href: '/map', label: 'Mapa', icon: mapOutline },
 ];
 
-// Ionic necesita la misma raíz durante la carga y al presentar el contenido.
+interface DeferredPageBoundaryState {
+  failed: boolean;
+}
+
+class DeferredPageBoundary extends Component<{ children: ReactNode }, DeferredPageBoundaryState> {
+  state: DeferredPageBoundaryState = { failed: false };
+
+  static getDerivedStateFromError(): DeferredPageBoundaryState {
+    return { failed: true };
+  }
+
+  render() {
+    if (this.state.failed) {
+      return (
+        <IonPage>
+          <IonContent fullscreen>
+            <FeedbackState
+              kind="error"
+              message="No se pudo abrir esta pantalla."
+              action={{ label: 'Recargar la aplicación', onClick: () => window.location.reload() }}
+            />
+          </IonContent>
+        </IonPage>
+      );
+    }
+
+    return (
+      <IonPage>
+        <Suspense fallback={<IonContent fullscreen><FeedbackState kind="loading" message="Cargando pantalla…" /></IonContent>}>
+          {this.props.children}
+        </Suspense>
+      </IonPage>
+    );
+  }
+}
+
 function DeferredPage({ children }: { children: ReactNode }) {
-  return (
-    <IonPage>
-      <Suspense fallback={<IonContent fullscreen><FeedbackState kind="loading" message="Cargando pantalla…" /></IonContent>}>
-        {children}
-      </Suspense>
-    </IonPage>
-  );
+  return <DeferredPageBoundary>{children}</DeferredPageBoundary>;
 }
 
 /** Barra de tabs inferior (móvil). En viewport ancho la oculta y navega el sidebar de AppShell. */

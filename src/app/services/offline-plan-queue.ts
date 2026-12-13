@@ -151,15 +151,19 @@ export class OfflinePlanQueue {
     const delivery = this.delivered;
     if (!delivery) return;
 
-    if (this.state.requests.some(request => request.requestId === delivery.requestId)) {
-      if ('result' in delivery) {
+    const requestExists = this.state.requests.some(request => request.requestId === delivery.requestId);
+    if ('result' in delivery) {
+      const now = Date.now();
+      const resultIsFresh = delivery.createdAt <= now && delivery.createdAt + PLAN_TTL > now;
+      if (resultIsFresh) {
         const requests = this.state.requests.filter(request => request.requestId !== delivery.requestId);
         const previous = this.state.results.filter(result =>
+          result.createdAt + PLAN_TTL > now &&
           JSON.stringify(result.filters) !== JSON.stringify(delivery.filters));
         await this.commit({ ...this.state, requests, results: [delivery, ...previous].slice(0, MAX_REQUESTS) });
-      } else {
-        await this.replace(delivery);
       }
+    } else if (requestExists) {
+      await this.replace(delivery);
     }
     this.delivered = undefined;
     if (this.notice === storageFailure) {

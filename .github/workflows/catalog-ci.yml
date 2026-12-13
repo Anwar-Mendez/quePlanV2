@@ -42,6 +42,8 @@ jobs:
         run: node scripts/backend-smoke.mjs
       - name: Transporte híbrido con respuestas simuladas
         run: node --test scripts/hybrid-transport-smoke.mjs
+      - name: Cancelación de recomendaciones compatible con WebKit antiguo
+        run: node --test scripts/plan-recommendations-smoke.mjs
       - name: Cuota por cliente de la búsqueda híbrida
         run: node --experimental-strip-types --test scripts/hybrid-quota-smoke.mjs
       - name: Cuotas y políticas de seguridad

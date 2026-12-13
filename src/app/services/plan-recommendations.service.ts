@@ -93,7 +93,9 @@ export async function loadPlanRecommendations(
   signal?: AbortSignal,
   location?: DeviceLocation | null,
 ): Promise<PlanRecommendations> {
-  signal?.throwIfAborted();
+  if (signal?.aborted) {
+    throw signal.reason ?? new DOMException('Búsqueda cancelada.', 'AbortError');
+  }
   const { query: _query, ...structured } = filters;
   const controller = new AbortController();
   const cancel = () => controller.abort(signal?.reason);
@@ -109,7 +111,9 @@ export async function loadPlanRecommendations(
     signal?.removeEventListener('abort', cancel);
   });
 
-  signal?.throwIfAborted();
+  if (signal?.aborted) {
+    throw signal.reason ?? new DOMException('Búsqueda cancelada.', 'AbortError');
+  }
 
   if (hybrid.status === 'fulfilled') {
     const pool: CatalogPlace[] = catalog.status === 'fulfilled' ? catalog.value : hybrid.value.resultados;

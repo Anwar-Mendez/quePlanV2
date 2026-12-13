@@ -179,3 +179,51 @@ test('La cola vuelve a guardar el quinto resultado sin reenviarlo tras un fallo 
   assert.equal(queue.getSnapshot().latest?.requestId, requestId);
   assert.equal(queue.getSnapshot().notice, null);
 });
+
+test('La respuesta recién recibida se guarda aunque su solicitud venza durante el envío', async t => {
+  const vite = await createServer({
+    server: { middlewareMode: true, ws: false, watch: null, hmr: false },
+    optimizeDeps: { noDiscovery: true },
+  });
+  t.after(() => vite.close());
+  const { OfflinePlanQueue } = await vite.ssrLoadModule('/src/app/services/offline-plan-queue.ts');
+  const { PLAN_TTL } = await vite.ssrLoadModule('/src/app/services/offline-plan-state.ts');
+  const now = Date.now();
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now });
+  const flush = () => new Promise(resolve => setImmediate(resolve));
+  const requestId = crypto.randomUUID();
+  const filters = { audience: 'residente', company: 'amigos', intention: 'explorar' };
+  const result = { modo: 'vacio', version_ranking: 2, resultados: [], motivo_fallback: null };
+  let disk = JSON.stringify({
+    version: 1,
+    requests: [{
+      requestId, filters, createdAt: now - PLAN_TTL + 1000,
+      nextAttemptAt: now, attempts: 0, status: 'pending',
+    }],
+    results: [],
+  });
+  let finishSend;
+  let sendStarted;
+  const started = new Promise(resolve => { sendStarted = resolve; });
+  const queue = new OfflinePlanQueue({
+    load: async () => disk,
+    save: async value => { disk = value; },
+    send: async () => {
+      sendStarted();
+      return new Promise(resolve => { finishSend = resolve; });
+    },
+  });
+
+  queue.setConnected(true);
+  await started;
+  t.mock.timers.tick(1500);
+  finishSend(result);
+  await flush();
+  await flush();
+
+  const persisted = JSON.parse(disk);
+  assert.deepEqual(persisted.requests, []);
+  assert.equal(persisted.results[0].requestId, requestId);
+  assert.deepEqual(persisted.results[0].result, result);
+  assert.equal(queue.getSnapshot().latest?.requestId, requestId);
+});

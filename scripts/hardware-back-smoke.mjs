@@ -43,3 +43,29 @@ test('Retroceso desde una ficha abierta directamente cae en Explorar y no sale d
   await back(page);
   assert.equal(new URL(page.url()).pathname, '/explore');
 });
+
+
+test('Mapa y /test ofrecen recuperación si falla la carga del módulo diferido', async t => {
+  for (const [path, heading] of [
+    ['/map', 'Explora el mapa.'],
+    ['/test', 'Búsqueda híbrida (QA)'],
+  ]) {
+    const page = await browser.newPage({ viewport: { width: 393, height: 852 } });
+    t.after(() => page.close());
+    let chunkRequests = 0;
+    await page.route(/\/assets\/(map|test)\.page-.*\.js$/, route => {
+      chunkRequests++;
+      return chunkRequests <= 2 ? route.abort() : route.continue();
+    });
+    await page.route('**/rest/v1/rpc/buscar_lugares_v2', route => route.fulfill({ json: [] }));
+    await page.route('**/rest/v1/lugares?**', route => route.fulfill({ json: [] }));
+    await page.route('https://tile.openstreetmap.org/**', route => route.abort());
+
+    await page.goto(base + path);
+    await page.getByRole('alert').filter({ hasText: 'No se pudo abrir esta pantalla.' }).waitFor();
+    await page.locator('ion-tab-button[tab="explore"]').waitFor();
+    await page.getByRole('button', { name: 'Recargar la aplicación' }).click();
+    await page.getByRole('heading', { name: heading }).waitFor();
+    assert.equal(chunkRequests, 3);
+  }
+});
