@@ -4,22 +4,27 @@ import { isRecord, UUID_PATTERN } from '../data/catalog-validation';
 import { isHybridResult, type HybridResult } from './hybrid-search.service';
 
 export const PLAN_TTL = 24 * 60 * 60 * 1000;
+export const ATTEMPT_LEASE_MS = 90 * 1000;
 export const MAX_REQUESTS = 10;
 export const MAX_ATTEMPTS = 5;
 export interface PendingPlan {
   requestId: string;
+  sequence: number;
   filters: CatalogFilters;
   createdAt: number;
   attempts: number;
   nextAttemptAt: number;
   status: 'pending' | 'sending' | 'failed';
+  attemptId?: string;
+  leaseExpiresAt?: number;
   error?: string;
 }
 
-export interface PlanResult { requestId: string; filters: CatalogFilters; result: HybridResult; createdAt: number }
+export interface PlanResult { requestId: string; sequence: number; filters: CatalogFilters; result: HybridResult; createdAt: number }
 
 export interface StoredPlans {
   version: 1;
+  nextSequence: number;
   requests: PendingPlan[];
   results: PlanResult[];
 }
@@ -29,7 +34,7 @@ const isUint = (value: unknown): value is number =>
 const uuid = (value: unknown): value is string =>
   typeof value === 'string' && UUID_PATTERN.test(value);
 const fresh = (value: unknown, now: number): value is number =>
-  isUint(value) && value <= now && now - value < PLAN_TTL;
+  isUint(value) && (value > now || now - value < PLAN_TTL);
 
 export function normalizePlan(value: unknown): CatalogFilters | null {
   if (!isRecord(value)) return null;
@@ -46,13 +51,44 @@ export function normalizePlan(value: unknown): CatalogFilters | null {
   return { audience, company, intention, category, minBudget, maxBudget };
 }
 
-export function restorePlans(raw: string | null, now = Date.now(), recoverSending = true) {
-  const state: StoredPlans = { version: 1, requests: [], results: [] };
+export function restorePlans(raw: string | null, now = Date.now()) {
+  const state: StoredPlans = { version: 1, nextSequence: 0, requests: [], results: [] };
   let discarded = false;
   if (raw === null) return { state, discarded };
   try {
     const data: unknown = JSON.parse(raw);
     if (!isRecord(data) || data.version !== 1 || !Array.isArray(data.requests)) return { state, discarded: true };
+
+    const sequences = new Set<number>();
+    let nextSequence = isUint(data.nextSequence) ? data.nextSequence : 0;
+    const sequenceFor = (row: Record<string, unknown>, legacySequence?: number) => {
+      if (isUint(row.sequence) && row.sequence > 0 && !sequences.has(row.sequence)) {
+        sequences.add(row.sequence);
+        nextSequence = Math.max(nextSequence, row.sequence);
+        return row.sequence;
+      }
+      if (row.sequence !== undefined) discarded = true;
+      let sequence = legacySequence ?? nextSequence + 1;
+      while (sequences.has(sequence)) sequence++;
+      sequences.add(sequence);
+      nextSequence = Math.max(nextSequence, sequence);
+      return sequence;
+    };
+
+    if (!Array.isArray(data.results)) discarded = true;
+    const resultRows: unknown[] = Array.isArray(data.results) ? data.results : [];
+    for (const [index, last] of resultRows.entries()) {
+      const filters = isRecord(last) && normalizePlan(last.filters);
+      if (!isRecord(last) || !filters || !uuid(last.requestId) || !fresh(last.createdAt, now) ||
+          !isHybridResult(last.result, 3) || state.results.length >= MAX_REQUESTS) {
+        discarded = true;
+        continue;
+      }
+      const legacySequence = isUint(last.sequence) ? undefined : resultRows.length - index;
+      state.results.push({ requestId: last.requestId, sequence: sequenceFor(last, legacySequence), filters,
+        result: last.result, createdAt: Math.min(last.createdAt as number, now) });
+    }
+
     for (const row of data.requests) {
       const filters = isRecord(row) && normalizePlan(row.filters);
       if (!isRecord(row) || !filters || !uuid(row.requestId) || !fresh(row.createdAt, now) ||
@@ -62,21 +98,22 @@ export function restorePlans(raw: string | null, now = Date.now(), recoverSendin
         discarded = true;
         continue;
       }
-      const failed = row.status === 'failed' || row.attempts === MAX_ATTEMPTS;
+      const sequence = sequenceFor(row);
+      const attemptId = uuid(row.attemptId) ? row.attemptId : undefined;
+      const leaseExpiresAt = isUint(row.leaseExpiresAt) ? row.leaseExpiresAt : undefined;
+      const activeAttempt = row.status === 'sending' && attemptId !== undefined &&
+        leaseExpiresAt !== undefined && leaseExpiresAt > now && leaseExpiresAt <= now + PLAN_TTL;
+      const failed = row.status === 'failed' || (row.attempts === MAX_ATTEMPTS && !activeAttempt);
+      const keepFinalAttemptId = row.status === 'sending' && failed && attemptId !== undefined;
       // Un reloj alterado o un valor corrupto no debe dejar la cola esperando fuera de la ventana útil.
-      const nextAttemptAt = row.nextAttemptAt <= now + PLAN_TTL ? row.nextAttemptAt : now;
-      state.requests.push({ requestId: row.requestId, filters, createdAt: row.createdAt, attempts: row.attempts,
-        nextAttemptAt, status: failed ? 'failed' : row.status === 'sending' && !recoverSending ? 'sending' : 'pending',
+      const nextAttemptAt = row.nextAttemptAt <= now + PLAN_TTL * 2 ? row.nextAttemptAt : now;
+      state.requests.push({ requestId: row.requestId, sequence, filters, createdAt: Math.min(row.createdAt as number, now), attempts: row.attempts,
+        nextAttemptAt, status: activeAttempt ? 'sending' : failed ? 'failed' : 'pending',
+        attemptId: activeAttempt || keepFinalAttemptId ? attemptId : undefined,
+        leaseExpiresAt: activeAttempt || keepFinalAttemptId ? leaseExpiresAt : undefined,
         error: failed ? 'La solicitud se detuvo. Puedes descartarla y volver a solicitarla.' : undefined });
     }
-    if (!Array.isArray(data.results)) discarded = true;
-    for (const last of Array.isArray(data.results) ? data.results : []) {
-      const filters = isRecord(last) && normalizePlan(last.filters);
-      if (isRecord(last) && filters && uuid(last.requestId) && fresh(last.createdAt, now) &&
-          isHybridResult(last.result, 3) && state.results.length < MAX_REQUESTS) {
-        state.results.push({ requestId: last.requestId, filters, createdAt: last.createdAt, result: last.result });
-      } else discarded = true;
-    }
+    state.nextSequence = nextSequence;
   } catch { discarded = true; }
   return { state, discarded };
 }

@@ -2,6 +2,19 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { createServer } from 'vite';
 
+const createMutex = () => {
+  let tail = Promise.resolve();
+  return action => {
+    const previous = tail;
+    let release;
+    tail = new Promise(resolve => { release = resolve; });
+    return previous.then(async () => {
+      try { return await action(); }
+      finally { release(); }
+    });
+  };
+};
+
 test('Cola offline: persistencia, reconexión, reintentos y vencimiento', async t => {
   const vite = await createServer({
     server: { middlewareMode: true, ws: false, watch: null, hmr: false },
@@ -9,7 +22,7 @@ test('Cola offline: persistencia, reconexión, reintentos y vencimiento', async 
   });
   t.after(() => vite.close());
   const { OfflinePlanQueue } = await vite.ssrLoadModule('/src/app/services/offline-plan-queue.ts');
-  const { restorePlans, PLAN_TTL } = await vite.ssrLoadModule('/src/app/services/offline-plan-state.ts');
+  const { restorePlans, ATTEMPT_LEASE_MS, PLAN_TTL, MAX_ATTEMPTS } = await vite.ssrLoadModule('/src/app/services/offline-plan-state.ts');
   const { HybridSearchError } = await vite.ssrLoadModule('/src/app/services/hybrid-search.service.ts');
   t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: Date.now() });
   const flush = () => new Promise(resolve => setImmediate(resolve));
@@ -68,9 +81,26 @@ test('Cola offline: persistencia, reconexión, reintentos y vencimiento', async 
   Object.assign(interrupted.requests[0], { status: 'sending', attempts: 2 });
   assert.equal(restorePlans(JSON.stringify(interrupted)).state.requests[0].status, 'pending');
   assert.equal(restorePlans(JSON.stringify(interrupted)).state.requests[0].attempts, 2);
+  const activeFifthAttempt = JSON.parse(JSON.stringify(interrupted));
+  Object.assign(activeFifthAttempt.requests[0], {
+    status: 'sending', attempts: MAX_ATTEMPTS, attemptId: crypto.randomUUID(),
+    leaseExpiresAt: Date.now() + ATTEMPT_LEASE_MS,
+  });
+  assert.equal(restorePlans(JSON.stringify(activeFifthAttempt)).state.requests[0].status, 'sending');
+  assert.equal(restorePlans(JSON.stringify(activeFifthAttempt), Date.now() + ATTEMPT_LEASE_MS).state.requests[0].status, 'failed');
+  const clockRollback = JSON.parse(JSON.stringify(interrupted));
+  clockRollback.requests[0].createdAt = Date.now() + 60_000;
+  assert.equal(restorePlans(JSON.stringify(clockRollback)).state.requests.length, 1);
   assert.equal(restorePlans(disk, Date.now() + PLAN_TTL).state.requests.length, 0);
   assert.equal(restorePlans(disk, Date.now() + PLAN_TTL).state.results.length, 0);
   assert.equal(restorePlans('corrupto').discarded, true);
+  const legacySequence = restorePlans(JSON.stringify({
+    version: 1,
+    requests: [{ requestId: crypto.randomUUID(), filters, createdAt: Date.now(), attempts: 0,
+      nextAttemptAt: Date.now(), status: 'pending' }],
+    results: [{ requestId: crypto.randomUUID(), filters, result, createdAt: Date.now() - 1000 }],
+  }));
+  assert.ok(legacySequence.state.requests[0].sequence > legacySequence.state.results[0].sequence);
   const brokenDisk = new OfflinePlanQueue({ ...io, load: async () => null, save: async () => { throw Error('disco'); } });
   await assert.rejects(brokenDisk.submit(filters));
   assert.equal(brokenDisk.getSnapshot().requests.length, 0);
@@ -228,7 +258,7 @@ test('La respuesta recién recibida se guarda aunque su solicitud venza durante 
   assert.equal(queue.getSnapshot().latest?.requestId, requestId);
 });
 
-test('La respuesta se conserva si el reloj retrocede y falla su primera escritura', async t => {
+test('La respuesta se conserva si el reloj retrocede después de fallar la primera escritura', async t => {
   const vite = await createServer({
     server: { middlewareMode: true, ws: false, watch: null, hmr: false },
     optimizeDeps: { noDiscovery: true },
@@ -242,37 +272,31 @@ test('La respuesta se conserva si el reloj retrocede y falla su primera escritur
   const result = { modo: 'vacio', version_ranking: 2, resultados: [], motivo_fallback: null };
   let disk = null;
   let failedWrites = 0;
-  let finishSend;
-  let sendStarted;
-  const started = new Promise(resolve => { sendStarted = resolve; });
+  let failFirstWrite;
+  const firstWriteFailed = new Promise(resolve => { failFirstWrite = resolve; });
   const queue = new OfflinePlanQueue({
     load: async () => disk,
     save: async value => {
       if (JSON.parse(value).results.length > 0 && failedWrites === 0) {
         failedWrites++;
+        t.mock.timers.setTime(now);
+        failFirstWrite();
         throw new Error('Escritura temporalmente no disponible');
       }
       disk = value;
     },
-    send: async () => {
-      sendStarted();
-      return new Promise(resolve => { finishSend = resolve; });
-    },
+    send: async () => { t.mock.timers.setTime(now + 1000); return result; },
   });
 
   await queue.submit(filters);
   queue.setConnected(true);
-  await started;
-  t.mock.timers.setTime(now + 1000);
-  finishSend(result);
-  await Promise.resolve();
-  t.mock.timers.setTime(now);
+  await firstWriteFailed;
   await flush();
   await flush();
 
   assert.equal(failedWrites, 1);
   assert.equal(JSON.parse(disk).requests[0].status, 'sending');
-  t.mock.timers.tick(60_000);
+  queue.wake();
   await flush();
   await flush();
 
@@ -300,8 +324,8 @@ test('El reintento de una entrega conserva cambios guardados por otra pestaña',
   const peerFilters = { audience: 'residente', company: 'solo', intention: 'explorar' };
   const result = { modo: 'vacio', version_ranking: 2, resultados: [], motivo_fallback: null };
   let disk = JSON.stringify({
-    version: 1,
-    requests: [{ requestId, filters, createdAt: now, nextAttemptAt: now, attempts: 0, status: 'pending' }],
+    version: 1, nextSequence: 1,
+    requests: [{ requestId, sequence: 1, filters, createdAt: now, nextAttemptAt: now, attempts: 0, status: 'pending' }],
     results: [],
   });
   let failedWrites = 0;
@@ -322,14 +346,16 @@ test('El reintento de una entrega conserva cambios guardados por otra pestaña',
   assert.equal(failedWrites, 1);
 
   const peerState = JSON.parse(disk);
+  peerState.nextSequence = 3;
   peerState.requests.push({
-    requestId: peerRequestId, filters: peerFilters, createdAt: now,
+    requestId: peerRequestId, sequence: 2, filters: peerFilters, createdAt: now + 30_000,
     nextAttemptAt: now + 120_000, attempts: 0, status: 'pending',
   });
-  peerState.results.push({ requestId: peerResultId, filters: peerFilters, result, createdAt: now });
+  peerState.results.push({ requestId: peerResultId, sequence: 3, filters: peerFilters, result, createdAt: now + 15_000 });
   disk = JSON.stringify(peerState);
 
-  t.mock.timers.tick(60_000);
+  t.mock.timers.setTime(now - 1000);
+  queue.wake();
   await flush();
   await flush();
 
@@ -337,4 +363,158 @@ test('El reintento de una entrega conserva cambios guardados por otra pestaña',
   assert.deepEqual(persisted.requests.map(request => request.requestId), [peerRequestId]);
   assert.deepEqual(persisted.results.map(saved => saved.requestId), [requestId, peerResultId]);
   assert.equal(queue.getSnapshot().latest?.requestId, requestId);
+});
+
+test('Dos pestañas serializan las escrituras completas de la cola', async t => {
+  const vite = await createServer({
+    server: { middlewareMode: true, ws: false, watch: null, hmr: false },
+    optimizeDeps: { noDiscovery: true },
+  });
+  t.after(() => vite.close());
+  const { OfflinePlanQueue } = await vite.ssrLoadModule('/src/app/services/offline-plan-queue.ts');
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: Date.parse('2026-12-12T12:00:00Z') });
+  const flush = () => new Promise(resolve => setImmediate(resolve));
+  const mutex = createMutex();
+  const firstFilters = { audience: 'residente', company: 'amigos', intention: 'explorar' };
+  const secondFilters = { audience: 'residente', company: 'solo', intention: 'explorar' };
+  let disk = null;
+  let saveCount = 0;
+  let markFirstSaveStarted;
+  let releaseFirstSave;
+  const firstSaveStarted = new Promise(resolve => { markFirstSaveStarted = resolve; });
+  const firstSaveGate = new Promise(resolve => { releaseFirstSave = resolve; });
+  const io = {
+    load: async () => disk,
+    save: async value => {
+      saveCount++;
+      if (saveCount === 1) {
+        markFirstSaveStarted();
+        await firstSaveGate;
+      }
+      disk = value;
+    },
+    send: async () => { throw new Error('No debe enviarse sin conexión.'); },
+    runExclusive: mutex,
+  };
+  const firstTab = new OfflinePlanQueue(io);
+  const secondTab = new OfflinePlanQueue(io);
+
+  const firstSubmit = firstTab.submit(firstFilters);
+  await firstSaveStarted;
+  const secondSubmit = secondTab.submit(secondFilters);
+  await flush();
+  const savesBeforeRelease = saveCount;
+  releaseFirstSave();
+  await Promise.all([firstSubmit, secondSubmit]);
+  await flush();
+
+  assert.equal(savesBeforeRelease, 1);
+  assert.equal(JSON.parse(disk).requests.length, 2);
+  assert.deepEqual(JSON.parse(disk).requests.map(request => request.filters).sort((left, right) => left.company.localeCompare(right.company)),
+    [firstFilters, secondFilters].sort((left, right) => left.company.localeCompare(right.company)));
+});
+
+test('Una entrega antigua no reemplaza un resultado posterior para los mismos filtros', async t => {
+  const vite = await createServer({
+    server: { middlewareMode: true, ws: false, watch: null, hmr: false },
+    optimizeDeps: { noDiscovery: true },
+  });
+  t.after(() => vite.close());
+  const { OfflinePlanQueue } = await vite.ssrLoadModule('/src/app/services/offline-plan-queue.ts');
+  const now = Date.parse('2026-12-12T12:00:00Z');
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now });
+  const flush = () => new Promise(resolve => setImmediate(resolve));
+  const requestId = crypto.randomUUID();
+  const successorId = crypto.randomUUID();
+  const filters = { audience: 'residente', company: 'amigos', intention: 'explorar' };
+  const oldResult = { modo: 'vacio', version_ranking: 2, resultados: [], motivo_fallback: null };
+  const newerResult = { modo: 'vacio', version_ranking: 2, resultados: [], motivo_fallback: null };
+  let disk = JSON.stringify({
+    version: 1, nextSequence: 1,
+    requests: [{ requestId, sequence: 1, filters, createdAt: now, nextAttemptAt: now, attempts: 0, status: 'pending' }],
+    results: [],
+  });
+  let failedWrites = 0;
+  const queue = new OfflinePlanQueue({
+    load: async () => disk,
+    save: async value => {
+      if (JSON.parse(value).results.length > 0 && failedWrites === 0) {
+        failedWrites++;
+        throw new Error('Escritura temporalmente no disponible');
+      }
+      disk = value;
+    },
+    send: async () => oldResult,
+  });
+
+  queue.setConnected(true);
+  await flush();
+  assert.equal(failedWrites, 1);
+  disk = JSON.stringify({
+    version: 1, nextSequence: 2, requests: [],
+    results: [{ requestId: successorId, sequence: 2, filters, result: newerResult, createdAt: now }],
+  });
+  queue.wake();
+  await flush();
+  await flush();
+
+  const persisted = JSON.parse(disk);
+  assert.deepEqual(persisted.results.map(result => result.requestId), [successorId]);
+  assert.deepEqual(persisted.results[0].result, newerResult);
+  assert.equal(queue.getSnapshot().latest?.requestId, successorId);
+});
+
+test('Un fallo almacenado no pisa un intento posterior de la misma solicitud', async t => {
+  const vite = await createServer({
+    server: { middlewareMode: true, ws: false, watch: null, hmr: false },
+    optimizeDeps: { noDiscovery: true },
+  });
+  t.after(() => vite.close());
+  const { OfflinePlanQueue } = await vite.ssrLoadModule('/src/app/services/offline-plan-queue.ts');
+  const { ATTEMPT_LEASE_MS } = await vite.ssrLoadModule('/src/app/services/offline-plan-state.ts');
+  const now = Date.parse('2026-12-12T12:00:00Z');
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now });
+  const flush = () => new Promise(resolve => setImmediate(resolve));
+  const requestId = crypto.randomUUID();
+  const laterAttemptId = crypto.randomUUID();
+  const filters = { audience: 'residente', company: 'amigos', intention: 'explorar' };
+  let disk = JSON.stringify({
+    version: 1, nextSequence: 1,
+    requests: [{ requestId, sequence: 1, filters, createdAt: now, nextAttemptAt: now, attempts: 0, status: 'pending' }],
+    results: [],
+  });
+  let failureWrite;
+  const failedWrite = new Promise(resolve => { failureWrite = resolve; });
+  let failedWrites = 0;
+  const queue = new OfflinePlanQueue({
+    load: async () => disk,
+    save: async value => {
+      const request = JSON.parse(value).requests.find(item => item.requestId === requestId);
+      if (request?.status === 'failed' && failedWrites === 0) {
+        failedWrites++;
+        failureWrite();
+        throw new Error('Escritura temporalmente no disponible');
+      }
+      disk = value;
+    },
+    send: async () => { throw new Error('Fallo del primer intento'); },
+  });
+
+  queue.setConnected(true);
+  await failedWrite;
+  await flush();
+  const peerState = JSON.parse(disk);
+  Object.assign(peerState.requests[0], {
+    status: 'sending', attempts: 2, attemptId: laterAttemptId,
+    leaseExpiresAt: now + ATTEMPT_LEASE_MS,
+  });
+  disk = JSON.stringify(peerState);
+  queue.wake();
+  await flush();
+  await flush();
+
+  const persisted = JSON.parse(disk).requests[0];
+  assert.equal(persisted.status, 'sending');
+  assert.equal(persisted.attempts, 2);
+  assert.equal(persisted.attemptId, laterAttemptId);
 });
