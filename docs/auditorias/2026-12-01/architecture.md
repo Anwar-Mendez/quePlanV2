@@ -1,5 +1,7 @@
 # Arquitectura y alcance de QuéPlan!
 
+> Instantánea histórica del commit `fecac4a` (auditoría del 1 de diciembre de 2026). El esquema base y las políticas se recuperaron el 10 de diciembre y varias observaciones se corrigieron después; consulta `REMEDIACION.md` y el estado actual en `AGENTS.md`.
+
 QuéPlan! es un cliente Ionic/React/Capacitor para un catálogo público de lugares. Usa una clave publicable de Supabase. No implementa sesiones de cuentas en la app. Las migraciones sí definen privilegios sobre tablas de cuentas para el rol autenticado.
 
 | Superficie | Datos y controles visibles |
