@@ -15,6 +15,70 @@ const createMutex = () => {
   };
 };
 
+const createFakeIndexedDb = () => {
+  const records = new Map();
+  const database = {
+    onversionchange: null,
+    createObjectStore() {},
+    transaction() {
+      if (database.failNextTransaction) {
+        database.failNextTransaction = false;
+        const transaction = {
+          oncomplete: null, onerror: null, onabort: null,
+          objectStore: () => ({ get() { return { onsuccess: null }; }, put() {}, delete() {} }),
+        };
+        queueMicrotask(() => transaction.onerror?.());
+        return transaction;
+      }
+      const store = {
+        get(key) {
+          const request = { result: undefined, onsuccess: null };
+          queueMicrotask(() => {
+            request.result = records.get(key);
+            request.onsuccess?.();
+            queueMicrotask(() => transaction.oncomplete?.());
+          });
+          return request;
+        },
+        put(value) { records.set(value.name, { ...value }); },
+        delete(key) { records.delete(key); },
+      };
+      const transaction = {
+        oncomplete: null, onerror: null, onabort: null,
+        objectStore: () => store,
+      };
+      return transaction;
+    },
+  };
+  database.open = () => {
+    const request = { result: undefined, onupgradeneeded: null, onsuccess: null, onerror: null };
+    queueMicrotask(() => {
+      request.result = database;
+      request.onupgradeneeded?.();
+      request.onsuccess?.();
+    });
+    return request;
+  };
+  return database;
+};
+
+const forceIndexedDbFallback = (t, fake) => {
+  const navigatorDescriptor = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
+  const indexedDbDescriptor = Object.getOwnPropertyDescriptor(globalThis, 'indexedDB');
+  try {
+    Object.defineProperty(globalThis, 'navigator', { value: {}, configurable: true });
+  } catch {
+    // Si el entorno no permite reemplazar navigator, se usa el respaldo nativo sin Web Locks.
+  }
+  Object.defineProperty(globalThis, 'indexedDB', { value: fake, configurable: true });
+  t.after(() => {
+    if (navigatorDescriptor) Object.defineProperty(globalThis, 'navigator', navigatorDescriptor);
+    else try { delete globalThis.navigator; } catch {}
+    if (indexedDbDescriptor) Object.defineProperty(globalThis, 'indexedDB', indexedDbDescriptor);
+    else try { delete globalThis.indexedDB; } catch {}
+  });
+};
+
 test('Cola offline: persistencia, reconexión, reintentos y vencimiento', async t => {
   const vite = await createServer({
     server: { middlewareMode: true, ws: false, watch: null, hmr: false },
@@ -462,6 +526,7 @@ test('Una entrega antigua no reemplaza un resultado posterior para los mismos fi
   assert.deepEqual(persisted.results.map(result => result.requestId), [successorId]);
   assert.deepEqual(persisted.results[0].result, newerResult);
   assert.equal(queue.getSnapshot().latest?.requestId, successorId);
+  assert.equal(queue.getSnapshot().notice, null);
 });
 
 test('Un fallo almacenado no pisa un intento posterior de la misma solicitud', async t => {
@@ -517,4 +582,357 @@ test('Un fallo almacenado no pisa un intento posterior de la misma solicitud', a
   assert.equal(persisted.status, 'sending');
   assert.equal(persisted.attempts, 2);
   assert.equal(persisted.attemptId, laterAttemptId);
+});
+
+const settle = async () => {
+  for (let index = 0; index < 4; index++) await new Promise(resolve => setImmediate(resolve));
+};
+
+test('La asignación de secuencias se reanuda sin desbordar enteros seguros', async t => {
+  const vite = await createServer({
+    server: { middlewareMode: true, ws: false, watch: null, hmr: false },
+    optimizeDeps: { noDiscovery: true },
+  });
+  t.after(() => vite.close());
+  const { restorePlans } = await vite.ssrLoadModule('/src/app/services/offline-plan-state.ts');
+  const now = Date.parse('2026-12-13T12:00:00Z');
+  const filters = { audience: 'residente', company: 'amigos', intention: 'explorar' };
+  const raw = JSON.stringify({
+    version: 1,
+    nextSequence: Number.MAX_SAFE_INTEGER,
+    requests: [0, 1].map(() => ({
+      requestId: crypto.randomUUID(), filters, createdAt: now, nextAttemptAt: now, attempts: 0, status: 'pending',
+    })),
+    results: [],
+  });
+
+  const { state } = restorePlans(raw, now);
+  assert.equal(state.requests.length, 2);
+  for (const request of state.requests) {
+    assert.ok(Number.isSafeInteger(request.sequence) && request.sequence > 0);
+  }
+  assert.notEqual(state.requests[0].sequence, state.requests[1].sequence);
+  assert.ok(Number.isSafeInteger(state.nextSequence) && state.nextSequence > 0);
+});
+
+test('Un diferimiento por cuota sobrevive al vencimiento del lease del quinto intento', async t => {
+  const vite = await createServer({
+    server: { middlewareMode: true, ws: false, watch: null, hmr: false },
+    optimizeDeps: { noDiscovery: true },
+  });
+  t.after(() => vite.close());
+  const { OfflinePlanQueue } = await vite.ssrLoadModule('/src/app/services/offline-plan-queue.ts');
+  const { HybridSearchError } = await vite.ssrLoadModule('/src/app/services/hybrid-search.service.ts');
+  const { ATTEMPT_LEASE_MS, MAX_ATTEMPTS } = await vite.ssrLoadModule('/src/app/services/offline-plan-state.ts');
+  const now = Date.parse('2026-12-13T12:00:00Z');
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now });
+  const requestId = crypto.randomUUID();
+  const filters = { audience: 'residente', company: 'amigos', intention: 'explorar' };
+  const delay = 6 * 60 * 60 * 1000;
+  let disk = JSON.stringify({
+    version: 1, nextSequence: 1,
+    requests: [{
+      requestId, sequence: 1, filters, createdAt: now, nextAttemptAt: now,
+      attempts: MAX_ATTEMPTS - 1, status: 'pending',
+    }],
+    results: [],
+  });
+  let failedDeferralWrite = false;
+  let sendingAttemptId;
+  const queue = new OfflinePlanQueue({
+    load: async () => disk,
+    save: async value => {
+      const state = JSON.parse(value);
+      const request = state.requests[0];
+      if (request?.status === 'sending') sendingAttemptId = request.attemptId;
+      if (!failedDeferralWrite && request?.status === 'pending' && request.attempts === MAX_ATTEMPTS - 1 &&
+          request.nextAttemptAt > now && state.results.length === 0) {
+        failedDeferralWrite = true;
+        throw new Error('Escritura temporalmente no disponible');
+      }
+      disk = value;
+    },
+    send: async () => { throw new HybridSearchError('Cuota diaria', 'http', 429, delay); },
+  });
+
+  queue.setConnected(true);
+  await settle();
+  assert.equal(failedDeferralWrite, true);
+  assert.ok(sendingAttemptId);
+  assert.equal(JSON.parse(disk).requests[0].status, 'sending');
+  assert.equal(JSON.parse(disk).requests[0].attempts, MAX_ATTEMPTS);
+
+  t.mock.timers.setTime(now + ATTEMPT_LEASE_MS + 1);
+  queue.wake();
+  await settle();
+
+  const persisted = JSON.parse(disk).requests[0];
+  assert.equal(persisted.status, 'pending');
+  assert.equal(persisted.attempts, MAX_ATTEMPTS - 1);
+  assert.equal(persisted.attemptId, sendingAttemptId);
+  assert.equal(persisted.nextAttemptAt, now + delay);
+  assert.equal(queue.getSnapshot().requests[0].status, 'pending');
+});
+
+test('Un fallo almacenado no pisa el aplazamiento por cuota de un intento posterior', async t => {
+  const vite = await createServer({
+    server: { middlewareMode: true, ws: false, watch: null, hmr: false },
+    optimizeDeps: { noDiscovery: true },
+  });
+  t.after(() => vite.close());
+  const { OfflinePlanQueue } = await vite.ssrLoadModule('/src/app/services/offline-plan-queue.ts');
+  const { HybridSearchError } = await vite.ssrLoadModule('/src/app/services/hybrid-search.service.ts');
+  const { ATTEMPT_LEASE_MS, MAX_ATTEMPTS } = await vite.ssrLoadModule('/src/app/services/offline-plan-state.ts');
+  const now = Date.parse('2026-12-13T12:00:00Z');
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now });
+  const requestId = crypto.randomUUID();
+  const filters = { audience: 'residente', company: 'amigos', intention: 'explorar' };
+  const delay = 6 * 60 * 60 * 1000;
+  let disk = JSON.stringify({
+    version: 1, nextSequence: 1,
+    requests: [
+      { requestId, sequence: 1, filters, createdAt: now, nextAttemptAt: now, attempts: 0, status: 'pending' },
+    ],
+    results: [],
+  });
+  let failedFailureWrite = false;
+  const oldTab = new OfflinePlanQueue({
+    load: async () => disk,
+    save: async value => {
+      const state = JSON.parse(value);
+      const request = state.requests[0];
+      if (!failedFailureWrite && request?.status === 'pending' && request.attempts === 1 &&
+          state.results.length === 0 && request.nextAttemptAt < now + 60_000) {
+        failedFailureWrite = true;
+        throw new Error('Escritura temporalmente no disponible');
+      }
+      disk = value;
+    },
+    send: async () => { throw new HybridSearchError('Sin red', 'network'); },
+  });
+
+  oldTab.setConnected(true);
+  await settle();
+  assert.equal(failedFailureWrite, true);
+  assert.equal(JSON.parse(disk).requests[0].status, 'sending');
+
+  const later = now + ATTEMPT_LEASE_MS + 1;
+  t.mock.timers.setTime(later);
+  const peerTab = new OfflinePlanQueue({
+    load: async () => disk,
+    save: async value => { disk = value; },
+    send: async () => { throw new HybridSearchError('Cuota diaria', 'http', 429, delay); },
+  });
+  peerTab.setConnected(true);
+  await settle();
+  const deferred = JSON.parse(disk).requests[0];
+  assert.equal(deferred.status, 'pending');
+  assert.equal(deferred.attempts, 1);
+  assert.ok(deferred.attemptId);
+  assert.equal(deferred.nextAttemptAt, later + delay);
+
+  oldTab.setConnected(false);
+  await settle();
+
+  const persisted = JSON.parse(disk).requests[0];
+  assert.equal(persisted.status, 'pending');
+  assert.equal(persisted.attemptId, deferred.attemptId);
+  assert.equal(persisted.nextAttemptAt, deferred.nextAttemptAt);
+});
+
+test('Un éxito almacenado no revive una solicitud descartada por otra pestaña', async t => {
+  const vite = await createServer({
+    server: { middlewareMode: true, ws: false, watch: null, hmr: false },
+    optimizeDeps: { noDiscovery: true },
+  });
+  t.after(() => vite.close());
+  const { OfflinePlanQueue } = await vite.ssrLoadModule('/src/app/services/offline-plan-queue.ts');
+  const { ATTEMPT_LEASE_MS, MAX_ATTEMPTS } = await vite.ssrLoadModule('/src/app/services/offline-plan-state.ts');
+  const now = Date.parse('2026-12-13T12:00:00Z');
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now });
+  const requestId = crypto.randomUUID();
+  const filters = { audience: 'residente', company: 'amigos', intention: 'explorar' };
+  const result = { modo: 'vacio', version_ranking: 2, resultados: [], motivo_fallback: null };
+  let disk = JSON.stringify({
+    version: 1, nextSequence: 1,
+    requests: [{
+      requestId, sequence: 1, filters, createdAt: now, nextAttemptAt: now,
+      attempts: MAX_ATTEMPTS - 1, status: 'pending',
+    }],
+    results: [],
+  });
+  let failedResultWrite = false;
+  const oldTab = new OfflinePlanQueue({
+    load: async () => disk,
+    save: async value => {
+      if (!failedResultWrite && JSON.parse(value).results.length > 0) {
+        failedResultWrite = true;
+        throw new Error('Escritura temporalmente no disponible');
+      }
+      disk = value;
+    },
+    send: async () => result,
+  });
+
+  oldTab.setConnected(true);
+  await settle();
+  assert.equal(failedResultWrite, true);
+  assert.equal(JSON.parse(disk).requests[0].status, 'sending');
+
+  t.mock.timers.setTime(now + ATTEMPT_LEASE_MS + 1);
+  const peerTab = new OfflinePlanQueue({
+    load: async () => disk,
+    save: async value => { disk = value; },
+    send: async () => result,
+  });
+  await peerTab.dismiss(requestId);
+  await settle();
+  assert.deepEqual(JSON.parse(disk).requests, []);
+
+  oldTab.wake();
+  await settle();
+
+  const persisted = JSON.parse(disk);
+  assert.deepEqual(persisted.results, []);
+  assert.equal(oldTab.getSnapshot().latest, null);
+  assert.equal(oldTab.getSnapshot().notice, null);
+});
+
+test('Un resultado antiguo no desaloja resultados más nuevos cuando el caché está lleno', async t => {
+  const vite = await createServer({
+    server: { middlewareMode: true, ws: false, watch: null, hmr: false },
+    optimizeDeps: { noDiscovery: true },
+  });
+  t.after(() => vite.close());
+  const { OfflinePlanQueue } = await vite.ssrLoadModule('/src/app/services/offline-plan-queue.ts');
+  const { MAX_REQUESTS } = await vite.ssrLoadModule('/src/app/services/offline-plan-state.ts');
+  const now = Date.parse('2026-12-13T12:00:00Z');
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now });
+  const requestId = crypto.randomUUID();
+  const filters = { audience: 'residente', company: 'amigos', intention: 'explorar' };
+  const peerFilters = { audience: 'residente', company: 'solo', intention: 'relajarse' };
+  const result = { modo: 'vacio', version_ranking: 2, resultados: [], motivo_fallback: null };
+  let disk = JSON.stringify({
+    version: 1, nextSequence: 1,
+    requests: [{ requestId, sequence: 1, filters, createdAt: now, nextAttemptAt: now, attempts: 0, status: 'pending' }],
+    results: [],
+  });
+  let failedResultWrite = false;
+  const queue = new OfflinePlanQueue({
+    load: async () => disk,
+    save: async value => {
+      if (!failedResultWrite && JSON.parse(value).results.some(saved => saved.requestId === requestId)) {
+        failedResultWrite = true;
+        throw new Error('Escritura temporalmente no disponible');
+      }
+      disk = value;
+    },
+    send: async () => result,
+  });
+
+  queue.setConnected(true);
+  await settle();
+  assert.equal(failedResultWrite, true);
+
+  t.mock.timers.setTime(now + 10_000);
+  const peerResults = Array.from({ length: MAX_REQUESTS }, (_, index) => ({
+    requestId: crypto.randomUUID(), sequence: index + 2, filters: peerFilters, result, createdAt: now + 5000,
+  }));
+  disk = JSON.stringify({
+    version: 1, nextSequence: MAX_REQUESTS + 1, requests: [], results: peerResults,
+  });
+  queue.setConnected(false);
+  await settle();
+
+  const persisted = JSON.parse(disk);
+  assert.equal(persisted.results.length, MAX_REQUESTS);
+  assert.deepEqual(
+    persisted.results.map(saved => saved.requestId).sort(),
+    peerResults.map(saved => saved.requestId).sort(),
+  );
+  assert.ok(!persisted.results.some(saved => saved.requestId === requestId));
+});
+
+test('El fallo al liberar el bloqueo de respaldo no invalida la escritura completada', async t => {
+  const vite = await createServer({
+    server: { middlewareMode: true, ws: false, watch: null, hmr: false },
+    optimizeDeps: { noDiscovery: true },
+  });
+  t.after(() => vite.close());
+  const fakeIndexedDb = createFakeIndexedDb();
+  forceIndexedDbFallback(t, fakeIndexedDb);
+  const { withOfflinePlanLock } = await vite.ssrLoadModule('/src/app/services/offline-plan-lock.ts');
+  const warning = t.mock.method(console, 'warn', () => {});
+
+  const result = await withOfflinePlanLock(async () => {
+    fakeIndexedDb.failNextTransaction = true;
+    return 'guardado';
+  });
+
+  assert.equal(result, 'guardado');
+  assert.equal(warning.mock.callCount(), 1);
+});
+
+test('Un lease vencido no permite pisar el guardado de otra pestaña y conserva ambos envíos', async t => {
+  const vite = await createServer({
+    server: { middlewareMode: true, ws: false, watch: null, hmr: false },
+    optimizeDeps: { noDiscovery: true },
+  });
+  t.after(() => vite.close());
+  const fakeIndexedDb = createFakeIndexedDb();
+  forceIndexedDbFallback(t, fakeIndexedDb);
+  const { OfflinePlanQueue } = await vite.ssrLoadModule('/src/app/services/offline-plan-queue.ts');
+  const { withOfflinePlanLock } = await vite.ssrLoadModule('/src/app/services/offline-plan-lock.ts');
+  const now = Date.parse('2026-12-13T12:00:00Z');
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now });
+  const firstFilters = { audience: 'residente', company: 'amigos', intention: 'explorar' };
+  const secondFilters = { audience: 'residente', company: 'solo', intention: 'relajarse' };
+  let disk = null;
+  let markOldLoadStarted;
+  const oldLoadStarted = new Promise(resolve => { markOldLoadStarted = resolve; });
+  let releaseOldLoad;
+  const oldLoadGate = new Promise(resolve => { releaseOldLoad = resolve; });
+  let firstOldLoad = true;
+  const oldTab = new OfflinePlanQueue({
+    load: async () => {
+      if (firstOldLoad) {
+        firstOldLoad = false;
+        const snapshot = disk;
+        markOldLoadStarted();
+        await oldLoadGate;
+        return snapshot;
+      }
+      return disk;
+    },
+    save: async value => { disk = value; },
+    send: async () => { throw new Error('No debe enviarse sin conexión.'); },
+    runExclusive: withOfflinePlanLock,
+  });
+  const peerTab = new OfflinePlanQueue({
+    load: async () => disk,
+    save: async value => { disk = value; },
+    send: async () => { throw new Error('No debe enviarse sin conexión.'); },
+    runExclusive: withOfflinePlanLock,
+  });
+
+  const oldSubmission = oldTab.submit(firstFilters);
+  await oldLoadStarted;
+  t.mock.timers.setTime(now + 31_000);
+  const peerId = await peerTab.submit(secondFilters);
+  await settle();
+
+  releaseOldLoad();
+  const oldId = await oldSubmission;
+  await settle();
+
+  const persisted = JSON.parse(disk);
+  assert.equal(persisted.requests.length, 2);
+  assert.deepEqual(
+    persisted.requests.map(request => request.requestId).sort(),
+    [oldId, peerId].sort(),
+  );
+  assert.deepEqual(
+    persisted.requests.map(request => request.filters).sort((left, right) => left.company.localeCompare(right.company)),
+    [firstFilters, secondFilters].sort((left, right) => left.company.localeCompare(right.company)),
+  );
 });

@@ -10,6 +10,13 @@ const lockName = 'offline-plans';
 const lockLeaseMs = 30_000;
 const lockPollMs = 25;
 
+export class OfflinePlanLockLostError extends Error {
+  constructor() {
+    super('Se perdió el bloqueo de la cola de planes.');
+    this.name = 'OfflinePlanLockLostError';
+  }
+}
+
 interface WebLockManager {
   request<T>(name: string, action: () => Promise<T>): Promise<T>;
 }
@@ -75,17 +82,40 @@ function release(owner: string) {
   }));
 }
 
-export async function withOfflinePlanLock<T>(action: () => Promise<T>): Promise<T> {
+function assertOwner(owner: string) {
+  return openDatabase().then(db => new Promise<void>((resolve, reject) => {
+    const transaction = db.transaction(storeName, 'readonly');
+    const store = transaction.objectStore(storeName);
+    const read = store.get(lockName);
+    let active = false;
+    read.onsuccess = () => {
+      const current = read.result as LockRecord | undefined;
+      active = current?.owner === owner && Number.isSafeInteger(current.expiresAt) && current.expiresAt > Date.now();
+    };
+    transaction.oncomplete = () => {
+      if (active) resolve();
+      else reject(new OfflinePlanLockLostError());
+    };
+    transaction.onerror = () => reject(new OfflinePlanLockLostError());
+    transaction.onabort = () => reject(new OfflinePlanLockLostError());
+  }));
+}
+
+export async function withOfflinePlanLock<T>(action: (fence: () => Promise<void>) => Promise<T>): Promise<T> {
   const locks = typeof navigator === 'undefined'
     ? undefined
     : (navigator as Navigator & { locks?: WebLockManager }).locks;
-  if (locks) return locks.request(lockName, action);
+  if (locks) return locks.request(lockName, () => action(async () => {}));
 
   const owner = crypto.randomUUID();
   while (!(await acquire(owner))) await new Promise(resolve => setTimeout(resolve, lockPollMs));
   try {
-    return await action();
+    return await action(() => assertOwner(owner));
   } finally {
-    await release(owner);
+    try {
+      await release(owner);
+    } catch (error) {
+      console.warn('No se pudo liberar el bloqueo de la cola de planes.', error);
+    }
   }
 }

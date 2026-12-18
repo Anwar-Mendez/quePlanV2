@@ -22,11 +22,14 @@ export interface PendingPlan {
 
 export interface PlanResult { requestId: string; sequence: number; filters: CatalogFilters; result: HybridResult; createdAt: number }
 
+export interface DismissedPlan { requestId: string; dismissedAt: number }
+
 export interface StoredPlans {
   version: 1;
   nextSequence: number;
   requests: PendingPlan[];
   results: PlanResult[];
+  dismissed?: DismissedPlan[];
 }
 
 const isUint = (value: unknown): value is number =>
@@ -61,6 +64,15 @@ export function restorePlans(raw: string | null, now = Date.now()) {
 
     const sequences = new Set<number>();
     let nextSequence = isUint(data.nextSequence) ? data.nextSequence : 0;
+    if (nextSequence >= Number.MAX_SAFE_INTEGER) nextSequence = 0;
+    const nextFreeSequence = (start: number) => {
+      let sequence = Number.isSafeInteger(start) && start > 0 ? start : 1;
+      for (let inspected = 0; inspected <= sequences.size; inspected++) {
+        if (!sequences.has(sequence)) return sequence;
+        sequence = sequence < Number.MAX_SAFE_INTEGER ? sequence + 1 : 1;
+      }
+      return 1;
+    };
     const sequenceFor = (row: Record<string, unknown>, legacySequence?: number) => {
       if (isUint(row.sequence) && row.sequence > 0 && !sequences.has(row.sequence)) {
         sequences.add(row.sequence);
@@ -68,8 +80,9 @@ export function restorePlans(raw: string | null, now = Date.now()) {
         return row.sequence;
       }
       if (row.sequence !== undefined) discarded = true;
-      let sequence = legacySequence ?? nextSequence + 1;
-      while (sequences.has(sequence)) sequence++;
+      if (legacySequence === undefined && nextSequence >= Number.MAX_SAFE_INTEGER) nextSequence = 0;
+      const sequence = nextFreeSequence(legacySequence ?? nextSequence + 1);
+      if (legacySequence === undefined && sequence <= nextSequence) nextSequence = 0;
       sequences.add(sequence);
       nextSequence = Math.max(nextSequence, sequence);
       return sequence;
@@ -109,9 +122,23 @@ export function restorePlans(raw: string | null, now = Date.now()) {
       const nextAttemptAt = row.nextAttemptAt <= now + PLAN_TTL * 2 ? row.nextAttemptAt : now;
       state.requests.push({ requestId: row.requestId, sequence, filters, createdAt: Math.min(row.createdAt as number, now), attempts: row.attempts,
         nextAttemptAt, status: activeAttempt ? 'sending' : failed ? 'failed' : 'pending',
-        attemptId: activeAttempt || keepFinalAttemptId ? attemptId : undefined,
+        attemptId,
         leaseExpiresAt: activeAttempt || keepFinalAttemptId ? leaseExpiresAt : undefined,
         error: failed ? 'La solicitud se detuvo. Puedes descartarla y volver a solicitarla.' : undefined });
+    }
+
+    const dismissedRows = (data as Record<string, unknown>).dismissed;
+    if (dismissedRows !== undefined && !Array.isArray(dismissedRows)) discarded = true;
+    for (const entry of Array.isArray(dismissedRows) ? dismissedRows : []) {
+      if (!isRecord(entry) || !uuid(entry.requestId) || !isUint(entry.dismissedAt)) {
+        discarded = true;
+        continue;
+      }
+      if (entry.dismissedAt + PLAN_TTL <= now) continue;
+      if (state.dismissed?.some(item => item.requestId === entry.requestId)) continue;
+      state.dismissed = [...(state.dismissed ?? []), {
+        requestId: entry.requestId, dismissedAt: Math.min(entry.dismissedAt, now),
+      }];
     }
     state.nextSequence = nextSequence;
   } catch { discarded = true; }
