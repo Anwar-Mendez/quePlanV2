@@ -17,7 +17,7 @@ y aprovisionamiento Apple adecuados.
 
 - macOS, Xcode 26 o superior, herramientas de línea de comandos de Xcode.
 - Node.js 22 o superior; `npm ci`.
-- Capacitor core, Android, iOS y CLI 8.6.3 según `package.json` y `package-lock.json`; los plugins mantienen sus versiones compatibles (geolocation 8.2.4, network 8.0.1, preferences 8.0.1).
+- Capacitor core, Android, iOS y CLI 8.6.3 según `package.json` y `package-lock.json`; los plugins mantienen sus versiones compatibles: `@capacitor/geolocation` con rango declarado `^8.2.4` y versión bloqueada en el lockfile 8.2.6, `@capacitor/network` 8.0.1, `@capacitor/preferences` 8.0.1 y `@capacitor/app` 8.1.2.
 - iOS 15 o superior como mínimo de Capacitor 8.
 - Capacitor 8 usa Swift Package Manager de forma predeterminada.
 

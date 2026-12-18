@@ -9,7 +9,7 @@ salvo su contrato público ya documentado.
 
 | Hallazgo | Estado | Corrección |
 | --- | --- | --- |
-| `@capacitor/core` y `@capacitor/cli` 8.6.3 convivían con Android/iOS 8.5.3; el CLI advertía incompatibilidad. | Corregido | Core, Android, iOS y CLI quedaron en `8.6.3`; los plugins mantienen sus versiones compatibles (geolocation 8.2.4, network 8.0.1, preferences 8.0.1). |
+| `@capacitor/core` y `@capacitor/cli` 8.6.3 convivían con Android/iOS 8.5.3; el CLI advertía incompatibilidad. | Corregido | Core, Android, iOS y CLI quedaron en `8.6.3`; los plugins mantienen sus versiones compatibles: geolocation `^8.2.4` (bloqueada 8.2.6 en el lockfile), network 8.0.1, preferences 8.0.1 y app 8.1.2. |
 | El proyecto iOS no incluía `CapacitorNetwork` ni `CapacitorPreferences` en Swift Package Manager. | Corregido | `npx cap sync ios` actualizó `Package.swift`; la caché y la cola offline ya usan los plugins nativos en iOS. |
 | `tar@7.5.24` (dependencia de `@capacitor/cli`) tenía una vulnerabilidad alta. | Corregido | El `overrides` de `package.json` fija `tar@8.1.2`; `npm audit` reporta 0 vulnerabilidades. |
 | El mapa registraba el objeto de error crudo de la petición. | Corregido | Solo se registra el mensaje controlado del error. |

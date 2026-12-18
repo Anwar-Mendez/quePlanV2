@@ -44,6 +44,8 @@ jobs:
         run: node scripts/ranking-smoke.mjs
       - name: Sintaxis de Edge Functions
         run: node scripts/backend-smoke.mjs
+      - name: Errores del worker de embeddings
+        run: node --experimental-strip-types --test scripts/worker-error-smoke.mjs
       - name: Transporte híbrido con respuestas simuladas
         run: node --test scripts/hybrid-transport-smoke.mjs
       - name: Caché de catálogo compatible con WebKit antiguo

@@ -99,6 +99,7 @@ async function loadWithCache<T>(cache: Cache<T>, key: string, load: () => Promis
   assertNotAborted(signal);
   // Un fallo del almacenamiento local no impide consultar datos actuales.
   await cache.save(key, data).catch(() => {});
+  assertNotAborted(signal);
   return { data, savedAt: null };
 }
 

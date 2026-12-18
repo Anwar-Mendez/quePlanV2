@@ -36,7 +36,7 @@ jobs:
             SDKMANAGER="$SDK_ROOT/cmdline-tools/16.0/bin/sdkmanager"
           fi
           test -x "$SDKMANAGER" || { echo "::error::No se encontro sdkmanager en $SDK_ROOT"; exit 1; }
-          "$SDKMANAGER" --sdk-root="$SDK_ROOT" --install "platforms;android-36" "build-tools;36.0.0"
+          "$SDKMANAGER" --sdk_root="$SDK_ROOT" --install "platforms;android-36" "build-tools;36.0.0"
       - name: Preparar web y plataforma Android
         env:
           # Sin secretos el build sigue funcionando; el APK de PR no usa el proyecto de producción.

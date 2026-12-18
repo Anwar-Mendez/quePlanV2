@@ -12,19 +12,19 @@ const keys = [
 let changed = false;
 for (const key of keys) {
   const entry = `<key>${key}</key>\n\t<string>${usage}</string>`;
-  const existing = new RegExp(`<key>${key}</key>\\s*<string>([\\s\\S]*?)</string>`);
+  // Cubre <string>...</string>, <string/>, y comentarios/espacios entre la clave y el valor.
+  const existing = new RegExp(
+    `<key>${key}</key>(?:\\s|<!--[\\s\\S]*?-->)*<string(?:\\s*/>|>([\\s\\S]*?)<\\/string>)`,
+  );
   const match = plist.match(existing);
   if (match) {
-    if (match[1].trim().length > 0) continue;
+    if (match[1] !== undefined && match[1].trim().length > 0) continue;
     plist = plist.replace(existing, entry);
     changed = true;
     continue;
   }
   if (plist.includes(`<key>${key}</key>`)) {
-    // Clave presente sin <string>: se reemplaza por la entrada completa.
-    plist = plist.replace(`<key>${key}</key>`, entry);
-    changed = true;
-    continue;
+    throw new Error(`Info.plist contiene una entrada no soportada para ${key}; se esperaba un <string>.`);
   }
   const lastDictClose = plist.lastIndexOf('</dict>');
   if (lastDictClose === -1) {

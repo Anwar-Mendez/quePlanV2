@@ -40,3 +40,37 @@ test('La caché de catálogo tolera un AbortSignal sin throwIfAborted (WebKit an
   assert.equal(result.places[0].nombre, 'Café de prueba');
   assert.equal(result.savedAt, null);
 });
+
+test('La caché no resuelve si la señal se cancela mientras guarda', async t => {
+  process.env.VITE_SUPABASE_URL = 'https://catalog.example.invalid';
+  process.env.VITE_SUPABASE_PUBLISHABLE_KEY = 'clave-de-prueba';
+  const vite = await createServer({
+    server: { middlewareMode: true, ws: false, watch: null, hmr: false },
+    optimizeDeps: { noDiscovery: true },
+  });
+  t.after(() => vite.close());
+  const originalFetch = globalThis.fetch;
+  const previousWindow = Object.getOwnPropertyDescriptor(globalThis, 'window');
+  t.after(() => {
+    globalThis.fetch = originalFetch;
+    if (previousWindow) Object.defineProperty(globalThis, 'window', previousWindow);
+    else try { delete globalThis.window; } catch { /* sin ventana previa */ }
+  });
+  const controller = new AbortController();
+  globalThis.fetch = async () => Response.json([place]);
+  globalThis.window = {
+    localStorage: {
+      getItem: () => null,
+      setItem: () => { controller.abort(); },
+      removeItem: () => {},
+      clear: () => {},
+      key: () => null,
+      length: 0,
+    },
+  };
+  const { loadHomeCatalog } = await vite.ssrLoadModule('/src/app/services/catalog-cache.service.ts');
+  await assert.rejects(
+    loadHomeCatalog({}, controller.signal),
+    error => error instanceof DOMException && error.name === 'AbortError',
+  );
+});

@@ -75,12 +75,14 @@ export default function MyProfilePage() {
   const router = useIonRouter();
   const [filters, setFilters] = useState<Filters>({});
   const [query, setQuery] = useState('');
+  const [storageError, setStorageError] = useState('');
 
   // Ionic cachea la página: se recargan las preferencias guardadas cada vez que se entra.
   useIonViewWillEnter(() => {
     const { query: savedQuery, ...savedFilters } = loadPlanPreferences() ?? {};
     setFilters(savedFilters);
     setQuery(savedQuery ?? '');
+    setStorageError('');
   });
 
   const filterCount = countPlanFilters(filters);
@@ -100,14 +102,23 @@ export default function MyProfilePage() {
   }
 
   function clearAll() {
+    // Limpiar también borra lo persistido, aunque no se pulse «Descubrir mi plan».
+    // Si el almacenamiento rechaza la escritura, no se presenta el formulario como limpio.
+    if (!savePlanPreferences({})) {
+      setStorageError('No se pudieron borrar las preferencias guardadas en este dispositivo. Revisa el almacenamiento e inténtalo de nuevo.');
+      return;
+    }
+    setStorageError('');
     setFilters({});
     setQuery('');
-    // Limpiar también borra lo persistido, aunque no se pulse «Descubrir mi plan».
-    savePlanPreferences({});
   }
 
   function discoverPlan() {
-    savePlanPreferences({ ...filters, query });
+    if (!savePlanPreferences({ ...filters, query })) {
+      setStorageError('No se pudieron guardar las preferencias en este dispositivo. Revisa el almacenamiento e inténtalo de nuevo.');
+      return;
+    }
+    setStorageError('');
     router.push('/plan', 'forward');
   }
 
@@ -222,6 +233,7 @@ export default function MyProfilePage() {
 
       <IonFooter className={styles.footer}>
         <div className={styles.actionBar}>
+          {storageError && <p className={styles.hint} role="alert">{storageError}</p>}
           <div className={styles.actionSummary}>
             <p className={styles.summaryText} aria-live="polite">{summary}</p>
             <IonButton

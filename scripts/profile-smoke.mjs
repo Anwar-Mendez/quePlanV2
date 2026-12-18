@@ -97,6 +97,19 @@ test('Las ideas rellenan el texto sin repetirse y Limpiar borra filtros y texto'
   assert.deepEqual(await stored(page), {}, 'Limpiar debe borrar también las preferencias guardadas');
 });
 
+test('Si el almacenamiento rechaza el borrado, Limpiar no presenta el formulario como limpio', async t => {
+  const { page } = await openProfile(t);
+  await option(page, 'Pareja').click();
+  await queryInput(page).fill('texto guardado');
+  await page.evaluate(() => {
+    Storage.prototype.setItem = () => { throw new Error('Bloqueado'); };
+  });
+  await clearButton(page).click();
+  await profile(page).getByRole('alert').filter({ hasText: 'No se pudieron borrar' }).waitFor();
+  assert.equal(await statusOf(page, '¿Con quién vas?'), 'Pareja');
+  assert.equal(await queryInput(page).inputValue(), 'texto guardado');
+});
+
 test('Descubrir mi plan guarda slugs y texto, y Editar los recupera', async t => {
   const { page, hybridRequests } = await openProfile(t);
   for (const name of ['Cafeterías', 'Comer y conversar', 'Amigos', 'Visitante', 'Hasta $500']) {

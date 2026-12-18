@@ -5,6 +5,14 @@ const url = Deno.env.get("SUPABASE_URL");
 const key = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
 const session = new Supabase.ai.Session(model);
 const json = (status: number, body: unknown) => Response.json(body, { status });
+class DatabaseError extends Error {
+  readonly status: number;
+  constructor(status: number) {
+    super("database");
+    this.name = "DatabaseError";
+    this.status = status;
+  }
+}
 async function db(path: string, body?: unknown, method = "POST", prefer = "") {
   if (!url || !key) throw new Error("configuration");
   const response = await fetch(url + "/rest/v1/" + path, {
@@ -18,8 +26,9 @@ async function db(path: string, body?: unknown, method = "POST", prefer = "") {
     body: body === undefined ? undefined : JSON.stringify(body),
     signal: AbortSignal.timeout(20000),
   });
-  // Solo se conserva el estado HTTP; el cuerpo puede incluir detalles internos.
-  if (!response.ok) throw new Error("database_" + response.status);
+  // Se conserva la categoría "database" para los códigos persistidos; el estado
+  // HTTP queda aparte solo para el log interno.
+  if (!response.ok) throw new DatabaseError(response.status);
   const text = await response.text();
   return text.trim() ? JSON.parse(text) : null;
 }
@@ -110,6 +119,9 @@ Deno.serve(async (req: Request) => {
     return json(200, { status: "completado", dimension });
   } catch (err) {
     const msg = err instanceof Error ? err.message : "";
+    const detail = err instanceof DatabaseError
+      ? `database_${err.status}`
+      : msg;
     const allowed = [
       "configuration",
       "database",
@@ -138,7 +150,7 @@ Deno.serve(async (req: Request) => {
       "embedding job failed",
       job?.id ?? "unclaimed",
       error,
-      error === msg ? "" : msg.slice(0, 80),
+      error === detail ? "" : detail.slice(0, 80),
     );
     return json(500, { error });
   }

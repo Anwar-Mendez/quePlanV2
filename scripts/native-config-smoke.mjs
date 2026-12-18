@@ -105,6 +105,50 @@ test('Android release: rechaza propiedades de firma vacías', async t => {
   assert.match(result.stderr, /storePassword/);
 });
 
+test('iOS: soporta <string/>, comentarios y conserva descripciones no vacías', async t => {
+  const root = await workspace(t);
+  const plist = join(root, 'ios/App/App/Info.plist');
+  await mkdir(join(root, 'ios/App/App'), { recursive: true });
+  await writeFile(plist, `<?xml version="1.0" encoding="UTF-8"?>
+<plist version="1.0">
+<dict>
+  <key>NSLocationWhenInUseUsageDescription</key>
+  <!-- descripción existente -->
+  <string>Ya configurado</string>
+  <key>NSLocationAlwaysAndWhenInUseUsageDescription</key>
+  <!-- pendiente -->
+  <string/>
+</dict>
+</plist>
+`);
+  const result = run(scripts.iosLocation, root);
+  assert.equal(result.status, 0, result.stderr);
+  const xml = await readFile(plist, 'utf8');
+  assert.match(xml, /<key>NSLocationWhenInUseUsageDescription<\/key>\s*<!-- descripción existente -->\s*<string>Ya configurado<\/string>/);
+  assert.doesNotMatch(xml, /<string\/>/);
+  assert.match(xml, /<key>NSLocationAlwaysAndWhenInUseUsageDescription<\/key>\s*<string>[^<]+<\/string>/);
+  assert.equal((xml.match(/<string/g) ?? []).length, 2, 'no debe dejar un valor <string> huérfano');
+});
+
+test('iOS: rechaza una entrada con formato no soportado sin escribir el plist', async t => {
+  const root = await workspace(t);
+  const plist = join(root, 'ios/App/App/Info.plist');
+  await mkdir(join(root, 'ios/App/App'), { recursive: true });
+  const original = `<?xml version="1.0" encoding="UTF-8"?>
+<plist version="1.0">
+<dict>
+  <key>NSLocationWhenInUseUsageDescription</key>
+  <integer>1</integer>
+</dict>
+</plist>
+`;
+  await writeFile(plist, original);
+  const result = run(scripts.iosLocation, root);
+  assert.notEqual(result.status, 0);
+  assert.match(result.stderr, /no soportada/);
+  assert.equal(await readFile(plist, 'utf8'), original);
+});
+
 test('iOS: completa descripciones vacías y agrega las ausentes', async t => {
   const root = await workspace(t);
   const plist = join(root, 'ios/App/App/Info.plist');
