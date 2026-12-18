@@ -52,10 +52,16 @@ test('Mapa y /test ofrecen recuperación si falla la carga del módulo diferido'
   ]) {
     const page = await browser.newPage({ viewport: { width: 393, height: 852 } });
     t.after(() => page.close());
-    let chunkRequests = 0;
+    let failChunks = true;
+    let failedChunks = 0;
+    let loadedChunks = 0;
     await page.route(/\/assets\/(map|test)\.page-.*\.js$/, route => {
-      chunkRequests++;
-      return chunkRequests <= 2 ? route.abort() : route.continue();
+      if (failChunks) {
+        failedChunks++;
+        return route.abort();
+      }
+      loadedChunks++;
+      return route.continue();
     });
     await page.route('**/rest/v1/rpc/buscar_lugares_v2', route => route.fulfill({ json: [] }));
     await page.route('**/rest/v1/lugares?**', route => route.fulfill({ json: [] }));
@@ -64,8 +70,10 @@ test('Mapa y /test ofrecen recuperación si falla la carga del módulo diferido'
     await page.goto(base + path);
     await page.getByRole('alert').filter({ hasText: 'No se pudo abrir esta pantalla.' }).waitFor();
     await page.locator('ion-tab-button[tab="explore"]').waitFor();
+    assert.ok(failedChunks >= 1);
+    failChunks = false;
     await page.getByRole('button', { name: 'Recargar la aplicación' }).click();
     await page.getByRole('heading', { name: heading }).waitFor();
-    assert.equal(chunkRequests, 3);
+    assert.ok(loadedChunks >= 1);
   }
 });
