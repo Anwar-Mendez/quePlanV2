@@ -18,7 +18,8 @@ async function db(path: string, body?: unknown, method = "POST", prefer = "") {
     body: body === undefined ? undefined : JSON.stringify(body),
     signal: AbortSignal.timeout(20000),
   });
-  if (!response.ok) throw new Error("database");
+  // Solo se conserva el estado HTTP; el cuerpo puede incluir detalles internos.
+  if (!response.ok) throw new Error("database_" + response.status);
   const text = await response.text();
   return text.trim() ? JSON.parse(text) : null;
 }
@@ -133,7 +134,12 @@ Deno.serve(async (req: Request) => {
         /* expiring jobs can be retried */
       }
     }
-    console.error("embedding job failed", job?.id ?? "unclaimed", error);
+    console.error(
+      "embedding job failed",
+      job?.id ?? "unclaimed",
+      error,
+      error === msg ? "" : msg.slice(0, 80),
+    );
     return json(500, { error });
   }
 });

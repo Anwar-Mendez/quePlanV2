@@ -26,7 +26,7 @@ await sql(`
   CREATE FUNCTION auth.uid() RETURNS uuid LANGUAGE sql STABLE AS $$ SELECT NULL::uuid $$;
   CREATE SCHEMA storage;
   CREATE TABLE storage.buckets (
-    id text PRIMARY KEY, public boolean NOT NULL DEFAULT false,
+    id text PRIMARY KEY, name text, public boolean NOT NULL DEFAULT false,
     file_size_limit bigint, allowed_mime_types text[]
   );
   CREATE TABLE storage.objects (
@@ -412,6 +412,18 @@ test("la migración del bucket fija tamaño y tipos de imagen", async () => {
   assert.deepEqual([...bucket.allowed_mime_types], ["image/jpeg", "image/png", "image/webp"]);
 });
 
+test("la migración del bucket lo crea si falta y vuelve a aplicar los límites", async () => {
+  const asegurarBucket = await file("supabase/migrations/20261218120500_asegurar_bucket_imagenes_lugares.sql");
+  await sql("DELETE FROM storage.buckets WHERE id = 'imagenes-lugares'");
+  await sql(asegurarBucket);
+  const bucket = await one(`SELECT public, file_size_limit, allowed_mime_types
+    FROM storage.buckets WHERE id = 'imagenes-lugares'`);
+  assert.equal(bucket.public, true);
+  assert.equal(Number(bucket.file_size_limit), 5242880);
+  assert.deepEqual([...bucket.allowed_mime_types], ["image/jpeg", "image/png", "image/webp"]);
+  await sql(verificarBucket);
+});
+
 test("la verificación del bucket rechaza tipos distintos de JPEG, PNG y WebP", async () => {
   await sql(`UPDATE storage.buckets SET allowed_mime_types = ARRAY['image/jpeg', 'image/svg+xml']
     WHERE id = 'imagenes-lugares'`);
@@ -497,6 +509,49 @@ test("la verificación del bucket rechaza escritura de clientes", async () => {
   await sql(`CREATE POLICY objetos_escritura ON storage.objects FOR INSERT TO anon
     WITH CHECK (bucket_id = 'imagenes-lugares')`);
   await assert.rejects(() => sql(verificarBucket), /permite escritura de clientes/);
+});
+
+test("las políticas de catálogo ocultan imágenes y relaciones de lugares inactivos", async () => {
+  const catalogoActivo = await file("supabase/migrations/20261218120000_restringir_politicas_catalogo_activo.sql");
+  await sql(`
+    CREATE TABLE public.lugares (id uuid PRIMARY KEY, activo boolean NOT NULL);
+    CREATE TABLE public.lugar_categoria (lugar_id uuid NOT NULL, categoria_id uuid NOT NULL);
+    CREATE TABLE public.lugar_etiqueta (lugar_id uuid NOT NULL, etiqueta_id uuid NOT NULL);
+    CREATE TABLE public.imagenes_lugar (id uuid PRIMARY KEY, lugar_id uuid NOT NULL, ruta_storage text NOT NULL);
+    ALTER TABLE public.lugar_categoria ENABLE ROW LEVEL SECURITY;
+    ALTER TABLE public.lugar_etiqueta ENABLE ROW LEVEL SECURITY;
+    ALTER TABLE public.imagenes_lugar ENABLE ROW LEVEL SECURITY;
+    CREATE POLICY lugar_categoria_publica ON public.lugar_categoria FOR SELECT TO anon, authenticated USING (true);
+    CREATE POLICY lugar_etiqueta_publica ON public.lugar_etiqueta FOR SELECT TO anon, authenticated USING (true);
+    CREATE POLICY imagenes_publicas ON public.imagenes_lugar FOR SELECT TO anon, authenticated USING (true);
+    GRANT USAGE ON SCHEMA public TO anon;
+    GRANT SELECT ON public.lugares, public.lugar_categoria, public.lugar_etiqueta, public.imagenes_lugar TO anon;
+    INSERT INTO public.lugares VALUES
+      ('11111111-1111-4111-8111-111111111111', true),
+      ('22222222-2222-4222-8222-222222222222', false);
+    INSERT INTO public.lugar_categoria VALUES
+      ('11111111-1111-4111-8111-111111111111', gen_random_uuid()),
+      ('22222222-2222-4222-8222-222222222222', gen_random_uuid());
+    INSERT INTO public.lugar_etiqueta VALUES
+      ('11111111-1111-4111-8111-111111111111', gen_random_uuid()),
+      ('22222222-2222-4222-8222-222222222222', gen_random_uuid());
+    INSERT INTO public.imagenes_lugar VALUES
+      (gen_random_uuid(), '11111111-1111-4111-8111-111111111111', 'activo.webp'),
+      (gen_random_uuid(), '22222222-2222-4222-8222-222222222222', 'inactivo.webp');
+  `);
+  const antes = await sql("SELECT policyname, qual FROM pg_policies WHERE schemaname = 'public' AND tablename IN ('lugar_categoria', 'lugar_etiqueta', 'imagenes_lugar')");
+  assert.ok(antes.every((policy) => policy.qual === "true"));
+  await sql(catalogoActivo);
+  try {
+    await sql("SET ROLE anon");
+    const visibles = await one(`SELECT
+      (SELECT count(*)::int FROM public.lugar_categoria) AS categorias,
+      (SELECT count(*)::int FROM public.lugar_etiqueta) AS etiquetas,
+      (SELECT count(*)::int FROM public.imagenes_lugar) AS imagenes`);
+    assert.deepEqual(visibles, { categorias: 1, etiquetas: 1, imagenes: 1 });
+  } finally {
+    await sql("RESET ROLE");
+  }
 });
 
 test.after(async () => {
