@@ -2,20 +2,27 @@ name: iOS - compilacion simulador ANDY
 
 on:
   push:
-    branches: [catalogo-filtros-supabase2]
+    branches: [main]
     paths:
+      - 'ios/**'
+      - 'capacitor.config.ts'
       - 'package.json'
       - 'package-lock.json'
-      - 'capacitor.config.ts'
-      - 'src/**'
       - 'scripts/configure-ios-location.mjs'
       - '.github/workflows/ios-catalog-ci.yml'
+      - 'src/assets/ios-catalog/**'
+      - 'src/app/services/geolocation.service.ts'
   pull_request:
     branches: [main]
     paths:
+      - 'ios/**'
+      - 'capacitor.config.ts'
+      - 'package.json'
+      - 'package-lock.json'
+      - 'scripts/configure-ios-location.mjs'
+      - '.github/workflows/ios-catalog-ci.yml'
       - 'src/assets/ios-catalog/**'
       - 'src/app/services/geolocation.service.ts'
-      - 'scripts/configure-ios-location.mjs'
   workflow_dispatch:
 
 permissions:
@@ -31,10 +38,10 @@ jobs:
     runs-on: macos-26-intel
     timeout-minutes: 45
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: '22'
           cache: npm
@@ -44,8 +51,9 @@ jobs:
           xcrun --sdk iphonesimulator --show-sdk-version
       - name: Instalar dependencias y generar iOS
         env:
-          VITE_SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL || 'https://trwzekuhympmhtqejwui.supabase.co' }}
-          VITE_SUPABASE_PUBLISHABLE_KEY: ${{ secrets.VITE_SUPABASE_PUBLISHABLE_KEY || 'sb_publishable_cG-Ym4wEwQ_sZbPlax0dNw_4Pngdhi_' }}
+          # Sin secretos el build sigue funcionando; el artefacto de PR no usa producción.
+          VITE_SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL }}
+          VITE_SUPABASE_PUBLISHABLE_KEY: ${{ secrets.VITE_SUPABASE_PUBLISHABLE_KEY }}
         run: |
           npm ci
           if test -f ios/App/App.xcodeproj/project.pbxproj; then
@@ -56,8 +64,10 @@ jobs:
           test -f ios/App/App.xcodeproj/project.pbxproj
           test -f ios/App/App/Info.plist
           plutil -lint ios/App/App/Info.plist
-          plutil -extract NSLocationWhenInUseUsageDescription raw -o - ios/App/App/Info.plist
-          plutil -extract NSLocationAlwaysAndWhenInUseUsageDescription raw -o - ios/App/App/Info.plist
+          for key in NSLocationWhenInUseUsageDescription NSLocationAlwaysAndWhenInUseUsageDescription; do
+            value="$(plutil -extract "$key" raw -o - ios/App/App/Info.plist)"
+            test -n "$(printf '%s' "$value" | tr -d '[:space:]')"
+          done
       - name: Compilar app para simulador (sin firma)
         run: |
           set -o pipefail
@@ -76,7 +86,7 @@ jobs:
           test -d "$APP"
           ditto -c -k --keepParent "$APP" queplan-ios-simulator.zip
       - name: Guardar evidencia de compilación iOS
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: queplan-ios-simulator-app
           path: queplan-ios-simulator.zip

@@ -15,12 +15,16 @@ for (const permission of permissions) {
   }
 }
 
-// Android 9+ ya bloquea HTTP por defecto; se declara para que un cambio del
-// template no habilite tráfico en claro sin una revisión explícita.
-if (!xml.includes('android:usesCleartextTraffic')) {
-  xml = xml.replace(/<application\b[^>]*>/, (tag) =>
-    tag.replace(/>$/, '\n        android:usesCleartextTraffic="false">'));
+const applicationTag = xml.match(/<application\b[^>]*>/)?.[0];
+if (!applicationTag) {
+  throw new Error('AndroidManifest.xml no contiene una etiqueta <application> válida.');
 }
+// Se fuerza el valor: un atributo preexistente con "true" no debe conservarse.
+const blockedTag = /android:usesCleartextTraffic\s*=\s*(["'])[^"']*\1/.test(applicationTag)
+  ? applicationTag.replace(/android:usesCleartextTraffic\s*=\s*(["'])[^"']*\1/,
+    'android:usesCleartextTraffic="false"')
+  : applicationTag.replace(/\s*>$/, '\n        android:usesCleartextTraffic="false">');
+xml = xml.replace(applicationTag, blockedTag);
 
 await writeFile(file, xml);
 console.log('Permisos Android revisados: INTERNET, red, ubicación y tráfico en claro bloqueado.');

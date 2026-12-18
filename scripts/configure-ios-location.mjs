@@ -11,13 +11,26 @@ const keys = [
 
 let changed = false;
 for (const key of keys) {
-  if (plist.includes(`<key>${key}</key>`)) continue;
+  const entry = `<key>${key}</key>\n\t<string>${usage}</string>`;
+  const existing = new RegExp(`<key>${key}</key>\\s*<string>([\\s\\S]*?)</string>`);
+  const match = plist.match(existing);
+  if (match) {
+    if (match[1].trim().length > 0) continue;
+    plist = plist.replace(existing, entry);
+    changed = true;
+    continue;
+  }
+  if (plist.includes(`<key>${key}</key>`)) {
+    // Clave presente sin <string>: se reemplaza por la entrada completa.
+    plist = plist.replace(`<key>${key}</key>`, entry);
+    changed = true;
+    continue;
+  }
   const lastDictClose = plist.lastIndexOf('</dict>');
   if (lastDictClose === -1) {
     throw new Error('Info.plist no contiene un diccionario XML válido.');
   }
-  const entry = `\t<key>${key}</key>\n\t<string>${usage}</string>\n`;
-  plist = plist.slice(0, lastDictClose) + entry + plist.slice(lastDictClose);
+  plist = plist.slice(0, lastDictClose) + `\t${entry}\n` + plist.slice(lastDictClose);
   changed = true;
 }
 

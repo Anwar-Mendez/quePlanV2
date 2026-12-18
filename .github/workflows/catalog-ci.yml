@@ -3,7 +3,7 @@ name: Catalogo Ionic - integracion ANDY
 on:
   workflow_dispatch:
   push:
-    branches: [catalogo-filtros-supabase2]
+    branches: [main]
   pull_request:
     branches: [main]
 
@@ -15,11 +15,16 @@ jobs:
     # Playwright 1.56.1 admite Ubuntu 24.04, pero no Ubuntu 26.04.
     runs-on: ubuntu-24.04
     timeout-minutes: 15
+    env:
+      # Los secretos son opcionales: en PRs de forks las pruebas reales se omiten
+      # y se usan respuestas simuladas. Nunca se cae al proyecto de producción.
+      VITE_SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL }}
+      VITE_SUPABASE_PUBLISHABLE_KEY: ${{ secrets.VITE_SUPABASE_PUBLISHABLE_KEY }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: '22'
           cache: npm
@@ -31,9 +36,8 @@ jobs:
         run: npm run typecheck
       - name: Compilar
         run: npm run build
-        env:
-          VITE_SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL || 'https://trwzekuhympmhtqejwui.supabase.co' }}
-          VITE_SUPABASE_PUBLISHABLE_KEY: ${{ secrets.VITE_SUPABASE_PUBLISHABLE_KEY || 'sb_publishable_cG-Ym4wEwQ_sZbPlax0dNw_4Pngdhi_' }}
+      - name: Configuración nativa Android/iOS
+        run: node --test scripts/native-config-smoke.mjs
       - name: Ranking local por distancia
         run: node --experimental-strip-types --test scripts/distance-ranking-smoke.mjs
       - name: Prueba de ranking backend
@@ -42,6 +46,10 @@ jobs:
         run: node scripts/backend-smoke.mjs
       - name: Transporte híbrido con respuestas simuladas
         run: node --test scripts/hybrid-transport-smoke.mjs
+      - name: Caché de catálogo compatible con WebKit antiguo
+        run: node --test scripts/catalog-cache-smoke.mjs
+      - name: Identificadores UUID sin contexto seguro
+        run: node --experimental-strip-types --test scripts/uuid-smoke.mjs
       - name: Cancelación de recomendaciones compatible con WebKit antiguo
         run: node --test scripts/plan-recommendations-smoke.mjs
       - name: Cuota por cliente de la búsqueda híbrida
@@ -66,29 +74,25 @@ jobs:
       - name: Pruebas de navegador con respuestas simuladas
         run: npm run test:browser
       - name: Prueba funcional Supabase y manual de usuario
-        env:
-          VITE_SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL || 'https://trwzekuhympmhtqejwui.supabase.co' }}
-          VITE_SUPABASE_PUBLISHABLE_KEY: ${{ secrets.VITE_SUPABASE_PUBLISHABLE_KEY || 'sb_publishable_cG-Ym4wEwQ_sZbPlax0dNw_4Pngdhi_' }}
+        if: env.VITE_SUPABASE_URL != '' && env.VITE_SUPABASE_PUBLISHABLE_KEY != ''
         run: |
           npm run preview -- --host 127.0.0.1 --port 4173 &
           for i in $(seq 1 40); do curl -sf http://127.0.0.1:4173/ >/dev/null && break; sleep 2; done
           node scripts/catalog-smoke.mjs
           node scripts/manual-usuario.mjs
       - name: Publicar manual y sección 5
-        uses: actions/upload-artifact@v4
+        if: env.VITE_SUPABASE_URL != '' && env.VITE_SUPABASE_PUBLISHABLE_KEY != ''
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: queplan-manual-usuario
           path: entrega-manual/
           if-no-files-found: error
-      # El smoke híbrido consume cuota de inferencia del proyecto público; no se
-      # ejecuta en cada PR y queda disponible para ejecuciones manuales.
+      # El smoke híbrido consume cuota de inferencia; no se ejecuta en cada PR y
+      # queda disponible para ejecuciones manuales con secretos configurados.
       - name: Prueba funcional búsqueda híbrida
-        if: github.event_name == 'workflow_dispatch'
-        env:
-          VITE_SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL || 'https://trwzekuhympmhtqejwui.supabase.co' }}
-          VITE_SUPABASE_PUBLISHABLE_KEY: ${{ secrets.VITE_SUPABASE_PUBLISHABLE_KEY || 'sb_publishable_cG-Ym4wEwQ_sZbPlax0dNw_4Pngdhi_' }}
+        if: github.event_name == 'workflow_dispatch' && env.VITE_SUPABASE_URL != '' && env.VITE_SUPABASE_PUBLISHABLE_KEY != ''
         run: node scripts/hybrid-smoke.mjs
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: always()
         with:
           name: catalogo-andy-capturas

@@ -52,6 +52,12 @@ android {`;
     }
 $1`);
 
+  // No confiar en que los reemplazos coincidieron: una plantilla distinta debe fallar.
+  if (!gradle.includes(marker) || !/\bsigningConfigs\s*\{/.test(gradle) ||
+      !/signingConfig signingConfigs\.release/.test(gradle)) {
+    throw new Error('No se pudo insertar la configuración de firma: la plantilla de android/app/build.gradle no contiene signingConfigs/buildTypes reconocibles.');
+  }
+
   await writeFile(buildGradle, gradle);
 }
 
@@ -59,11 +65,16 @@ const hasKeystore = await exists(keystoreProperties);
 if (hasKeystore) {
   const properties = await readFile(keystoreProperties, 'utf8');
   const required = ['storeFile', 'storePassword', 'keyAlias', 'keyPassword'];
-  const missing = required.filter(key => !new RegExp(`^${key}\\s*=`, 'm').test(properties));
+  const values = Object.fromEntries(required.map(key => {
+    // Solo espacios/tabulaciones: `\s*` consumiría el salto de línea y leería la clave siguiente.
+    const value = properties.match(new RegExp(`^${key}[ \\t]*=[ \\t]*(.*)$`, 'm'))?.[1]?.trim();
+    return [key, value];
+  }));
+  const missing = required.filter(key => !values[key]);
   if (missing.length > 0) {
-    throw new Error(`android/keystore.properties no define: ${missing.join(', ')}.`);
+    throw new Error(`android/keystore.properties no define o deja vacío: ${missing.join(', ')}.`);
   }
-  const storeFile = properties.match(/^storeFile\s*=\s*(.+)$/m)?.[1]?.trim();
+  const storeFile = values.storeFile;
   const storePath = storeFile && (isAbsolute(storeFile) ? storeFile : join('android', storeFile));
   if (!storePath || !(await exists(storePath))) {
     throw new Error('El storeFile de android/keystore.properties no existe o no es accesible.');
