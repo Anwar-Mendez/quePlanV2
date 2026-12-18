@@ -140,6 +140,21 @@ test('filtra los pines del mapa por categoría', async t => {
   assert.deepEqual(errors, []);
 });
 
+test('Mapa recupera el catálogo tras un HTTP 503 sin volver a abrir la ruta', async t => {
+  const { page, errors } = await openPage(t);
+  await page.route(tiles, fulfillTile);
+  await page.route('**/rest/v1/lugares?**', route => route.fulfill({ status: 503, json: {} }), { times: 1 });
+
+  await page.goto(`${PREVIEW_URL}/map`, { waitUntil: 'domcontentloaded' });
+  await page.getByRole('alert').filter({ hasText: 'No se pudieron cargar los lugares' }).waitFor();
+  assert.equal(await page.getByRole('button', { name: 'Ver ficha del comercio' }).isDisabled(), true);
+  await page.getByRole('button', { name: 'Reintentar' }).click({ timeout: 3000 });
+  await page.locator('.leaflet-marker-icon[title="Lugar Beta"]').click();
+  await page.getByRole('heading', { name: 'Lugar Beta' }).waitFor();
+  assert.equal(await page.getByRole('button', { name: 'Ver ficha del comercio' }).isEnabled(), true);
+  assert.deepEqual(errors, []);
+});
+
 test('conserva los pines válidos y abre la ficha del pin seleccionado', async t => {
   const { page, errors } = await openPage(t, [...invalidPlaces, malformedPlace, ...places, bigEndianPlace]);
   await page.route(tiles, fulfillTile);

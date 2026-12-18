@@ -180,25 +180,15 @@ node scripts/ranking-smoke.mjs
 node --test scripts/offline-plan-smoke.mjs
 ```
 
-Para las pruebas de interfaz, instalar Playwright y Chromium según el workflow y mantener el preview en el puerto 4173:
+Para las pruebas de interfaz, instala Playwright y Chromium según el workflow:
 
 ```bash
 npm install --no-save --package-lock=false playwright@1.56.1
 npx playwright install chromium
-npm run preview -- --host 127.0.0.1 --port 4173
+npm run test:browser
 ```
 
-En otra terminal:
-
-```bash
-node --test scripts/home-smoke.mjs
-node --test scripts/plan-smoke.mjs
-node --test scripts/profile-smoke.mjs
-node --test scripts/place-detail-smoke.mjs
-node --test scripts/hardware-back-smoke.mjs
-node scripts/geolocation-smoke.mjs
-node scripts/offline-plan-ui-smoke.mjs
-```
+El comando compila en un directorio temporal con una URL de prueba y levanta Preview en `127.0.0.1:4173`. Deja las capturas en `artifacts/`. Para los smokes contra el catálogo real, compila con la configuración de Supabase y levanta Preview con `npm run preview -- --host 127.0.0.1 --port 4173`.
 
 `scripts/catalog-smoke.mjs` y `scripts/hybrid-smoke.mjs` requieren configuración y acceso a Supabase. El smoke híbrido consume cuota real: ejecutar de forma controlada, preferentemente en un proyecto aislado. La transpilación de Edge Functions no sustituye las pruebas HTTP ni de permisos SQL.
 

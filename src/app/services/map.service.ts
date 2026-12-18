@@ -5,8 +5,8 @@ import { getCatalogImageUrl } from './catalog.service';
 const placesService = new PlacesService();
 
 /** Lugares con `ubicacion`, convertidos a coordenadas para pintarlos como pines. */
-export async function getPlaceMarkers(): Promise<PlaceMarker[]> {
-  const places = await placesService.searchPlaces();
+export async function getPlaceMarkers(signal?: AbortSignal): Promise<PlaceMarker[]> {
+  const places = await placesService.searchPlaces(signal);
   return places.flatMap((place) => {
     const coordinates = placesService.parsePoint(place.ubicacion);
     if (!coordinates) return [];

@@ -1,13 +1,12 @@
 import type { KeyboardEvent } from 'react';
 import { IonButton, IonIcon } from '@ionic/react';
 import { arrowForward, refreshOutline } from 'ionicons/icons';
-import type { PlaceCatalog } from '../../types/place';
+import type { PlaceCardData } from '../../types/place';
 import { TreasureArt } from '../scene-illustrations/scene-illustrations';
 import PlaceThumbnail from '../place-thumbnail/place-thumbnail';
 import styles from './surprise-card.module.css';
 
-/** Basta con lo que comparten los datos locales y `toCatalogCardPlace`. */
-export type SurprisePlace = Pick<PlaceCatalog, 'id' | 'name'> & { imageUrl?: string | null };
+export type SurprisePlace = Pick<PlaceCardData, 'id' | 'name' | 'imageUrl'>;
 
 interface SurpriseCardProps {
   place: SurprisePlace;

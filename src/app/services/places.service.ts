@@ -42,28 +42,26 @@ function isPlaceSummary(value: unknown): value is PlaceSummary {
 }
 
 export default class PlacesService {
-    
-    constructor() {}
+    async searchPlaces(signal?: AbortSignal): Promise<PlaceSummary[]> {
+        if (!API_URL || !PUBLISHABLE_KEY) {
+            throw new Error('Falta configurar VITE_SUPABASE_URL o VITE_SUPABASE_PUBLISHABLE_KEY.');
+        }
 
-    async searchPlaces(): Promise<PlaceSummary[]> {
-    if (!API_URL || !PUBLISHABLE_KEY) {
-        throw new Error('Falta configurar VITE_SUPABASE_URL o VITE_SUPABASE_PUBLISHABLE_KEY.');
-    }
+        const res = await fetch(`${API_URL.replace(/\/$/, '')}/rest/v1/lugares?select=id,nombre,ubicacion,precio_min_mxn,categorias(nombre),imagenes_lugar(ruta_storage,es_portada,orden)`, {
+            headers: { apikey: PUBLISHABLE_KEY },
+            signal,
+        });
 
-    const res = await fetch(`${API_URL.replace(/\/$/, '')}/rest/v1/lugares?select=id,nombre,ubicacion,precio_min_mxn,categorias(nombre),imagenes_lugar(ruta_storage,es_portada,orden)`, {
-        headers: { apikey: PUBLISHABLE_KEY },
-    });
+        if (!res.ok) {
+            throw new Error(`No fue posible consultar los lugares (HTTP ${res.status}).`);
+        }
 
-    if (!res.ok) {
-        throw new Error(`No fue posible consultar los lugares (HTTP ${res.status}).`);
-    }
+        const data: unknown = await res.json();
+        if (!Array.isArray(data)) {
+            throw new Error('Supabase devolvió una respuesta inesperada.');
+        }
 
-    const data: unknown = await res.json();
-    if (!Array.isArray(data)) {
-        throw new Error('Supabase devolvió una respuesta inesperada.');
-    }
-
-    return data.filter(isPlaceSummary);
+        return data.filter(isPlaceSummary);
     }
 
     async getPlaceById(id: string, signal?: AbortSignal): Promise<RemotePlaceDetail | null> {

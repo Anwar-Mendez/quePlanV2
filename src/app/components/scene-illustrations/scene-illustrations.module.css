@@ -1,47 +1,14 @@
-/* Solo colores de marca e ilustración; se ven igual en claro y oscuro */
+/* Colores de marca e ilustración compartidos entre temas. */
 
-/* Escenas */
-.placeArt { background: var(--qp-illus-sky); }
 .sky { fill: var(--qp-surface-hero); }
-.sun { fill: var(--qp-brand-orange); }
 .sunGlow { fill: var(--qp-illus-warm-2); }
-.skyline { fill: var(--qp-illus-blue-2); }
-.sea { fill: var(--qp-illus-blue-3); }
-.seaDeep { fill: var(--qp-illus-blue-2); }
-.seaDark { fill: var(--qp-illus-blue-1); }
-.sand { fill: var(--qp-illus-sand-2); }
-.sail { fill: var(--qp-illus-sand-1); }
 .palmLeaf { fill: var(--qp-illus-leaf-2); }
-.overlay { fill: var(--qp-overlay-tint); }
 .hillFar { fill: var(--qp-illus-green-3); }
-.hillNear { fill: var(--qp-illus-green-2); }
-.bush { fill: var(--qp-illus-green-1); }
-
-.palmTrunk {
-  fill: none;
-  stroke: var(--qp-illus-leaf-2);
-  stroke-width: 6;
-  stroke-linecap: round;
-}
-
-.wood { fill: var(--qp-illus-sand-3); }
-.beam { fill: var(--qp-illus-sand-2); }
-.table { fill: var(--qp-illus-sand-1); }
-.bulb { fill: var(--qp-illus-warm-1); }
-
-.lightString {
-  fill: none;
-  stroke: var(--qp-illus-warm-2);
-  stroke-width: 1.5;
-}
-
-/* Cofre del tesoro */
 .halo { fill: var(--qp-illus-warm-1); opacity: 0.25; }
 .chestLid { fill: var(--qp-illus-sand-2); }
 .chestBody { fill: var(--qp-illus-sand-1); }
 .chestBand { fill: var(--qp-illus-sand-3); }
 .chestLock { fill: var(--qp-brand-orange); }
-
 .ray {
   fill: none;
   stroke: var(--qp-illus-warm-2);

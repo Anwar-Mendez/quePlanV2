@@ -1,24 +1,62 @@
 import type { CatalogFilters } from './catalog.service';
 import { HybridSearchError, type HybridResult } from './hybrid-search.service';
-import { MAX_ATTEMPTS, MAX_REQUESTS, PLAN_TTL, normalizePlan, restorePlans, type PendingPlan, type StoredPlans } from './offline-plan-state';
+import { OfflinePlanLockLostError } from './offline-plan-lock';
+import { ATTEMPT_LEASE_MS, MAX_ATTEMPTS, MAX_REQUESTS, PLAN_TTL, normalizePlan, restorePlans, type PendingPlan, type PlanResult, type StoredPlans } from './offline-plan-state';
 
 interface QueueDependencies {
   load(): Promise<string | null>;
   save(serialized: string): Promise<void>;
   send(filters: CatalogFilters, signal: AbortSignal): Promise<HybridResult>;
+  runExclusive?<T>(action: (fence: () => Promise<void>) => Promise<T>): Promise<T>;
 }
 
+interface SuccessfulDelivery {
+  kind: 'success';
+  requestId: string;
+  sequence: number;
+  attemptId: string;
+  filters: CatalogFilters;
+  result: HybridResult;
+  createdAt: number;
+}
+
+interface FailedDelivery {
+  kind: 'failure';
+  requestId: string;
+  attemptId: string;
+  request: PendingPlan;
+}
+
+type Delivery = SuccessfulDelivery | FailedDelivery;
+type ActiveAttempt = PendingPlan & { attemptId: string; leaseExpiresAt: number };
+
 const backoff = [5000, 15000, 60000, 120000];
+const storageFailure = 'No se pudo acceder al almacenamiento de planes. Revisa el espacio disponible.';
+const sameFilters = (left: CatalogFilters, right: CatalogFilters) => JSON.stringify(left) === JSON.stringify(right);
+const stableJson = (value: unknown): string => {
+  if (Array.isArray(value)) return `[${value.map(stableJson).join(',')}]`;
+  if (value !== null && typeof value === 'object') {
+    const record = value as Record<string, unknown>;
+    const entries = Object.keys(record).filter(key => record[key] !== undefined).sort();
+    return `{${entries.map(key => `${JSON.stringify(key)}:${stableJson(record[key])}`).join(',')}}`;
+  }
+  return JSON.stringify(value) ?? 'null';
+};
+const rawMatchesState = (raw: string, state: StoredPlans) => {
+  try { return stableJson(JSON.parse(raw)) === stableJson(state); }
+  catch { return false; }
+};
 
 export class OfflinePlanQueue {
-  private state: StoredPlans = { version: 1, requests: [], results: [] };
+  private state: StoredPlans = { version: 1, nextSequence: 0, requests: [], results: [] };
   private connected = false;
   private notice: string | null = null;
   private snapshot = this.view();
   private listeners = new Set<() => void>();
   private operations: Promise<void> = Promise.resolve();
-  private loaded = false;
   private running = false;
+  private delivered?: Delivery;
+  private fence?: () => Promise<void>;
   private timer?: ReturnType<typeof setTimeout>;
 
   constructor(private readonly io: QueueDependencies) {}
@@ -44,31 +82,61 @@ export class OfflinePlanQueue {
     this.publish();
   }
 
+  private async assertWritable() {
+    if (this.fence) await this.fence();
+  }
+
   private async commit(next: StoredPlans) {
+    await this.assertWritable();
     await this.io.save(JSON.stringify(next));
     this.state = next;
     this.publish();
   }
 
-  // Solo las transiciones en disco toman el bloqueo. La red puede tardar un minuto.
+  private async refresh() {
+    const raw = await this.io.load();
+    const { state, discarded } = restorePlans(raw);
+    if (discarded) this.notice = 'Se descartaron datos de planes vencidos o ilegibles.';
+    const serialized = JSON.stringify(state);
+    if (raw !== null && !rawMatchesState(raw, state)) {
+      await this.assertWritable();
+      await this.io.save(serialized);
+    }
+    const changed = stableJson(this.state) !== stableJson(state);
+    this.state = state;
+    if (changed || discarded) this.publish();
+  }
+
+  // La recarga y cada transición de disco se serializan entre pestañas; la red queda fuera del bloqueo.
   private serialize<T>(action: () => Promise<T>): Promise<T> {
-    const task = this.operations.then(async () => {
-      if (!this.loaded) {
-        const raw = await this.io.load();
-        const { state, discarded } = restorePlans(raw);
-        if (discarded) this.notice = 'Se descartaron datos de planes vencidos o ilegibles.';
-        if (raw !== null) await this.commit(state);
-        this.loaded = true;
+    const execute = async (fence?: () => Promise<void>) => {
+      this.fence = fence;
+      try {
+        await this.refresh();
+        const now = Date.now();
+        const requests = this.state.requests.filter(r => r.createdAt + PLAN_TTL > now);
+        const results = this.state.results.filter(r => r.createdAt + PLAN_TTL > now);
+        if (requests.length !== this.state.requests.length || results.length !== this.state.results.length) {
+          this.notice = 'Los datos de planes de hace más de 24 horas caducaron.';
+          await this.commit({ ...this.state, requests, results });
+        }
+        return await action();
+      } finally {
+        this.fence = undefined;
       }
-      const now = Date.now();
-      const requests = this.state.requests.filter(r => r.createdAt + PLAN_TTL > now);
-      const results = this.state.results.filter(r => r.createdAt + PLAN_TTL > now);
-      if (requests.length !== this.state.requests.length || results.length !== this.state.results.length) {
-        this.notice = 'Los datos de planes de hace más de 24 horas caducaron.';
-        await this.commit({ ...this.state, requests, results });
+    };
+    const run = async () => {
+      for (let attempt = 0; ; attempt++) {
+        try {
+          return this.io.runExclusive
+            ? await this.io.runExclusive(fence => execute(fence))
+            : await execute();
+        } catch (error) {
+          if (!(error instanceof OfflinePlanLockLostError) || attempt >= 2) throw error;
+        }
       }
-      return action();
-    });
+    };
+    const task = this.operations.then(run);
     this.operations = task.then(() => {}, () => {});
     return task;
   }
@@ -86,9 +154,10 @@ export class OfflinePlanQueue {
       const existing = this.state.requests.find(r => r.status !== 'failed' && JSON.stringify(filters) === JSON.stringify(r.filters));
       if (existing) return existing.requestId;
       if (this.state.requests.length >= MAX_REQUESTS) throw new Error('La cola está llena. Revisa las solicitudes pendientes.');
-      const request: PendingPlan = { requestId: crypto.randomUUID(), createdAt: Date.now(), nextAttemptAt: Date.now(),
+      const sequence = this.state.nextSequence + 1;
+      const request: PendingPlan = { requestId: crypto.randomUUID(), sequence, createdAt: Date.now(), nextAttemptAt: Date.now(),
         attempts: 0, filters, status: 'pending' };
-      await this.commit({ ...this.state, requests: [...this.state.requests, request] });
+      await this.commit({ ...this.state, nextSequence: sequence, requests: [...this.state.requests, request] });
       return request.requestId;
     });
     this.wake();
@@ -97,8 +166,16 @@ export class OfflinePlanQueue {
 
   async dismiss(id: string) {
     await this.serialize(async () => {
+      const failed = this.state.requests.some(r => r.requestId === id && r.status === 'failed');
+      const now = Date.now();
       const requests = this.state.requests.filter(r => r.requestId !== id || r.status !== 'failed');
-      await this.commit({ ...this.state, requests });
+      const dismissed = (this.state.dismissed ?? []).filter(entry =>
+        entry.requestId !== id && entry.dismissedAt + PLAN_TTL > now);
+      if (failed) dismissed.push({ requestId: id, dismissedAt: now });
+      const next: StoredPlans = { ...this.state, requests };
+      if (dismissed.length) next.dismissed = dismissed;
+      else delete next.dismissed;
+      await this.commit(next);
     });
     this.wake();
   }
@@ -108,19 +185,23 @@ export class OfflinePlanQueue {
   }
 
   private async take() {
+    // La respuesta ya recibida se guarda antes de que la cola pueda volver a enviar.
+    await this.saveDelivery();
     const pending = this.connected && this.state.requests.find(r => r.status === 'pending' && r.nextAttemptAt <= Date.now());
     if (!pending) return null;
-    const sending: PendingPlan = { ...pending, status: 'sending', attempts: pending.attempts + 1 };
+    const sending: ActiveAttempt = { ...pending, status: 'sending', attempts: pending.attempts + 1, error: undefined,
+      attemptId: crypto.randomUUID(), leaseExpiresAt: Date.now() + ATTEMPT_LEASE_MS };
     await this.replace(sending);
     return sending;
   }
 
-  private async deliver(request: PendingPlan) {
+  private async deliver(request: ActiveAttempt) {
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(new DOMException('Tiempo agotado', 'TimeoutError')), 60000);
-    let result: HybridResult;
     try {
-      result = await this.io.send(request.filters, controller.signal);
+      const result = await this.io.send(request.filters, controller.signal);
+      this.delivered = { kind: 'success', requestId: request.requestId, sequence: request.sequence,
+        attemptId: request.attemptId, filters: request.filters, result, createdAt: Date.now() };
     } catch (error) {
       const failure = error instanceof HybridSearchError ? error : null;
       // Un 429 aplaza la solicitud: no es un fallo de transporte ni consume
@@ -131,19 +212,70 @@ export class OfflinePlanQueue {
         ? Math.max(60000, failure?.retryAfterMs ?? 0)
         : Math.max(backoff[Math.min(request.attempts - 1, backoff.length - 1)] + Math.random() * 1000,
           failure?.retryAfterMs ?? 0);
-      await this.serialize(() => this.replace({ ...request, status: retry ? 'pending' : 'failed',
-        attempts: quotaDeferred ? request.attempts - 1 : request.attempts,
-        error: failure?.message ?? 'No se pudo enviar el plan.', nextAttemptAt: Date.now() + Math.ceil(delay) }));
-      return;
-    } finally { clearTimeout(timeout); }
+      this.delivered = {
+        kind: 'failure', requestId: request.requestId, attemptId: request.attemptId,
+        request: {
+          requestId: request.requestId, sequence: request.sequence, filters: request.filters, createdAt: request.createdAt,
+          status: retry ? 'pending' : 'failed', attempts: quotaDeferred ? request.attempts - 1 : request.attempts,
+          attemptId: request.attemptId,
+          error: failure?.message ?? 'No se pudo enviar el plan.', nextAttemptAt: Date.now() + Math.ceil(delay),
+        },
+      };
+    } finally {
+      clearTimeout(timeout);
+    }
+  }
 
-    await this.serialize(async () => {
-      if (!this.state.requests.some(r => r.requestId === request.requestId)) return;
-      const latest = { requestId: request.requestId, filters: request.filters, result, createdAt: Date.now() };
-      const previous = this.state.results.filter(r => JSON.stringify(r.filters) !== JSON.stringify(request.filters));
-      await this.commit({ ...this.state, requests: this.state.requests.filter(r => r.requestId !== request.requestId),
-        results: [latest, ...previous].slice(0, MAX_REQUESTS) });
-    });
+  private finishDelivery() {
+    this.delivered = undefined;
+    if (this.notice === storageFailure) {
+      this.notice = null;
+      this.publish();
+    }
+  }
+
+  private async saveDelivery() {
+    const delivery = this.delivered;
+    if (!delivery) return;
+
+    if (delivery.kind === 'success') {
+      const request = this.state.requests.find(item => item.requestId === delivery.requestId);
+      const dismissed = this.state.dismissed?.some(entry => entry.requestId === delivery.requestId) ?? false;
+      const ownsAttempt = request !== undefined && request.attemptId === delivery.attemptId;
+      const alreadySaved = this.state.results.some(result => result.requestId === delivery.requestId);
+      const newerResult = this.state.results.some(result => sameFilters(result.filters, delivery.filters) &&
+        result.sequence >= delivery.sequence);
+      const newerRequest = this.state.requests.some(item => item.requestId !== delivery.requestId &&
+        item.sequence > delivery.sequence && sameFilters(item.filters, delivery.filters));
+      if (dismissed || alreadySaved || (request !== undefined && !ownsAttempt) || newerResult || newerRequest) {
+        this.finishDelivery();
+        return;
+      }
+
+      const now = Date.now();
+      // Si el reloj retrocede tras recibir la respuesta, ancla su TTL al momento de guardarla.
+      const createdAt = Math.min(delivery.createdAt, now);
+      const resultIsFresh = createdAt + PLAN_TTL > now;
+      if (resultIsFresh) {
+        const requests = this.state.requests.filter(request => request.requestId !== delivery.requestId);
+        const previous = this.state.results.filter(result =>
+          result.createdAt + PLAN_TTL > now &&
+          !sameFilters(result.filters, delivery.filters));
+        const resultToSave: PlanResult = { requestId: delivery.requestId, sequence: delivery.sequence,
+          filters: delivery.filters, result: delivery.result, createdAt };
+        const results = [resultToSave, ...previous]
+          .sort((left, right) => right.createdAt - left.createdAt)
+          .slice(0, MAX_REQUESTS);
+        await this.commit({ ...this.state, requests, results });
+      }
+    } else {
+      const current = this.state.requests.find(request => request.requestId === delivery.requestId);
+      const ownsAttempt = current !== undefined && current.attemptId === delivery.attemptId;
+      if (ownsAttempt) {
+        await this.replace(delivery.request);
+      }
+    }
+    this.finishDelivery();
   }
 
   private schedule() {
@@ -152,6 +284,7 @@ export class OfflinePlanQueue {
     if (this.connected) {
       for (const r of this.state.requests) if (r.status === 'pending') deadlines.push(r.nextAttemptAt);
     }
+    for (const r of this.state.requests) if (r.status === 'sending' && r.leaseExpiresAt !== undefined) deadlines.push(r.leaseExpiresAt);
     if (deadlines.length) this.timer = setTimeout(() => this.wake(), Math.max(0, Math.min(...deadlines) - Date.now()));
   }
 
@@ -168,8 +301,7 @@ export class OfflinePlanQueue {
       while ((request = await this.serialize(() => this.take()))) await this.deliver(request);
       this.schedule();
     } catch {
-      this.loaded = false;
-      this.report('No se pudo acceder al almacenamiento de planes. Revisa el espacio disponible.');
+      this.report(storageFailure);
       this.timer = setTimeout(() => this.wake(), 60000);
     } finally { this.running = false; }
   }

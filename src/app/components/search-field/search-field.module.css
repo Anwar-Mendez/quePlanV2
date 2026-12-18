@@ -25,15 +25,3 @@
 :global(.ion-palette-dark) .searchbar {
   --clear-button-color: var(--qp-text-input);
 }
-
-.locate {
-  flex: none;
-  width: 36px;
-  height: 36px;
-  margin: 0;
-  --padding-start: 0;
-  --padding-end: 0;
-  --border-radius: var(--radius-locate);
-  --background: var(--qp-surface-raised);
-  --color: var(--qp-icon-active);
-}

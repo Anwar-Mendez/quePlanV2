@@ -40,6 +40,10 @@ jobs:
         run: node scripts/ranking-smoke.mjs
       - name: Sintaxis de Edge Functions
         run: node scripts/backend-smoke.mjs
+      - name: Transporte híbrido con respuestas simuladas
+        run: node --test scripts/hybrid-transport-smoke.mjs
+      - name: Cancelación de recomendaciones compatible con WebKit antiguo
+        run: node --test scripts/plan-recommendations-smoke.mjs
       - name: Cuota por cliente de la búsqueda híbrida
         run: node --experimental-strip-types --test scripts/hybrid-quota-smoke.mjs
       - name: Cuotas y políticas de seguridad
@@ -59,7 +63,9 @@ jobs:
         run: |
           npm install --no-save --package-lock=false playwright@1.56.1
           npx playwright install --with-deps chromium
-      - name: Prueba funcional Supabase
+      - name: Pruebas de navegador con respuestas simuladas
+        run: npm run test:browser
+      - name: Prueba funcional Supabase y manual de usuario
         env:
           VITE_SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL || 'https://trwzekuhympmhtqejwui.supabase.co' }}
           VITE_SUPABASE_PUBLISHABLE_KEY: ${{ secrets.VITE_SUPABASE_PUBLISHABLE_KEY || 'sb_publishable_cG-Ym4wEwQ_sZbPlax0dNw_4Pngdhi_' }}
@@ -67,13 +73,6 @@ jobs:
           npm run preview -- --host 127.0.0.1 --port 4173 &
           for i in $(seq 1 40); do curl -sf http://127.0.0.1:4173/ >/dev/null && break; sleep 2; done
           node scripts/catalog-smoke.mjs
-          node --test scripts/home-smoke.mjs
-          node --test scripts/plan-smoke.mjs
-          node --test scripts/profile-smoke.mjs
-          node --test scripts/place-detail-smoke.mjs
-          node --test scripts/hardware-back-smoke.mjs
-          node scripts/geolocation-smoke.mjs
-          node scripts/offline-plan-ui-smoke.mjs
           node scripts/manual-usuario.mjs
       - name: Publicar manual y sección 5
         uses: actions/upload-artifact@v4

@@ -1,8 +1,7 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef } from 'react';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 import type { MapDestination, PlaceMarker } from '../../types/destination';
-import { getPlaceMarkers } from '../../services/map.service';
 import type { DeviceLocation } from '../../services/geolocation.service';
 import styles from './osm-map.module.css';
 
@@ -25,13 +24,8 @@ interface OsmMapProps {
   location?: DeviceLocation | null;
   zoom: number;
   markers: MapDestination[];
-  /** Nombre de categoría: solo se pintan los lugares que la tienen. `null` muestra todos. */
-  categoryFilter?: string | null;
+  places: PlaceMarker[];
   className?: string;
-  /** Se llama cuando llegan los lugares del catálogo. */
-  onPlacesLoad?: (places: PlaceMarker[]) => void;
-  /** Se llama cuando no es posible consultar los pines. */
-  onPlacesError?: () => void;
   /** Se llama al tocar el pin de un lugar. */
   onPlaceSelect?: (place: PlaceMarker) => void;
   onTileErrorChange?: (hasErrors: boolean) => void;
@@ -41,15 +35,14 @@ interface OsmMapProps {
  * Mapa de OpenStreetMap (capa estándar) con marcadores decorativos de destinos
  * y pines de los lugares del catálogo que tienen `ubicacion`.
  */
-export default function OsmMap({ destination, location, zoom, markers, categoryFilter = null, className, onPlacesLoad, onPlacesError, onPlaceSelect, onTileErrorChange }: OsmMapProps) {
+export default function OsmMap({ destination, location, zoom, markers, places, className, onPlaceSelect, onTileErrorChange }: OsmMapProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<L.Map | null>(null);
   const viewRef = useRef({ destination, zoom });
   viewRef.current = { destination, zoom };
   // Callbacks del padre en un ref para no recrear los pines cuando cambian.
-  const callbacksRef = useRef({ onPlacesLoad, onPlacesError, onPlaceSelect, onTileErrorChange });
-  callbacksRef.current = { onPlacesLoad, onPlacesError, onPlaceSelect, onTileErrorChange };
-  const [places, setPlaces] = useState<PlaceMarker[]>([]);
+  const callbacksRef = useRef({ onPlaceSelect, onTileErrorChange });
+  callbacksRef.current = { onPlaceSelect, onTileErrorChange };
 
   useEffect(() => {
     const container = containerRef.current;
@@ -95,30 +88,10 @@ export default function OsmMap({ destination, location, zoom, markers, categoryF
     };
   }, [markers]);
 
-  useEffect(() => {
-    let active = true;
-    getPlaceMarkers()
-      .then((loaded) => {
-        if (!active) return;
-        setPlaces(loaded);
-        callbacksRef.current.onPlacesLoad?.(loaded);
-      })
-      .catch((error: unknown) => {
-        if (!active) return;
-        // No se registran objetos crudos: podrían incluir detalles de la petición.
-        console.error('No se pudieron cargar los lugares del mapa:', error instanceof Error ? error.message : 'Error desconocido');
-        callbacksRef.current.onPlacesError?.();
-      });
-    return () => { active = false; };
-  }, []);
-
   // Va después del efecto que crea el mapa para volver a pintarse si este se recrea.
   useEffect(() => {
     const map = mapRef.current;
-    const visible = categoryFilter === null
-      ? places
-      : places.filter(({ categories }) => categories.includes(categoryFilter));
-    if (!map || visible.length === 0) return;
+    if (!map || places.length === 0) return;
 
     const icon = L.divIcon({
       className: styles.placeMarker,
@@ -128,7 +101,7 @@ export default function OsmMap({ destination, location, zoom, markers, categoryF
       iconAnchor: [16, 39],
       tooltipAnchor: [0, -38],
     });
-    const layer = L.layerGroup(visible.map((place) => {
+    const layer = L.layerGroup(places.map((place) => {
       // Texto de la base de datos: se asigna como texto, nunca como HTML.
       const label = document.createElement('span');
       label.textContent = `${place.name} · ${place.category}`;
@@ -138,7 +111,7 @@ export default function OsmMap({ destination, location, zoom, markers, categoryF
     })).addTo(map);
 
     return () => { layer.remove(); };
-  }, [places, categoryFilter, markers]);
+  }, [places, markers]);
 
   useEffect(() => {
     const map = mapRef.current;

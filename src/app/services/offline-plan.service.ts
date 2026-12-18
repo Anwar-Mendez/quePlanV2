@@ -2,6 +2,7 @@ import { Network } from '@capacitor/network';
 import { Preferences } from '@capacitor/preferences';
 import { searchHybrid } from './hybrid-search.service';
 import { OfflinePlanQueue } from './offline-plan-queue';
+import { withOfflinePlanLock } from './offline-plan-lock';
 import type { CatalogFilters } from './catalog.service';
 
 const key = 'queplan.offline-plans.v1';
@@ -9,6 +10,7 @@ const queue = new OfflinePlanQueue({
   load: async () => (await Preferences.get({ key })).value,
   save: value => Preferences.set({ key, value }),
   send: (filters, signal) => searchHybrid(filters, 3, signal),
+  runExclusive: withOfflinePlanLock,
 });
 
 export const subscribeOfflinePlans = queue.subscribe;

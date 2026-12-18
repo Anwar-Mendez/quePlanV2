@@ -1,4 +1,4 @@
-import { isCatalogPlace } from '../data/catalog-validation';
+import { isCatalogPlace, isRecord } from '../data/catalog-validation';
 import type { CatalogFilters, CatalogPlace } from './catalog.service';
 
 export interface HybridPlace extends CatalogPlace {
@@ -57,10 +57,6 @@ function transportError(error: unknown, signal?: AbortSignal): HybridSearchError
     return new HybridSearchError('Búsqueda cancelada.', 'aborted');
   }
   return new HybridSearchError('No se pudo conectar con el recomendador.', 'network');
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
 function validScore(value: unknown, min: number, max: number): boolean {

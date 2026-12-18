@@ -1,20 +1,12 @@
 import { useState } from 'react';
 import type { MouseEvent, ReactNode } from 'react';
 import { IonIcon, useIonRouter } from '@ionic/react';
-import { heart, heartOutline, imageOutline } from 'ionicons/icons';
-import type { PlaceCatalog } from '../../types/place';
+import { imageOutline } from 'ionicons/icons';
+import type { PlaceCardData } from '../../types/place';
 import styles from './place-card.module.css';
-
-/** Contrato visual: compatible con el adaptador de catálogo, sin consultas propias. */
-export type PlaceCardData = Pick<PlaceCatalog, 'id' | 'name' | 'category' | 'description' | 'tags'> & {
-  imageUrl?: string | null;
-  priceLabel?: string;
-};
 
 interface PlaceCardProps {
   place: PlaceCardData;
-  variant?: 'featured' | 'compact';
-  preview?: boolean;
   children?: ReactNode;
 }
 
@@ -46,9 +38,8 @@ function PlacePhoto({ url, name }: { url: string | null; name: string }) {
   );
 }
 
-export default function PlaceCard({ place, variant = 'featured', preview = false, children }: PlaceCardProps) {
+export default function PlaceCard({ place, children }: PlaceCardProps) {
   const router = useIonRouter();
-  const [isFavorite, setIsFavorite] = useState(false);
   const detailPath = `/places/${encodeURIComponent(place.id)}`;
   const imageUrl = place.imageUrl?.trim() || null;
 
@@ -59,28 +50,16 @@ export default function PlaceCard({ place, variant = 'featured', preview = false
   }
 
   return (
-    <article className={`${styles.card} ${variant === 'compact' ? styles.compact : ''}`}>
+    <article className={styles.card}>
       <div className={styles.imageWrap}>
         <PlacePhoto key={imageUrl ?? ''} url={imageUrl} name={place.name} />
-        {preview && (
-          <button
-            type="button"
-            className={styles.favorite}
-            aria-label={isFavorite ? 'Quitar de guardados' : 'Guardar'}
-            aria-pressed={isFavorite}
-            onClick={() => setIsFavorite((value) => !value)}
-          >
-            <IonIcon icon={isFavorite ? heart : heartOutline} aria-hidden="true" />
-          </button>
-        )}
       </div>
       <div className={styles.body}>
-        {preview && <span className={styles.preview}>Datos de ejemplo</span>}
         <h3 className={styles.name}>{place.name}</h3>
         <p className={styles.category}>{place.category}</p>
-        <p className={styles.price}>{place.priceLabel ?? 'Precio no disponible'}</p>
+        <p className={styles.price}>{place.priceLabel}</p>
         {place.description && <p className={styles.meta}>{place.description}</p>}
-        {place.tags && <p className={styles.meta}>{place.tags}</p>}
+        {place.address && <p className={styles.meta}>{place.address}</p>}
         {children}
         <a className={styles.link} href={detailPath} onClick={openDetail} aria-label={`Ver ficha de ${place.name}`}>
           Ver ficha →
