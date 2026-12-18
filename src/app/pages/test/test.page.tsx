@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { describeLocationError, getDeviceLocation, type DeviceLocation } from '../../services/geolocation.service';
 import { IonButton, IonContent, IonInput, IonItem, IonList, IonSelect, IonSelectOption } from '@ionic/react';
 import FeedbackState from '../../components/feedback-state/feedback-state';
@@ -10,6 +10,7 @@ import SearchField from '../../components/search-field/search-field';
 import SectionHeader from '../../components/section-header/section-header';
 import { searchCatalog, type CatalogFilters, type CatalogPlace } from '../../services/catalog.service';
 import { searchHybrid, type HybridResult } from '../../services/hybrid-search.service';
+import { getConnectivitySnapshot, subscribeConnectivity } from '../../services/connectivity.service';
 import { toCatalogCardPlace } from '../../data/catalog-adapter';
 import { CATALOG_CATEGORIES } from '../../data/catalog-options';
 import styles from './test.module.css';
@@ -60,6 +61,7 @@ export default function TestPage() {
   const [hybrid, setHybrid] = useState<HybridResult | null>(null);
   const [hybridLoading, setHybridLoading] = useState(false);
   const [hybridError, setHybridError] = useState<string | null>(null);
+  const online = useSyncExternalStore(subscribeConnectivity, getConnectivitySnapshot);
 
   async function runHybrid() {
     setHybridLoading(true);
@@ -204,8 +206,8 @@ export default function TestPage() {
         <section className={styles.section} aria-label="Resultados del catálogo">
           <SectionHeader title="Lugares del catálogo" />
           {loading ? <FeedbackState kind="loading" message="Cargando lugares…" />
-            : error ? <FeedbackState kind={navigator.onLine ? 'error' : 'offline'}
-              message={navigator.onLine ? error : 'Sin conexión. Vuelve a intentar cuando tengas red.'}
+            : error ? <FeedbackState kind={online ? 'error' : 'offline'}
+              message={online ? error : 'Sin conexión. Vuelve a intentar cuando tengas red.'}
               action={{ label: 'Reintentar catálogo', onClick: () => setApplied({ ...applied }) }} />
             : places.length === 0 ? <FeedbackState kind="empty" message="No encontramos lugares para estos filtros." />
             : <>

@@ -2,20 +2,19 @@ import type { CatalogPlace } from './catalog.service';
 import { describePlanFilters, type PlanPreferences } from './plan-preferences.service';
 
 /**
- * Elige un lugar "sorpresa" del catálogo ya filtrado con las preferencias del usuario.
- * Prioriza lugares fuera de las recomendaciones y nunca repite `excludeId`.
+ * Elige un lugar "sorpresa" fuera de las recomendaciones y nunca repite `excludeId`.
+ * Devuelve null si no quedan candidatos alternativos: una recomendación no debe
+ * presentarse como sorpresa.
  */
 export function pickSurprisePlace(
   pool: CatalogPlace[],
   recommendedIds: string[],
-  excludeId?: string,
+  excludeId?: string | null,
 ): CatalogPlace | null {
-  const available = pool.filter((place) => place.id !== excludeId);
-  const unexpected = available.filter((place) => !recommendedIds.includes(place.id));
-  const candidates = unexpected.length > 0 ? unexpected : available;
-
-  if (candidates.length === 0) return null;
-  return candidates[Math.floor(Math.random() * candidates.length)];
+  const unexpected = pool.filter((place) =>
+    place.id !== excludeId && !recommendedIds.includes(place.id));
+  if (unexpected.length === 0) return null;
+  return unexpected[Math.floor(Math.random() * unexpected.length)];
 }
 
 /** Motivo mostrado bajo el lugar sorpresa. */

@@ -94,6 +94,7 @@ test('Las ideas rellenan el texto sin repetirse y Limpiar borra filtros y texto'
   assert.equal(await queryInput(page).inputValue(), '');
   assert.equal(await statusOf(page, '¿Con quién vas?'), 'Cualquiera');
   await page.getByText('Sin filtros: todo el catálogo').waitFor();
+  assert.deepEqual(await stored(page), {}, 'Limpiar debe borrar también las preferencias guardadas');
 });
 
 test('Descubrir mi plan guarda slugs y texto, y Editar los recupera', async t => {

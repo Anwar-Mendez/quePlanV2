@@ -102,6 +102,8 @@ export default function MyProfilePage() {
   function clearAll() {
     setFilters({});
     setQuery('');
+    // Limpiar también borra lo persistido, aunque no se pulse «Descubrir mi plan».
+    savePlanPreferences({});
   }
 
   function discoverPlan() {
@@ -211,7 +213,8 @@ export default function MyProfilePage() {
               ))}
             </div>
             <p className={styles.hint}>
-              Usamos tu texto para ordenar las recomendaciones por parecido con cada lugar.
+              Guardamos este texto en este dispositivo y lo enviamos a la búsqueda semántica para
+              ordenar tus recomendaciones. «Limpiar» lo borra también del almacenamiento local.
             </p>
           </section>
         </div>

@@ -79,6 +79,12 @@ const detailCache = createCache<RemotePlaceDetail>('places', 50,
 
 export class CatalogConnectionError extends Error {}
 
+/** Compatible con WebKit antiguo donde AbortSignal no tiene throwIfAborted ni reason. */
+function assertNotAborted(signal: AbortSignal) {
+  if (!signal.aborted) return;
+  throw signal.reason ?? new DOMException('Búsqueda cancelada.', 'AbortError');
+}
+
 async function loadWithCache<T>(cache: Cache<T>, key: string, load: () => Promise<T | null>, signal: AbortSignal) {
   let data: T | null;
   try {
@@ -86,10 +92,11 @@ async function loadWithCache<T>(cache: Cache<T>, key: string, load: () => Promis
   } catch (error) {
     if (signal.aborted || !(error instanceof TypeError)) throw error;
     const entry = await cache.read(key).catch(() => undefined);
+    assertNotAborted(signal);
     if (entry) return { data: entry.data, savedAt: entry.savedAt };
     throw new CatalogConnectionError('Conexión no disponible. Estás sin una copia guardada vigente.');
   }
-  signal.throwIfAborted();
+  assertNotAborted(signal);
   // Un fallo del almacenamiento local no impide consultar datos actuales.
   await cache.save(key, data).catch(() => {});
   return { data, savedAt: null };

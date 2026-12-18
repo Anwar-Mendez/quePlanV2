@@ -39,7 +39,8 @@ export default function CatalogPlanRequest({ preferences }: { preferences: PlanP
     try {
       if (request?.status === 'failed') {
         await dismissOfflinePlan(request.requestId);
-        setSelectedId(request.requestId);
+        // La solicitud descartada no es un resultado: deja visible el último resultado válido.
+        setSelectedId(null);
       } else {
         setSelectedId(await submitOfflinePlan(filters));
       }

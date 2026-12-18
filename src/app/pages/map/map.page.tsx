@@ -158,7 +158,8 @@ export default function MapPage() {
 
         {location && (
           <p className={styles.legend} role="status">
-            Tu ubicación: {location.latitude.toFixed(5)}, {location.longitude.toFixed(5)} · Precisión aproximada: {Math.round(location.accuracyMeters)} m
+            Tu ubicación: {location.latitude.toFixed(5)}, {location.longitude.toFixed(5)} · Precisión aproximada: {Math.round(location.accuracyMeters)} m.
+            El mapa usa teselas de OpenStreetMap; al centrar tu ubicación se solicita la zona aproximada a ese proveedor.
           </p>
         )}
         {locationError && <p className={styles.legend} role="alert">{locationError}</p>}

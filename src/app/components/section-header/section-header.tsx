@@ -11,9 +11,11 @@ export default function SectionHeader({ title, actionLabel = 'Ver todos →', on
   return (
     <div className={styles.header}>
       <h2 className={styles.title}>{title}</h2>
-      <IonButton fill="clear" size="small" className={styles.action} onClick={onAction}>
-        {actionLabel}
-      </IonButton>
+      {onAction && (
+        <IonButton fill="clear" size="small" className={styles.action} onClick={onAction}>
+          {actionLabel}
+        </IonButton>
+      )}
     </div>
   );
 }
