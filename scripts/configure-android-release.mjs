@@ -15,6 +15,27 @@ async function exists(path) {
   }
 }
 
+/**
+ * Une líneas continuadas como Java `Properties.load`: una barra invertida
+ * impar al final continúa en la línea siguiente, cuya sangría se ignora.
+ */
+function joinContinuations(text) {
+  const result = [];
+  let current = '';
+  for (const line of text.split(/\r?\n/)) {
+    current += current ? line.replace(/^[ \t]+/, '') : line;
+    const trailingBackslashes = current.match(/\\+$/)?.[0].length ?? 0;
+    if (trailingBackslashes % 2 === 1) {
+      current = current.slice(0, -1);
+      continue;
+    }
+    result.push(current);
+    current = '';
+  }
+  if (current) result.push(current);
+  return result.join('\n');
+}
+
 if (!(await exists('android'))) {
   throw new Error('No existe android/. Ejecuta primero npm run android:init.');
 }
@@ -63,7 +84,7 @@ $1`);
 
 const hasKeystore = await exists(keystoreProperties);
 if (hasKeystore) {
-  const properties = await readFile(keystoreProperties, 'utf8');
+  const properties = joinContinuations(await readFile(keystoreProperties, 'utf8'));
   const required = ['storeFile', 'storePassword', 'keyAlias', 'keyPassword'];
   const values = Object.fromEntries(required.map(key => {
     // Solo espacios/tabulaciones: `\s*` consumiría el salto de línea y leería la clave siguiente.
