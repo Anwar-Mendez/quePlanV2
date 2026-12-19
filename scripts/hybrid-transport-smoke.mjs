@@ -50,16 +50,24 @@ await reject(requestHybrid('https://example.invalid', 'public-test', filters, 3,
     lateAbort.abort();
     return Response.json(response);
   }), { kind: 'aborted', retryable: false });
+// Un timeout con respuesta completa se entrega a la cola, que valida la propiedad.
 const lateTimeout = new AbortController();
-await reject(requestHybrid('https://example.invalid', 'public-test', filters, 3, lateTimeout.signal,
+assert.deepEqual(await requestHybrid('https://example.invalid', 'public-test', filters, 3, lateTimeout.signal,
   async () => {
     lateTimeout.abort(new DOMException('timeout', 'TimeoutError'));
     return Response.json(response);
-  }), { kind: 'timeout', retryable: true });
-// WebView antiguo: una señal abortada sin `reason` no descarta una respuesta completa.
+  }), response);
+// La cancelación sin `reason` (WebView antiguos) se rechaza igualmente.
 const legacyLateAbort = { aborted: true, reason: undefined };
-assert.deepEqual(await requestHybrid('https://example.invalid', 'public-test', filters, 3, legacyLateAbort,
-  async () => Response.json(response)), response);
+await reject(requestHybrid('https://example.invalid', 'public-test', filters, 3, legacyLateAbort,
+  async () => Response.json(response)), { kind: 'aborted', retryable: false });
+// Un timeout que impide decodificar el cuerpo conserva la clasificación reintentable.
+const timeoutInvalid = new AbortController();
+await reject(requestHybrid('https://example.invalid', 'public-test', filters, 3, timeoutInvalid.signal,
+  async () => {
+    timeoutInvalid.abort(new DOMException('timeout', 'TimeoutError'));
+    return new Response('invalid json');
+  }), { kind: 'timeout', retryable: true });
 await reject(call(async () => { throw new DOMException('timeout', 'TimeoutError'); }),
   { kind: 'timeout', retryable: true });
 await reject(requestHybrid('', 'public-test', filters, 3, undefined, async () => { throw Error('No debe llamar a fetch'); }),
