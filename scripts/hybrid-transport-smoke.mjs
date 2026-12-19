@@ -56,6 +56,10 @@ await reject(requestHybrid('https://example.invalid', 'public-test', filters, 3,
     lateTimeout.abort(new DOMException('timeout', 'TimeoutError'));
     return Response.json(response);
   }), { kind: 'timeout', retryable: true });
+// WebView antiguo: una señal abortada sin `reason` no descarta una respuesta completa.
+const legacyLateAbort = { aborted: true, reason: undefined };
+assert.deepEqual(await requestHybrid('https://example.invalid', 'public-test', filters, 3, legacyLateAbort,
+  async () => Response.json(response)), response);
 await reject(call(async () => { throw new DOMException('timeout', 'TimeoutError'); }),
   { kind: 'timeout', retryable: true });
 await reject(requestHybrid('', 'public-test', filters, 3, undefined, async () => { throw Error('No debe llamar a fetch'); }),
