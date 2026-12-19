@@ -62,7 +62,7 @@ const browser = await chromium.launch(executablePath ? { executablePath } : {});
 after(() => browser.close());
 
 /** `hybrid`: 'ok' | 'quota' | 'fail'. */
-async function openPlan(t, { preferences = DEFAULT_PREFERENCES, hybrid = 'ok', failCatalog = false, pending, geolocation, onlyPlaces } = {}) {
+async function openPlan(t, { preferences = DEFAULT_PREFERENCES, hybrid = 'ok', failCatalog = false, pending, geolocation, onlyPlaces, offline = false } = {}) {
   const page = await browser.newPage({ viewport: { width: 393, height: 852 } });
   t.after(() => page.close());
   page.setDefaultTimeout(8000);
@@ -74,6 +74,14 @@ async function openPlan(t, { preferences = DEFAULT_PREFERENCES, hybrid = 'ok', f
 
   await page.addInitScript(([key, value]) => localStorage.setItem(key, value),
     [PREFERENCES_KEY, JSON.stringify(preferences)]);
+  if (offline) {
+    // La app arranca sin red sin cortar la red real de Playwright; luego se
+    // cambia `__qpOnline` sin disparar el evento `online` para probar Reintentar.
+    await page.addInitScript(() => {
+      window.__qpOnline = false;
+      Object.defineProperty(navigator, 'onLine', { configurable: true, get: () => window.__qpOnline });
+    });
+  }
   if (geolocation) {
     await page.addInitScript(({ latitude, longitude }) => {
       navigator.geolocation.getCurrentPosition = success => setTimeout(() => success({
@@ -219,6 +227,16 @@ test('Si fallan híbrida y catálogo hay alerta y Reintentar recupera', async t 
   state.failCatalog = false;
   await page.getByRole('button', { name: 'Reintentar' }).click();
   await page.getByText('3 recomendación(es) según tu contexto').waitFor();
+});
+
+test('Reintentar relee la conexión aunque no llegue el evento online', async t => {
+  const { page, hybridRequests } = await openPlan(t, { offline: true });
+  await page.getByRole('alert').filter({ hasText: 'Sin conexión.' }).waitFor();
+  assert.equal(hybridRequests.length, 0);
+  await page.evaluate(() => { window.__qpOnline = true; });
+  await page.getByRole('button', { name: 'Reintentar' }).click();
+  await page.getByText('3 recomendación(es) según tu contexto').waitFor();
+  assert.equal(hybridRequests.length, 1);
 });
 
 test('Contexto sin lugares muestra vacío y permite editar preferencias', async t => {

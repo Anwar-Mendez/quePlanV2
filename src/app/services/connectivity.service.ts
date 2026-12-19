@@ -6,7 +6,9 @@ import { Network } from '@capacitor/network';
  * eventos del navegador, para que Plan, /test y la cola no discrepen.
  */
 let connected = typeof navigator === 'undefined' ? true : navigator.onLine;
-let started = false;
+let browserListenersReady = false;
+let nativeListenerReady = false;
+let retryTimer: ReturnType<typeof setTimeout> | undefined;
 let generation = 0;
 const listeners = new Set<() => void>();
 
@@ -14,6 +16,35 @@ function update(value: boolean) {
   if (connected === value) return;
   connected = value;
   listeners.forEach((listener) => listener());
+}
+
+function attachBrowserListeners() {
+  if (browserListenersReady || typeof window === 'undefined') return;
+  browserListenersReady = true;
+  window.addEventListener('online', () => { generation++; update(true); });
+  window.addEventListener('offline', () => { generation++; update(false); });
+}
+
+function scheduleNativeRetry() {
+  if (retryTimer !== undefined) return;
+  retryTimer = setTimeout(() => {
+    retryTimer = undefined;
+    void attachNativeListener();
+  }, 60000);
+}
+
+async function attachNativeListener() {
+  if (nativeListenerReady) return;
+  try {
+    await Network.addListener('networkStatusChange', (status) => {
+      generation++;
+      update(status.connected);
+    });
+    nativeListenerReady = true;
+  } catch {
+    // El puente nativo puede no estar listo: se reintenta sin bloquear la UI.
+    scheduleNativeRetry();
+  }
 }
 
 export function getConnectivitySnapshot(): boolean {
@@ -25,23 +56,25 @@ export function subscribeConnectivity(listener: () => void) {
   return () => { listeners.delete(listener); };
 }
 
-export async function startConnectivity() {
-  if (started) return;
-  started = true;
-  if (typeof window !== 'undefined') {
-    window.addEventListener('online', () => { generation++; update(true); });
-    window.addEventListener('offline', () => { generation++; update(false); });
-  }
+/**
+ * Relee el estado real de la red. Se usa antes de un reintento explícito para
+ * no depender de que el evento `online` haya llegado al WebView.
+ */
+export async function refreshConnectivity(): Promise<boolean> {
+  const observed = generation;
   try {
-    await Network.addListener('networkStatusChange', (status) => {
-      generation++;
-      update(status.connected);
-    });
-    const observed = generation;
     const status = await Network.getStatus();
-    // Un evento más reciente tiene prioridad sobre la instantánea inicial.
+    // Un evento más reciente tiene prioridad sobre la lectura bajo demanda.
     if (generation === observed) update(status.connected);
   } catch {
-    // En web sin plugin, los eventos online/offline y navigator.onLine son el respaldo.
+    // En web sin plugin, `navigator.onLine` es el respaldo.
+    if (typeof navigator !== 'undefined' && generation === observed) update(navigator.onLine);
   }
+  return connected;
+}
+
+export async function startConnectivity() {
+  attachBrowserListeners();
+  await attachNativeListener();
+  await refreshConnectivity();
 }

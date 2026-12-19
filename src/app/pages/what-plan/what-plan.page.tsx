@@ -15,6 +15,7 @@ import SurpriseCard, { type SurprisePlace } from '../../components/surprise-card
 import { toCatalogCardPlace } from '../../data/catalog-adapter';
 import {
   getConnectivitySnapshot,
+  refreshConnectivity,
   subscribeConnectivity,
 } from '../../services/connectivity.service';
 import {
@@ -47,8 +48,21 @@ export default function WhatPlanPage() {
   const [location, setLocation] = useState<DeviceLocation | null>(null);
   const online = useSyncExternalStore(subscribeConnectivity, getConnectivitySnapshot);
   const [locating, setLocating] = useState(false);
+  const [retrying, setRetrying] = useState(false);
   const [locationError, setLocationError] = useState('');
   const locationPending = useRef(false);
+
+  async function retryPlan() {
+    if (retrying) return;
+    setRetrying(true);
+    try {
+      // El evento `online` pudo no llegar al WebView: releer antes de reintentar.
+      await refreshConnectivity();
+    } finally {
+      setRetrying(false);
+      setRetryKey((value) => value + 1);
+    }
+  }
 
   async function activateLocation() {
     if (locationPending.current) return;
@@ -156,7 +170,7 @@ export default function WhatPlanPage() {
           <p className={styles.feedbackText} role="alert">
             No pudimos cargar tus recomendaciones. {error}
           </p>
-          <IonButton size="small" onClick={() => setRetryKey((value) => value + 1)}>
+          <IonButton size="small" disabled={retrying} onClick={retryPlan}>
             Reintentar
           </IonButton>
         </div>
