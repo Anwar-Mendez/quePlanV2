@@ -41,6 +41,8 @@ async function attachNativeListener() {
       update(status.connected);
     });
     nativeListenerReady = true;
+    // Network no reproduce cambios ocurridos antes de registrar el listener.
+    await refreshConnectivity();
   } catch {
     // El puente nativo puede no estar listo: se reintenta sin bloquear la UI.
     scheduleNativeRetry();
