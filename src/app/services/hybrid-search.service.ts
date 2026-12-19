@@ -82,6 +82,19 @@ export function isHybridResult(data: unknown, limit: number): data is HybridResu
   return (data.modo === 'hibrido') === hasVector;
 }
 
+const HYBRID_FILTER_FIELDS = [
+  'category', 'company', 'intention', 'audience', 'minBudget', 'maxBudget', 'query',
+] as const;
+
+/** Construye el cuerpo por allowlist: el servidor rechaza cualquier campo extraño. */
+function buildHybridBody(filters: CatalogFilters, limit: number) {
+  const body: Record<string, unknown> = { limit, rankingVersion: 2 };
+  for (const field of HYBRID_FILTER_FIELDS) {
+    if (filters[field] !== undefined) body[field] = filters[field];
+  }
+  return body;
+}
+
 /** Transporte sin dependencia de Vite; permite pruebas deterministas sin consumir cuota. */
 export async function requestHybrid(
   url: string | undefined,
@@ -97,7 +110,7 @@ export async function requestHybrid(
     response = await fetcher(`${url.replace(/\/$/, '')}/functions/v1/buscar-lugares-hibrido`, {
       method: 'POST',
       headers: { apikey: key, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ ...filters, limit, rankingVersion: 2 }),
+      body: JSON.stringify(buildHybridBody(filters, limit)),
       signal,
     });
   } catch (error) {
@@ -118,6 +131,7 @@ export async function requestHybrid(
     if (signal?.aborted || !(error instanceof SyntaxError)) throw transportError(error, signal);
     throw new HybridSearchError('Respuesta inesperada del recomendador.', 'response', response.status);
   }
+  if (signal?.aborted) throw transportError(signal.reason, signal);
   if (!isHybridResult(data, limit)) {
     throw new HybridSearchError('Respuesta inesperada del recomendador.', 'response', response.status);
   }

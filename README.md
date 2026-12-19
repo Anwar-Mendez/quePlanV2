@@ -2,7 +2,7 @@
 
 Aplicación móvil híbrida desarrollada como proyecto integrador de **Desarrollo de Aplicaciones Híbridas**. Ayuda a residentes y visitantes de Cancún, Quintana Roo, a decidir dónde ir y qué hacer mediante un catálogo de lugares reales, filtros y recomendaciones contextualizadas, sin exigir una cuenta.
 
-**Estado del proyecto:** MVP integrado en `main`, con validación y cierre de entregables en curso. Esta descripción se basa en el código integrado al 1 de diciembre de 2026 (commit `3642c2c`); no certifica que todos los cambios de backend estén desplegados ni que todos los dispositivos físicos hayan sido probados.
+**Estado del proyecto:** MVP integrado en `main`, con validación y cierre de entregables en curso. Esta descripción se basa en el código revisado en diciembre de 2026; no certifica que todos los cambios de backend estén desplegados ni que todos los dispositivos físicos hayan sido probados.
 
 ## Alcance del MVP
 
@@ -65,7 +65,7 @@ flowchart TD
 2. La Edge Function valida el cuerpo y reserva cuota; genera un embedding normalizado con `gte-small` si hay contexto.
 3. PostgreSQL aplica filtros estructurados mediante `buscar_lugares_v2` y compara los candidatos con los embeddings de los lugares mediante similitud coseno.
 4. El ranking V2 combina afinidad semántica con coincidencia textual cuando corresponde y genera razones verificables. Sin vector válido, no inventa una puntuación.
-5. Plan usa un máximo de tres resultados visibles. Si se autoriza GPS, puede recuperar hasta 50 candidatos y reordenarlos localmente (70 % afinidad, 30 % proximidad, distancia Haversine), conservando los filtros.
+5. Plan usa un máximo de tres resultados visibles. Solicita hasta 50 candidatos a la búsqueda híbrida y, si se autoriza GPS, los reordena localmente (70 % afinidad, 30 % proximidad, distancia Haversine) sin repetir la consulta; activar o quitar la ubicación no consume cuota adicional.
 6. Si la búsqueda híbrida falla o agota su cuota, el cliente intenta mostrar resultados del catálogo V2, sin presentarlos como coincidencias vectoriales.
 
 Los embeddings de los lugares se mantienen mediante cola, revisión por registro, trabajos con token de un solo uso y publicación atómica. El cron y el worker deben estar activos para mantenerlos actualizados.
@@ -102,8 +102,8 @@ Rutas principales: `/explore` (Inicio), `/profile` (Perfil), `/plan` (recomendac
 - Docker Compose solo para el laboratorio CRUD aislado de Postman.
 
 ```bash
-git clone https://github.com/ANDY-TONDERSON/quePlan.git
-cd quePlan
+git clone https://github.com/Anwar-Mendez/quePlanV2.git
+cd quePlanV2
 npm ci
 cp .env.example .env
 npm run dev
@@ -165,7 +165,7 @@ Ejemplo de cuerpo para búsqueda híbrida:
 
 Respuesta: `modo` (hibrido/catalogo/vacio), `motivo_fallback`, `version_ranking` y `resultados` con datos, similitud, score y razones. El contrato admite hasta 300 caracteres de texto y 4096 bytes de cuerpo. La cuota actual es 6 solicitudes por minuto y 60 por día UTC por cliente (hash salado del grupo de red, sin almacenar la IP) con techo global de 30 por minuto y 500 por día UTC; todavía no es un límite por identidad. Errores relevantes: HTTP 400, 413, 429 y 503. La RPC interna híbrida y las funciones de administración están reservadas al servidor.
 
-El catálogo productivo es de lectura para el cliente. No habilitar escrituras públicas para demostrar CRUD. El esquema base recuperado incluye las tablas de catálogo, cuentas y embeddings, y las migraciones incrementales añaden las colas internas. La carga del catálogo, la creación del bucket y la programación del cron requieren sus pasos operativos. Reserva `db reset` para entornos desechables. Antes de desplegar, contrasta el historial, las políticas, las extensiones y las funciones desplegadas. Las cuatro migraciones de endurecimiento del 30 de noviembre, las dos del 1 de diciembre y la reserva atómica de cuota del 10 de diciembre siguen pendientes en producción.
+El catálogo productivo es de lectura para el cliente. No habilitar escrituras públicas para demostrar CRUD. El esquema base recuperado incluye las tablas de catálogo, cuentas y embeddings, y las migraciones incrementales añaden las colas internas, la cuota por cliente, el bucket y las políticas que ocultan las relaciones e imágenes de lugares inactivos. La carga del catálogo, la creación del bucket y la programación del cron requieren sus pasos operativos. Reserva `db reset` para entornos desechables. Antes de desplegar, contrasta el historial, las políticas, las extensiones y las funciones desplegadas: el repositorio incluye migraciones hasta `20261218120500` y su aplicación en producción debe verificarse con `supabase migration list` y los scripts de `supabase/scripts/`.
 
 ## Pruebas y evidencias
 
@@ -200,12 +200,12 @@ Importar la colección y el entorno de [docs/postman](docs/postman/README.md). I
 
 | Workflow | Evidencia |
 | --- | --- |
-| [Catálogo web](.github/workflows/catalog-ci.yml) | TypeScript, build, Playwright, ranking, GPS simulado, offline y smoke híbrido |
-| [Android](.github/workflows/android-catalog-ci.yml) | Compilación debug y APK como artefacto |
-| [iOS](.github/workflows/ios-catalog-ci.yml) | Compilación para simulador sin firma, según triggers |
-| [Postman](.github/workflows/postman-rest-ci.yml) | Newman REST y CRUD aislado, según triggers |
+| [Catálogo web](.github/workflows/catalog-ci.yml) | TypeScript, build, Playwright, ranking, GPS simulado, offline, pruebas de configuración nativa y smokes simulados; smoke híbrido real solo por `workflow_dispatch` con secretos |
+| [Android](.github/workflows/android-catalog-ci.yml) | Compilación debug, verificación del manifiesto fusionado y APK como artefacto |
+| [iOS](.github/workflows/ios-catalog-ci.yml) | Compilación para simulador sin firma en cambios nativos, dependencias o GPS |
+| [Postman](.github/workflows/postman-rest-ci.yml) | Newman REST (si hay secretos configurados) y CRUD aislado |
 
-Consultar [Actions](https://github.com/ANDY-TONDERSON/quePlan/actions) y los checks del PR correspondiente. Un workflow existente no acredita automáticamente una ejecución exitosa ni una prueba en teléfono físico.
+Consultar [Actions](https://github.com/Anwar-Mendez/quePlanV2/actions) y los checks del PR correspondiente. Un workflow existente no acredita automáticamente una ejecución exitosa ni una prueba en teléfono físico. Las pruebas que usan el Supabase real y el smoke híbrido se omiten cuando el repositorio no tiene configurados `VITE_SUPABASE_URL` y `VITE_SUPABASE_PUBLISHABLE_KEY`; en PRs de forks no se consulta ningún proyecto de producción.
 
 ## Android e iOS
 

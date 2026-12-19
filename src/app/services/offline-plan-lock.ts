@@ -1,3 +1,5 @@
+import { createUuid } from './uuid';
+
 interface LockRecord {
   name: string;
   owner: string;
@@ -26,11 +28,17 @@ let database: Promise<IDBDatabase> | undefined;
 function openDatabase() {
   if (typeof indexedDB === 'undefined') return Promise.reject(new Error('El navegador no ofrece IndexedDB.'));
   if (!database) {
-    database = new Promise((resolve, reject) => {
-      const request = indexedDB.open(databaseName, 1);
+    let request: IDBOpenDBRequest;
+    try {
+      request = indexedDB.open(databaseName, 1);
+    } catch (error) {
+      // Un fallo síncrono (p. ej. SecurityError en modo privado) no debe envenenar
+      // las aperturas posteriores con una promesa rechazada cacheada.
+      return Promise.reject(error);
+    }
+    const opening = new Promise<IDBDatabase>((resolve, reject) => {
       request.onupgradeneeded = () => request.result.createObjectStore(storeName, { keyPath: 'name' });
       request.onerror = () => {
-        database = undefined;
         reject(request.error ?? new Error('No se pudo abrir el bloqueo de planes.'));
       };
       request.onsuccess = () => {
@@ -41,6 +49,10 @@ function openDatabase() {
         };
         resolve(db);
       };
+    });
+    database = opening;
+    opening.catch(() => {
+      if (database === opening) database = undefined;
     });
   }
   return database;
@@ -107,7 +119,7 @@ export async function withOfflinePlanLock<T>(action: (fence: () => Promise<void>
     : (navigator as Navigator & { locks?: WebLockManager }).locks;
   if (locks) return locks.request(lockName, () => action(async () => {}));
 
-  const owner = crypto.randomUUID();
+  const owner = createUuid();
   while (!(await acquire(owner))) await new Promise(resolve => setTimeout(resolve, lockPollMs));
   try {
     return await action(() => assertOwner(owner));

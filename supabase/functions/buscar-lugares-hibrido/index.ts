@@ -63,13 +63,18 @@ async function rpc(name: string, args: unknown) {
   if (!r.ok) throw new RpcError(r.status);
   return await r.json();
 }
-const ipv4 = /^(?:\d{1,3}\.){3}\d{1,3}$/;
+// Sin ceros a la izquierda ni grupos vacíos: evita que una misma IP tenga varios hashes.
+const ipv4 = /^(?:0|[1-9]\d{0,2})(?:\.(?:0|[1-9]\d{0,2})){3}$/;
 const hexGroup = /^[0-9a-f]{1,4}$/;
 // Agrupa IPv6 por prefijo /64 con grupos normalizados: rotar el sufijo o el
 // relleno con ceros no multiplica la cuota del cliente.
 export function addressGroup(value: string): string | null {
   const address = value.trim().toLowerCase();
-  if (ipv4.test(address)) return address;
+  if (ipv4.test(address)) {
+    const octets = address.split(".");
+    if (octets.some((octet) => Number(octet) > 255)) return null;
+    return octets.map((octet) => String(Number(octet))).join(".");
+  }
   if (!address.includes(":")) return null;
   const parts = address.split("::");
   if (parts.length > 2) return null;
@@ -120,8 +125,13 @@ export function clientAddress(req: Request): string | null {
   return advertised && isPublicGroup(advertised) ? advertised : null;
 }
 export function requireQuotaSalt(salt: string): string {
-  if (salt.trim().length === 0)
+  const length = salt.trim().length;
+  if (length === 0)
     throw new Error("QUOTA_HASH_SALT ausente: no se escribe estado de cuota");
+  if (length < 32)
+    throw new Error(
+      "QUOTA_HASH_SALT debe tener al menos 32 caracteres: no se escribe estado de cuota",
+    );
   return salt;
 }
 export async function clientHash(
@@ -313,7 +323,10 @@ Deno.serve(async (req) => {
       p_presupuesto_max: input.maxBudget ?? null,
       p_limite: rankingV2 ? 50 : (input.limit ?? 10),
     });
-    if (inferenceFailed && result.modo === "catalogo")
+    if (
+      inferenceFailed &&
+      (result.modo === "catalogo" || result.modo === "vacio")
+    )
       result.motivo_fallback = "inferencia_no_disponible";
     return reply(
       req,

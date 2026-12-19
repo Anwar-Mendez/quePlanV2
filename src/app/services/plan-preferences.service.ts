@@ -67,11 +67,13 @@ export function loadPlanPreferences(): PlanPreferences | null {
   }
 }
 
-export function savePlanPreferences(preferences: PlanPreferences): void {
+/** Devuelve si la escritura se confirmó; sin almacenamiento devuelve false. */
+export function savePlanPreferences(preferences: PlanPreferences): boolean {
   try {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(sanitizePlanPreferences({ ...preferences })));
+    return true;
   } catch {
-    // Sin almacenamiento: el plan se muestra pero no persiste.
+    return false;
   }
 }
 

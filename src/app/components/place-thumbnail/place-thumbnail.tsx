@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { IonIcon } from '@ionic/react';
 import { imageOutline } from 'ionicons/icons';
+import styles from './place-thumbnail.module.css';
 
 interface PlaceThumbnailProps {
   url?: string | null;
@@ -16,8 +17,7 @@ export default function PlaceThumbnail({ url, name, className }: PlaceThumbnailP
     <div className={className}>
       {url && !failed ? (
         <img src={url} alt={`Fotografía de ${name}`} decoding="async"
-          style={{ display: 'block', width: '100%', height: '100%', objectFit: 'cover' }}
-          onError={() => setFailed(true)} />
+          className={styles.image} onError={() => setFailed(true)} />
       ) : (
         <span role="img" aria-label={`Fotografía no disponible de ${name}`}>
           <IonIcon icon={imageOutline} aria-hidden="true" />

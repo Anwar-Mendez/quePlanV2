@@ -3,6 +3,7 @@ import { createRoot } from 'react-dom/client';
 import { setupIonicReact } from '@ionic/react';
 import App from './App';
 import { startOfflinePlans } from './app/services/offline-plan.service';
+import { startConnectivity } from './app/services/connectivity.service';
 import { applyTheme, getInitialTheme } from './app/services/theme.service';
 
 import '@ionic/react/css/core.css';
@@ -20,6 +21,7 @@ import './app/theme/form-fields.css';
 
 applyTheme(getInitialTheme());
 setupIonicReact({ hardwareBackButton: true });
+void startConnectivity();
 void startOfflinePlans();
 
 const root = document.getElementById('root');

@@ -6,8 +6,7 @@ del prototipo Ionic React a partir de la rama `main`.
 ## Compatibilidad
 
 - Node.js **22 o superior** y npm.
-- `@capacitor/cli` y `@capacitor/core`: **8.5.3** (resueltos en `package-lock.json`).
-- `@capacitor/android`: **8.5.3**, fijado en `package.json`.
+- `@capacitor/cli`, `@capacitor/core` y `@capacitor/android`: **8.6.3**, fijados en `package.json` y `package-lock.json`.
 - Android Studio **2025.2.1 o superior**, SDK de Android con API 36,
   herramientas de compilación 36.0.0 y JDK 21 (incluido con Android Studio).
 - ID del paquete: `com.queplan.app`; carpeta de archivos web: `dist/`.
@@ -26,7 +25,9 @@ npm run android:open
 
 `android:init` realiza el build web, ejecuta `cap add android`, sincroniza
 Capacitor con los plugins y revisa permisos nativos mediante
-`scripts/configure-android-location.mjs`. Ejecutarlo **solo una vez** en
+`scripts/configure-android-location.mjs`, que también fuerza
+`android:usesCleartextTraffic="false"` aunque el manifiesto ya tuviera otro valor
+y falla si no encuentra `<application>`. Ejecutarlo **solo una vez** en
 cada copia de trabajo; `cap add android` falla si `android/` ya existe.
 
 La carpeta nativa `android/` **se genera localmente** con el CLI oficial

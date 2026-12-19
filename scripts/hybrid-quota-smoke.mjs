@@ -1,10 +1,11 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
+const TEST_SALT = "sal-de-prueba-con-al-menos-32-caracteres";
 const env = {
   SUPABASE_URL: "https://proyecto.supabase.co",
   SUPABASE_SERVICE_ROLE_KEY: "clave-de-servicio",
-  QUOTA_HASH_SALT: "sal-de-prueba",
+  QUOTA_HASH_SALT: TEST_SALT,
   ALLOWED_ORIGINS: "https://queplan.app",
 };
 let handler;
@@ -36,6 +37,10 @@ test("agrupa IPv4 tal cual y descarta valores que no son direcciones", () => {
   assert.equal(addressGroup("203.0.113.9"), "203.0.113.9");
   assert.equal(addressGroup(" 198.51.100.4 "), "198.51.100.4");
   assert.equal(addressGroup("no-es-una-ip"), null);
+  assert.equal(addressGroup("999.1.1.1"), null, "los octetos deben estar entre 0 y 255");
+  assert.equal(addressGroup("203.0.113.009"), null, "no se admiten ceros a la izquierda ambiguos");
+  assert.equal(addressGroup("203.0.113.9.1"), null);
+  assert.equal(addressGroup("203.0.113"), null);
   assert.equal(addressGroup("2001:db8:1:2:3"), null);
   assert.equal(addressGroup("2001::db8::1"), null);
   assert.equal(addressGroup("2001:db8:1:2:fffff:6:7:8"), null);
@@ -110,7 +115,10 @@ test("sin QUOTA_HASH_SALT no se escribe estado de cuota", () => {
   for (const vacia of ["", "   ", "\t\n"]) {
     assert.throws(() => requireQuotaSalt(vacia), /QUOTA_HASH_SALT ausente/);
   }
-  assert.equal(requireQuotaSalt("sal-de-prueba"), "sal-de-prueba");
+  for (const corta of ["sal-de-prueba", "s".repeat(31)]) {
+    assert.throws(() => requireQuotaSalt(corta), /al menos 32 caracteres/);
+  }
+  assert.equal(requireQuotaSalt(TEST_SALT), TEST_SALT);
 });
 
 test("sin sal se rechaza incluso sin dirección pública; con sal se degrada", async () => {
@@ -118,7 +126,8 @@ test("sin sal se rechaza incluso sin dirección pública; con sal se degrada", a
   // sal debe fallar antes de llegar a esa escritura.
   await assert.rejects(() => clientHash(request({}), ""), /QUOTA_HASH_SALT ausente/);
   await assert.rejects(() => clientHash(request({}), "   "), /QUOTA_HASH_SALT ausente/);
-  assert.equal(await clientHash(request({}), "sal-de-prueba"), null);
+  await assert.rejects(() => clientHash(request({}), "sal-de-prueba"), /al menos 32 caracteres/);
+  assert.equal(await clientHash(request({}), TEST_SALT), null);
 });
 
 test("rotar el sufijo IPv6 no crea cuotas nuevas", async () => {
@@ -182,6 +191,23 @@ test("429 expone la espera real de cuota, incluida la diaria", async (t) => {
   }
   assert.equal(calls.length, 2);
   assert.ok(calls.every(url => url.endsWith("/reservar_busqueda_hibrida_con_reintento")));
+});
+
+test("un fallo de inferencia se informa también cuando no hay candidatos", async (t) => {
+  t.mock.method(globalThis, "fetch", async (url) => {
+    if (String(url).endsWith("/reservar_busqueda_hibrida_con_reintento")) return Response.json(0);
+    return Response.json({ modo: "vacio", motivo_fallback: null, resultados: [] });
+  });
+  const response = await handler(new Request("https://proyecto.supabase.co/functions/v1/buscar-lugares-hibrido", {
+    method: "POST",
+    headers: { "content-type": "application/json", "x-forwarded-for": "203.0.113.9" },
+    body: JSON.stringify({ audience: "residente", limit: 3, rankingVersion: 2 }),
+  }));
+  assert.equal(response.status, 200);
+  const data = await response.json();
+  assert.equal(data.modo, "vacio");
+  assert.equal(data.motivo_fallback, "inferencia_no_disponible");
+  assert.deepEqual(data.resultados, []);
 });
 
 test("solo 404 permite volver a la RPC previa; error o respuesta inválida no repiten la reserva", async (t) => {

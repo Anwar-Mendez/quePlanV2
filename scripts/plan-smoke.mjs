@@ -27,7 +27,7 @@ function catalogPlace(index, overrides = {}) {
     publico_objetivo: 'ambos',
     categorias: ['Cafeterías'],
     etiquetas: ['Comer y conversar', 'Pareja'],
-    latitud: 21.16,
+    latitud: 21.3,
     longitud: -86.85,
     portada_ruta: `lugar-${index}.png`,
     imagenes_rutas: [`lugar-${index}.png`],
@@ -40,7 +40,9 @@ function catalogPlace(index, overrides = {}) {
 // Cinco coincidencias: tres recomendaciones y dos candidatos para «Sorpréndeme».
 // Solo el último menciona «playa», para comprobar el orden del respaldo con texto.
 const places = [1, 2, 3, 4, 5].map(index => catalogPlace(index,
-  index === 5 ? { descripcion: 'Frente a la playa, ideal para conversar.' } : {}));
+  index === 5
+    ? { descripcion: 'Frente a la playa, ideal para conversar.', latitud: 21.16, longitud: -86.85 }
+    : {}));
 const LOCAL_NAMES = ['Café Nómada', 'Rincón del Sol', 'Mirador de los Sueños', 'Jardín del Mar', 'Sendero Escondido'];
 
 /** Mismos filtros que `buscar_lugares_v2`. */
@@ -60,7 +62,7 @@ const browser = await chromium.launch(executablePath ? { executablePath } : {});
 after(() => browser.close());
 
 /** `hybrid`: 'ok' | 'quota' | 'fail'. */
-async function openPlan(t, { preferences = DEFAULT_PREFERENCES, hybrid = 'ok', failCatalog = false, pending } = {}) {
+async function openPlan(t, { preferences = DEFAULT_PREFERENCES, hybrid = 'ok', failCatalog = false, pending, geolocation, onlyPlaces } = {}) {
   const page = await browser.newPage({ viewport: { width: 393, height: 852 } });
   t.after(() => page.close());
   page.setDefaultTimeout(8000);
@@ -72,6 +74,14 @@ async function openPlan(t, { preferences = DEFAULT_PREFERENCES, hybrid = 'ok', f
 
   await page.addInitScript(([key, value]) => localStorage.setItem(key, value),
     [PREFERENCES_KEY, JSON.stringify(preferences)]);
+  if (geolocation) {
+    await page.addInitScript(({ latitude, longitude }) => {
+      navigator.geolocation.getCurrentPosition = success => setTimeout(() => success({
+        coords: { latitude, longitude, accuracy: 25 },
+        timestamp: Date.now(),
+      }), 0);
+    }, geolocation);
+  }
 
   await page.route('**/functions/v1/buscar-lugares-hibrido', route => {
     const body = route.request().postDataJSON();
@@ -79,7 +89,7 @@ async function openPlan(t, { preferences = DEFAULT_PREFERENCES, hybrid = 'ok', f
     if (pending === 'hybrid') return;
     if (state.hybrid === 'quota') return route.fulfill({ status: 429, json: { error: 'quota' } });
     if (state.hybrid === 'fail') return route.fulfill({ status: 503, json: { error: 'service_unavailable' } });
-    const resultados = filterLikeV2(body).slice(0, body.limit).map(place => ({
+    const resultados = filterLikeV2(body).slice(0, Math.min(body.limit, onlyPlaces ?? Infinity)).map(place => ({
       ...place,
       similitud: 0.8,
       score: 0.7,
@@ -102,7 +112,7 @@ async function openPlan(t, { preferences = DEFAULT_PREFERENCES, hybrid = 'ok', f
         audience: body.p_publico_objetivo,
         minBudget: body.p_presupuesto_min,
         maxBudget: body.p_presupuesto_max,
-      }),
+      }).slice(0, onlyPlaces ?? Infinity),
     });
   });
 
@@ -136,7 +146,7 @@ test('Plan muestra recomendaciones híbridas con las preferencias de Perfil', as
     company: 'pareja',
     intention: 'comer-conversar',
     maxBudget: 500,
-    limit: 3,
+    limit: 50,
     rankingVersion: 2,
   });
   assert.equal(catalogRequests.length, 1);
@@ -237,7 +247,7 @@ test('Sin filtros guardados la búsqueda va sin filtros y el resumen lo indica',
   const { page, hybridRequests, catalogRequests } = await openPlan(t, { preferences: {} });
   await page.getByText('3 recomendación(es) según tu contexto').waitFor();
   await page.getByText('Sin filtros: todo el catálogo').waitFor();
-  assert.deepEqual(hybridRequests[0], { limit: 3, rankingVersion: 2 });
+  assert.deepEqual(hybridRequests[0], { limit: 50, rankingVersion: 2 });
   for (const param of ['p_categoria_slug', 'p_compania_slug', 'p_intencion_slug', 'p_publico_objetivo',
     'p_presupuesto_min', 'p_presupuesto_max']) {
     assert.equal(catalogRequests[0][param], null, param);
@@ -259,4 +269,59 @@ test('El texto libre va a la híbrida y en el respaldo V2 sube el lugar que lo m
   assert.deepEqual(names, ['Lugar 5', 'Lugar 1', 'Lugar 2']);
   await page.getByText('Menciona «playa» en su ficha.').waitFor();
   await activePage(page).locator('ul li', { hasText: '“playa”' }).waitFor();
+});
+
+const recommendationNames = page =>
+  activePage(page).locator('[aria-label="Resultados de recomendaciones"] h3').allTextContents();
+const settle = page => page.waitForFunction(() => {
+  const section = document.querySelector('section[aria-label="Resultados de recomendaciones"]');
+  return section && section.querySelectorAll('h3').length > 0;
+});
+
+test('Activar o quitar la ubicación reordena en local sin volver a consultar', async t => {
+  const { page, errors, hybridRequests, catalogRequests } = await openPlan(t, {
+    geolocation: { latitude: 21.16, longitude: -86.85 },
+  });
+  await page.getByText('3 recomendación(es) según tu contexto').waitFor();
+  assert.deepEqual(await recommendationNames(page), ['Lugar 1', 'Lugar 2', 'Lugar 3']);
+  assert.equal(hybridRequests[0].limit, 50);
+  assert.equal(hybridRequests.length, 1);
+  assert.equal(catalogRequests.length, 1);
+
+  await activePage(page).getByRole('button', { name: 'Priorizar lugares cercanos' }).click();
+  await page.getByText(/Cercanía activada/).waitFor();
+  await settle(page);
+  assert.deepEqual(await recommendationNames(page), ['Lugar 5', 'Lugar 1', 'Lugar 2']);
+  assert.equal(hybridRequests.length, 1, 'activar GPS no debe gastar otra consulta híbrida');
+  assert.equal(catalogRequests.length, 1);
+
+  await activePage(page).getByRole('button', { name: 'No usar ubicación' }).click();
+  await page.getByText(/Opcional\. Tu ubicación no se guarda/).waitFor();
+  await settle(page);
+  assert.deepEqual(await recommendationNames(page), ['Lugar 1', 'Lugar 2', 'Lugar 3']);
+  assert.equal(hybridRequests.length, 1, 'quitar GPS tampoco debe repetir la consulta');
+  assert.equal(catalogRequests.length, 1);
+  assert.deepEqual(errors, []);
+});
+
+test('Sorpréndeme no muestra una recomendación cuando no hay candidatos fuera del top tres', async t => {
+  const { page } = await openPlan(t, { onlyPlaces: 3 });
+  await page.getByText('3 recomendación(es) según tu contexto').waitFor();
+  assert.deepEqual(await recommendationNames(page), ['Lugar 1', 'Lugar 2', 'Lugar 3']);
+  assert.equal(await surpriseName(page).count(), 0);
+});
+
+test('Sorpréndeme desactiva «Sorpréndeme otra vez» si no hay otra alternativa fuera de recomendaciones', async t => {
+  const { page, errors } = await openPlan(t, { onlyPlaces: 4 });
+  await page.getByText('3 recomendación(es) según tu contexto').waitFor();
+  assert.equal(await surpriseName(page).textContent(), 'Lugar 4');
+  assert.equal(await page.getByRole('button', { name: 'Sorpréndeme otra vez' }).isDisabled(), true);
+  assert.deepEqual(errors, []);
+});
+
+test('Si falla V2, Sorpréndeme usa los candidatos híbridos fuera de las recomendaciones', async t => {
+  const { page } = await openPlan(t, { failCatalog: true });
+  await page.getByText('3 recomendación(es) según tu contexto').waitFor();
+  const surprise = await surpriseName(page).textContent();
+  assert.ok(['Lugar 4', 'Lugar 5'].includes(surprise), surprise);
 });

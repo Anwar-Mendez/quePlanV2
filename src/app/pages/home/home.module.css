@@ -59,6 +59,7 @@
   color: var(--qp-text-primary);
   font-size: var(--font-size-sm);
   font-weight: var(--font-weight-semibold);
+  cursor: default;
 }
 
 .locationIcon {

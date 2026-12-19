@@ -39,7 +39,7 @@ PostgREST admite PATCH para cambios parciales y PUT para upsert de una sola fila
 
 - PR #55: catálogo web (incluye smoke HTTP híbrido, catálogo real, fotos y detalle) aprobado: https://github.com/ANDY-TONDERSON/quePlan/actions/runs/46560254903. Android debug aprobado: https://github.com/ANDY-TONDERSON/quePlan/actions/runs/46560254790. Son evidencias previas, no la ejecución Newman de esta colección.
 - Validación anterior de permisos SQL y conteos en [contrato de sincronización](../CONTRATO_SINCRONIZACION_OFFLINE.md).
-- Workflow Postman REST E3: dos jobs independientes, con artefactos JUnit rest.xml y crud.xml (no exportar tokens ni reportes completos con cabeceras). Registrar sus enlaces y resultados cuando finalicen.
+- Workflow Postman REST E3: dos jobs independientes, con artefactos JUnit rest.xml y crud.xml (no exportar tokens ni reportes completos con cabeceras). Registrar sus enlaces y resultados cuando finalicen. El job `public-rest` solo ejecuta Newman si el repositorio tiene configurados `VITE_SUPABASE_URL` y `VITE_SUPABASE_PUBLISHABLE_KEY`; sin secretos (por ejemplo, PRs de forks) se omite y no se usa el proyecto de producción como respaldo.
 - La prueba de reconexión real del teléfono, revisión independiente y QA de Bryan permanecen separadas.
 - No se han ejecutado las nuevas colecciones en el entorno de trabajo: no tiene Docker ni resolución DNS de Supabase. Los checks del nuevo PR son la evidencia requerida, no asumir aprobación.
 

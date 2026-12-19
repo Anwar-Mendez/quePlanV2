@@ -853,6 +853,27 @@ test('Un resultado antiguo no desaloja resultados más nuevos cuando el caché e
   assert.ok(!persisted.results.some(saved => saved.requestId === requestId));
 });
 
+test('Un fallo síncrono al abrir IndexedDB no inutiliza el bloqueo para siempre', async t => {
+  const vite = await createServer({
+    server: { middlewareMode: true, ws: false, watch: null, hmr: false },
+    optimizeDeps: { noDiscovery: true },
+  });
+  t.after(() => vite.close());
+  const fakeIndexedDb = createFakeIndexedDb();
+  const open = fakeIndexedDb.open;
+  let attempts = 0;
+  fakeIndexedDb.open = () => {
+    attempts += 1;
+    if (attempts === 1) throw new Error('SecurityError');
+    return open();
+  };
+  forceIndexedDbFallback(t, fakeIndexedDb);
+  const { withOfflinePlanLock } = await vite.ssrLoadModule('/src/app/services/offline-plan-lock.ts');
+
+  await assert.rejects(withOfflinePlanLock(async () => 'no'), /SecurityError/);
+  assert.equal(await withOfflinePlanLock(async () => 'guardado'), 'guardado');
+});
+
 test('El fallo al liberar el bloqueo de respaldo no invalida la escritura completada', async t => {
   const vite = await createServer({
     server: { middlewareMode: true, ws: false, watch: null, hmr: false },

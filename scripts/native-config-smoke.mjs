@@ -1,0 +1,199 @@
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { mkdir, mkdtemp, rm, writeFile, readFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
+import { test } from 'node:test';
+
+const scripts = {
+  androidLocation: resolve('scripts/configure-android-location.mjs'),
+  androidRelease: resolve('scripts/configure-android-release.mjs'),
+  iosLocation: resolve('scripts/configure-ios-location.mjs'),
+};
+
+async function workspace(t) {
+  const root = await mkdtemp(join(tmpdir(), 'queplan-native-config-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  return root;
+}
+
+function run(script, cwd) {
+  return spawnSync(process.execPath, [script], { cwd, encoding: 'utf8' });
+}
+
+const GRADLE_TEMPLATE = `apply plugin: 'com.android.application'
+
+android {
+    namespace "com.queplan.app"
+    compileSdk rootProject.ext.compileSdkVersion
+
+    defaultConfig {
+        applicationId "com.queplan.app"
+        minSdkVersion rootProject.ext.minSdkVersion
+        targetSdkVersion rootProject.ext.targetSdkVersion
+        versionCode 1
+        versionName "1.0"
+    }
+    buildTypes {
+        release {
+            minifyEnabled false
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+        }
+    }
+}
+
+apply from: 'capacitor.build.gradle'
+`;
+
+test('Android: el manifiesto existente con tráfico en claro se corrige a false', async t => {
+  const root = await workspace(t);
+  const manifest = join(root, 'android/app/src/main/AndroidManifest.xml');
+  await mkdir(join(root, 'android/app/src/main'), { recursive: true });
+  await writeFile(manifest, `<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application android:allowBackup="true" android:usesCleartextTraffic="true">
+    </application>
+</manifest>
+`);
+  const result = run(scripts.androidLocation, root);
+  assert.equal(result.status, 0, result.stderr);
+  const xml = await readFile(manifest, 'utf8');
+  assert.doesNotMatch(xml, /usesCleartextTraffic="true"/);
+  assert.match(xml, /android:usesCleartextTraffic="false"/);
+  for (const permission of ['INTERNET', 'ACCESS_NETWORK_STATE', 'ACCESS_COARSE_LOCATION', 'ACCESS_FINE_LOCATION']) {
+    assert.match(xml, new RegExp(`android:name="android\\.permission\\.${permission}"`));
+  }
+});
+
+test('Android: el manifiesto sin <application> falla explícitamente', async t => {
+  const root = await workspace(t);
+  await mkdir(join(root, 'android/app/src/main'), { recursive: true });
+  await writeFile(join(root, 'android/app/src/main/AndroidManifest.xml'), '<manifest></manifest>');
+  const result = run(scripts.androidLocation, root);
+  assert.notEqual(result.status, 0);
+  assert.match(result.stderr, /application/);
+});
+
+test('Android release: inserta la firma y falla si la plantilla no coincide', async t => {
+  const root = await workspace(t);
+  await mkdir(join(root, 'android/app'), { recursive: true });
+  await writeFile(join(root, 'android/app/build.gradle'), GRADLE_TEMPLATE);
+  let result = run(scripts.androidRelease, root);
+  assert.equal(result.status, 0, result.stderr);
+  let gradle = await readFile(join(root, 'android/app/build.gradle'), 'utf8');
+  assert.match(gradle, /signingConfigs\s*\{/);
+  assert.match(gradle, /signingConfig signingConfigs\.release/);
+  assert.match(gradle, /QuePlan: firma de release/);
+
+  const broken = await workspace(t);
+  await mkdir(join(broken, 'android/app'), { recursive: true });
+  await writeFile(join(broken, 'android/app/build.gradle'), 'android { namespace "x" }\n');
+  result = run(scripts.androidRelease, broken);
+  assert.notEqual(result.status, 0, 'no debe terminar con éxito si no insertó la firma');
+  assert.match(result.stderr, /buildTypes|signingConfig|firma/i);
+});
+
+test('Android release: con claves duplicadas usa la última como Gradle', async t => {
+  const root = await workspace(t);
+  await mkdir(join(root, 'android/app'), { recursive: true });
+  await writeFile(join(root, 'android/app/build.gradle'), GRADLE_TEMPLATE);
+  await writeFile(join(root, 'android/keystore.properties'),
+    'storeFile=keystore.jks\nstorePassword=\nstorePassword=secreto\nkeyAlias=queplan\nkeyPassword=secreto\n');
+  await writeFile(join(root, 'android/keystore.jks'), 'fake');
+  const result = run(scripts.androidRelease, root);
+  assert.equal(result.status, 0, result.stderr);
+});
+
+test('Android release: rechaza propiedades de firma vacías', async t => {
+  const root = await workspace(t);
+  await mkdir(join(root, 'android/app'), { recursive: true });
+  await writeFile(join(root, 'android/app/build.gradle'), GRADLE_TEMPLATE);
+  await writeFile(join(root, 'android/keystore.properties'),
+    'storeFile=keystore.jks\nstorePassword=\nkeyAlias=queplan\nkeyPassword=secreto\n');
+  await writeFile(join(root, 'android/keystore.jks'), 'fake');
+  const result = run(scripts.androidRelease, root);
+  assert.notEqual(result.status, 0);
+  assert.match(result.stderr, /storePassword/);
+});
+
+test('iOS: soporta <string/>, comentarios y conserva descripciones no vacías', async t => {
+  const root = await workspace(t);
+  const plist = join(root, 'ios/App/App/Info.plist');
+  await mkdir(join(root, 'ios/App/App'), { recursive: true });
+  await writeFile(plist, `<?xml version="1.0" encoding="UTF-8"?>
+<plist version="1.0">
+<dict>
+  <key>NSLocationWhenInUseUsageDescription</key>
+  <!-- descripción existente -->
+  <string>Ya configurado</string>
+  <key>NSLocationAlwaysAndWhenInUseUsageDescription</key>
+  <!-- pendiente -->
+  <string/>
+</dict>
+</plist>
+`);
+  const result = run(scripts.iosLocation, root);
+  assert.equal(result.status, 0, result.stderr);
+  const xml = await readFile(plist, 'utf8');
+  assert.match(xml, /<key>NSLocationWhenInUseUsageDescription<\/key>\s*<!-- descripción existente -->\s*<string>Ya configurado<\/string>/);
+  assert.doesNotMatch(xml, /<string\/>/);
+  assert.match(xml, /<key>NSLocationAlwaysAndWhenInUseUsageDescription<\/key>\s*<string>[^<]+<\/string>/);
+  assert.equal((xml.match(/<string/g) ?? []).length, 2, 'no debe dejar un valor <string> huérfano');
+});
+
+test('iOS: rechaza una entrada con formato no soportado sin escribir el plist', async t => {
+  const root = await workspace(t);
+  const plist = join(root, 'ios/App/App/Info.plist');
+  await mkdir(join(root, 'ios/App/App'), { recursive: true });
+  const original = `<?xml version="1.0" encoding="UTF-8"?>
+<plist version="1.0">
+<dict>
+  <key>NSLocationWhenInUseUsageDescription</key>
+  <integer>1</integer>
+</dict>
+</plist>
+`;
+  await writeFile(plist, original);
+  const result = run(scripts.iosLocation, root);
+  assert.notEqual(result.status, 0);
+  assert.match(result.stderr, /no soportada/);
+  assert.equal(await readFile(plist, 'utf8'), original);
+});
+
+test('iOS: un comentario no cruza hacia otra clave al rechazar un valor no soportado', async t => {
+  const root = await workspace(t);
+  const plist = join(root, 'ios/App/App/Info.plist');
+  await mkdir(join(root, 'ios/App/App'), { recursive: true });
+  const original = `<?xml version="1.0" encoding="UTF-8"?>
+<plist version="1.0">
+<dict>
+  <key>NSLocationWhenInUseUsageDescription</key><!-- a --><integer>1</integer><key>CFBundleDisplayName</key><!-- b --><string/>
+</dict>
+</plist>
+`;
+  await writeFile(plist, original);
+  const result = run(scripts.iosLocation, root);
+  assert.notEqual(result.status, 0);
+  assert.match(result.stderr, /no soportada/);
+  assert.equal(await readFile(plist, 'utf8'), original);
+});
+
+test('iOS: completa descripciones vacías y agrega las ausentes', async t => {
+  const root = await workspace(t);
+  const plist = join(root, 'ios/App/App/Info.plist');
+  await mkdir(join(root, 'ios/App/App'), { recursive: true });
+  await writeFile(plist, `<?xml version="1.0" encoding="UTF-8"?>
+<plist version="1.0">
+<dict>
+  <key>NSLocationWhenInUseUsageDescription</key>
+  <string></string>
+</dict>
+</plist>
+`);
+  const result = run(scripts.iosLocation, root);
+  assert.equal(result.status, 0, result.stderr);
+  const xml = await readFile(plist, 'utf8');
+  assert.doesNotMatch(xml, /<key>NSLocationWhenInUseUsageDescription<\/key>\s*<string>\s*<\/string>/);
+  assert.match(xml, /<key>NSLocationWhenInUseUsageDescription<\/key>\s*<string>[^<]+<\/string>/);
+  assert.match(xml, /<key>NSLocationAlwaysAndWhenInUseUsageDescription<\/key>\s*<string>[^<]+<\/string>/);
+});

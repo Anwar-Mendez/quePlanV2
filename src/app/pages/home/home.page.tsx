@@ -8,8 +8,8 @@ import {
   IonSelect,
   IonSelectOption,
 } from '@ionic/react';
-import { chevronDown, locationOutline, moonOutline, refreshOutline, sunnyOutline } from 'ionicons/icons';
-import { useTheme } from '../../hooks/use-theme';
+import { chevronDown, locationOutline, refreshOutline } from 'ionicons/icons';
+import ThemeToggle from '../../components/theme-toggle/theme-toggle';
 import {
   getCatalogImageUrl,
   matchesCatalogText,
@@ -82,7 +82,6 @@ export default function HomePage() {
   const [status, setStatus] = useState<CatalogStatus>('loading');
   const [error, setError] = useState<string | null>(null);
   const [retryKey, setRetryKey] = useState(0);
-  const { isDark, toggleTheme } = useTheme();
 
   useEffect(() => {
     const controller = new AbortController();
@@ -168,18 +167,11 @@ export default function HomePage() {
               <span className={styles.brandName}>QuePlan!</span>
             </div>
             <div className={styles.headerActions}>
-              <button type="button" className={styles.location}>
+              <span className={styles.location}>
                 <IonIcon icon={locationOutline} className={styles.locationIcon} aria-hidden="true" />
                 {CITY}, Q. Roo
-              </button>
-              <button
-                type="button"
-                className={styles.themeToggle}
-                onClick={toggleTheme}
-                aria-label={isDark ? 'Activar modo claro' : 'Activar modo oscuro'}
-              >
-                <IonIcon icon={isDark ? sunnyOutline : moonOutline} aria-hidden="true" />
-              </button>
+              </span>
+              <ThemeToggle />
             </div>
           </header>
 

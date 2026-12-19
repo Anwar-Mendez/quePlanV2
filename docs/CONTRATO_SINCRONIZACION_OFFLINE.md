@@ -13,7 +13,7 @@ Esta es sincronización de una solicitud y su resultado, no replicación de una 
 - POST `/functions/v1/buscar-lugares-hibrido`, HTTPS, cabeceras `apikey: <publishable key>` y `Content-Type: application/json`.
 - Cliente: `src/app/services/hybrid-search.service.ts` (searchHybrid). Variables `VITE_SUPABASE_URL` y `VITE_SUPABASE_PUBLISHABLE_KEY`; nunca service_role en la app.
 - Cuerpo de hasta 4096 bytes. Construir por allowlist (no propagar todo el objeto de cola).
-- Para el flujo de plan, enviar `limit: 3` y `rankingVersion: 2` (el servicio existente los añade si se invoca searchHybrid(filters, 3, signal)).
+- Para el flujo de la cola offline, enviar `limit: 3` y `rankingVersion: 2` (el servicio existente los añade si se invoca searchHybrid(filters, 3, signal)). La pantalla Plan en línea consulta con `limit: 50` para poder reordenar localmente por cercanía sin repetir la consulta; la cola conserva `limit: 3`.
 - Campos estructurados: audience (residente/turista; visitante en la UI se traduce a turista), company (pareja/amigos/solo/familia), intention (comer-conversar/relajarse/crear-aprender/explorar), category opcional (cafeterias/restaurantes/playas/experiencias-creativas/naturaleza-aventura), minBudget/maxBudget opcionales, enteros de 0 a 2147483647 MXN por persona, mínimo <= máximo. Omitir campos sin valor; conservar 0.
 - El endpoint admite query opcional de hasta 300 caracteres, pero no persistir texto libre para reenvío offline. Si se necesita una búsqueda textual, solicitarla nuevamente al usuario en línea.
 - No enviar requestId, timestamps, estado, GPS, embedding, zona ni otros campos: el servidor rechaza claves fuera de su allowlist. Zona no está implementada como filtro duro del backend actual; no prometer que se respeta. No ampliar silenciosamente filtros en reenvío; si se solicita una zona aún no soportada, mostrarlo como limitación o resolverla antes de habilitar esa opción.
@@ -32,7 +32,7 @@ Ejemplo de solicitud guardable:
 }
 ```
 
-Respuesta HTTP 200: `modo` (hibrido/catalogo/vacio), `motivo_fallback` (string o null), `version_ranking: 2`, `resultados` (0–3 IDs únicos y datos de CatalogPlace, similitud, score, razones). Ver [BUSQUEDA_HIBRIDA.md](BUSQUEDA_HIBRIDA.md). Un 200 vacío o fallback válido también finaliza la solicitud; no reintentar para forzar resultados. No presentar fallback como IA vectorial ni inventar candidatos. Las razones deben provenir de la respuesta.
+Respuesta HTTP 200 para la cola offline (`limit: 3`): `modo` (hibrido/catalogo/vacio), `motivo_fallback` (string o null), `version_ranking: 2`, `resultados` (0–3 IDs únicos y datos de CatalogPlace, similitud, score, razones). La pantalla Plan en línea solicita `limit: 50`, recibe hasta 50 resultados y muestra 3 tras reordenar localmente; ese límite mayor no se persiste en la cola. Ver [BUSQUEDA_HIBRIDA.md](BUSQUEDA_HIBRIDA.md). Un 200 vacío o fallback válido también finaliza la solicitud; no reintentar para forzar resultados. No presentar fallback como IA vectorial ni inventar candidatos. Las razones deben provenir de la respuesta.
 
 ## 3. Contrato local v1
 
@@ -41,6 +41,7 @@ Preferences guarda un documento con `version: 1`, `requests` y `results`. Cada e
 ```ts
 type PendingPlanV1 = {
   requestId: string; // UUID local, nunca se transmite
+  sequence: number; // orden local para resolver carreras entre pestañas
   filters: {
     audience: 'residente' | 'turista';
     company: 'pareja' | 'amigos' | 'solo' | 'familia';
@@ -54,13 +55,18 @@ type PendingPlanV1 = {
   attempts: number;
   nextAttemptAt: number;
   status: 'pending' | 'sending' | 'failed';
+  attemptId?: string; // identifica el intento en curso
+  leaseExpiresAt?: number; // vencimiento del intento (90 s)
+  error?: string;
 };
 ```
+
+El documento guarda además `nextSequence`, `results` (hasta 10 resultados por 24 h) y `dismissed` (IDs descartados para no resucitar un resultado antiguo). Actualización de diciembre de 2026: la coordinación entre pestañas se hace con Web Locks o, como respaldo, un lease de 30 s en IndexedDB; cada envío tiene `attemptId` y `leaseExpiresAt`, y el resultado se guarda en disco antes de despachar el siguiente. El lease de IndexedDB es *best-effort*: `assertOwner` comprueba la propiedad antes de escribir, pero queda una ventana TOCTOU mínima entre esa comprobación y el guardado en Preferences que la API no permite cerrar atómicamente.
 
 - Guardar primero y esperar confirmación de Preferences antes de indicar que se registró la petición. La caché de catálogo/fichas es independiente y se identifica como datos previos; no implica disponibilidad de las imágenes sin red.
 - Validar nuevamente los valores y la versión al leer; descartar registros corruptos o vencidos con aviso. Propuesta: TTL 24 h, máximo 10 solicitudes pendientes y 5 intentos automáticos por solicitud. No guardar respuestas indefinidamente.
 - Deduplicar la misma solicitud pendiente por campos normalizados en orden fijo (no por orden de propiedades JSON), conservando su requestId; distintas solicitudes conservan IDs distintos. Permitir una nueva búsqueda explícita una vez terminada la anterior.
-- Un único procesador serializado, con exclusión mutua entre arranque, evento de reconexión y botón de reintento. No lanzar una petición en cada evento si ya hay una en curso. Persistir estado e intentos; al reiniciar, recuperar un sending interrumpido como pending sin olvidar intentos.
+- Un único procesador por pestaña, con exclusión mutua entre pestañas para las transiciones de estado (lectura, `take`, guardado del resultado), arranque, evento de reconexión y botón de reintento. El bloqueo se libera antes de `deliver()`, así que el orden de envío solo está garantizado dentro de cada pestaña: dos pestañas pueden enviar solicitudes pendientes distintas a la vez y completarlas en orden distinto. No lanzar una petición en cada evento si ya hay una en curso. Persistir estado e intentos; al reiniciar, recuperar un sending interrumpido como pending sin olvidar intentos, salvo que otra pestaña conserve un lease vigente.
 - En reconexión, comprobar conexión y vencimiento, llamar al servicio real con AbortSignal y timeout (p. ej. 60 s), aceptar solo respuesta válida V2 y asociarla al requestId local. Persistir/remover la entrada al completar; actualizar UI solo si corresponde al contexto visible. Los resultados pueden cambiar entre intentos porque el catálogo es actual.
 - No se garantiza ejecución remota exactamente una vez si se pierde la respuesta después de que el servidor procesa el POST. Repetir no duplica registros de negocio porque no hay escrituras de ese tipo; puede consumir cuota otra vez. No fingir idempotencia HTTP ni enviar cabeceras/IDs que el backend no soporta.
 
@@ -193,4 +199,4 @@ En **¿Qué plan? → Solicitar plan**, la app guarda los filtros estructurados 
 
 Inicio conserva hasta diez consultas por categoría y presupuesto. Las fichas se guardan por UUID al abrirlas, hasta cincuenta. Tras un error de conexión se indica la fecha de la copia disponible. Las fotos y las teselas de OpenStreetMap requieren conectividad si el navegador no las tiene. El procesador funciona mientras la app está en ejecución y recupera las solicitudes al abrirla de nuevo.
 
-Para repetir la verificación de la cola ejecuta `node --test scripts/offline-plan-smoke.mjs`. Con Preview configurado y Playwright instalado, ejecuta `node scripts/offline-plan-ui-smoke.mjs` y `node --test scripts/home-smoke.mjs`. Los escenarios simulan desconexión y respuestas HTTP. La instalación y las pruebas físicas Android continúan a cargo de QA.
+Para repetir la verificación de la cola ejecuta `node --test scripts/offline-plan-smoke.mjs`. Con Preview configurado y Playwright instalado, ejecuta `node scripts/offline-plan-ui-smoke.mjs` y `node --test scripts/home-smoke.mjs`. Los escenarios simulan desconexión y respuestas HTTP. Plan en línea también reordena por cercanía en el dispositivo sin volver a consultar la búsqueda híbrida; descartar una solicitud fallida mantiene visible el último resultado válido del mismo contexto. La instalación y las pruebas físicas Android continúan a cargo de QA.

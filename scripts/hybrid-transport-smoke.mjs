@@ -24,6 +24,13 @@ assert.deepEqual(await call(async (url, init) => {
   assert.deepEqual(JSON.parse(init.body), { ...filters, limit: 3, rankingVersion: 2 });
   return Response.json(response);
 }), response);
+// El cuerpo se construye por allowlist: propiedades ajenas al contrato no viajan.
+assert.deepEqual(await requestHybrid('https://example.invalid', 'public-test',
+  { ...filters, query: undefined, requestId: 'local', extra: 'no-permitido' }, 3, undefined,
+  async (_, init) => {
+    assert.deepEqual(JSON.parse(init.body), { ...filters, limit: 3, rankingVersion: 2 });
+    return Response.json(response);
+  }), response);
 for (const status of [400, 401, 403, 404, 405, 413, 408, 429, 500, 503]) {
   await reject(call(async () => Response.json({}, { status, headers: { 'Retry-After': '60' } })),
     { kind: 'http', status, retryAfterMs: 60000, retryable: status === 408 || status === 429 || status >= 500 });
@@ -37,6 +44,18 @@ const controller = new AbortController();
 controller.abort();
 await reject(call(async (_, init) => { init.signal.throwIfAborted(); }, controller.signal),
   { kind: 'aborted', retryable: false });
+const lateAbort = new AbortController();
+await reject(requestHybrid('https://example.invalid', 'public-test', filters, 3, lateAbort.signal,
+  async () => {
+    lateAbort.abort();
+    return Response.json(response);
+  }), { kind: 'aborted', retryable: false });
+const lateTimeout = new AbortController();
+await reject(requestHybrid('https://example.invalid', 'public-test', filters, 3, lateTimeout.signal,
+  async () => {
+    lateTimeout.abort(new DOMException('timeout', 'TimeoutError'));
+    return Response.json(response);
+  }), { kind: 'timeout', retryable: true });
 await reject(call(async () => { throw new DOMException('timeout', 'TimeoutError'); }),
   { kind: 'timeout', retryable: true });
 await reject(requestHybrid('', 'public-test', filters, 3, undefined, async () => { throw Error('No debe llamar a fetch'); }),

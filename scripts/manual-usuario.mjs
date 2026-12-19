@@ -8,7 +8,8 @@ const version = execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' })
 const root = process.env.PREVIEW_URL ?? 'http://127.0.0.1:4173';
 await mkdir(out + '/figuras', { recursive: true });
 await mkdir('artifacts', { recursive: true });
-const browser = await chromium.launch();
+const executablePath = process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE;
+const browser = await chromium.launch(executablePath ? { executablePath } : {});
 try {
   const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
   await page.goto(root + '/explore');

@@ -2,6 +2,7 @@ import type { CatalogFilters } from './catalog.service';
 import { HybridSearchError, type HybridResult } from './hybrid-search.service';
 import { OfflinePlanLockLostError } from './offline-plan-lock';
 import { ATTEMPT_LEASE_MS, MAX_ATTEMPTS, MAX_REQUESTS, PLAN_TTL, normalizePlan, restorePlans, type PendingPlan, type PlanResult, type StoredPlans } from './offline-plan-state';
+import { createUuid } from './uuid';
 
 interface QueueDependencies {
   load(): Promise<string | null>;
@@ -155,7 +156,7 @@ export class OfflinePlanQueue {
       if (existing) return existing.requestId;
       if (this.state.requests.length >= MAX_REQUESTS) throw new Error('La cola está llena. Revisa las solicitudes pendientes.');
       const sequence = this.state.nextSequence + 1;
-      const request: PendingPlan = { requestId: crypto.randomUUID(), sequence, createdAt: Date.now(), nextAttemptAt: Date.now(),
+      const request: PendingPlan = { requestId: createUuid(), sequence, createdAt: Date.now(), nextAttemptAt: Date.now(),
         attempts: 0, filters, status: 'pending' };
       await this.commit({ ...this.state, nextSequence: sequence, requests: [...this.state.requests, request] });
       return request.requestId;
@@ -190,7 +191,7 @@ export class OfflinePlanQueue {
     const pending = this.connected && this.state.requests.find(r => r.status === 'pending' && r.nextAttemptAt <= Date.now());
     if (!pending) return null;
     const sending: ActiveAttempt = { ...pending, status: 'sending', attempts: pending.attempts + 1, error: undefined,
-      attemptId: crypto.randomUUID(), leaseExpiresAt: Date.now() + ATTEMPT_LEASE_MS };
+      attemptId: createUuid(), leaseExpiresAt: Date.now() + ATTEMPT_LEASE_MS };
     await this.replace(sending);
     return sending;
   }

@@ -120,6 +120,9 @@ export async function searchCatalog(
   }
 
   const data: unknown = await response.json();
+  if (signal?.aborted) {
+    throw signal.reason ?? new DOMException('Búsqueda cancelada.', 'AbortError');
+  }
   if (!isCatalogList(data)) {
     throw new Error('Supabase devolvió una respuesta inesperada.');
   }
