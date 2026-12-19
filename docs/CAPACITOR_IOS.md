@@ -45,8 +45,13 @@ Si `ios/` ya existe, usar `npm run ios:sync` en lugar de `ios:init`.
 
 Después de `cap sync ios`, el script
 `scripts/configure-ios-location.mjs` revisa `ios/App/App/Info.plist`
-y agrega cuando faltan las claves requeridas por
-`@capacitor/geolocation`:
+y agrega las claves requeridas por `@capacitor/geolocation` cuando faltan.
+También reemplaza entradas con valor vacío (`<string/>`) por la descripción de
+QuéPlan!, pero conserva las descripciones no vacías que ya existan. Si una
+clave aparece sin un `<string>` reconocible, el script falla en lugar de dejar
+el plist inválido.
+
+Claves requeridas:
 
 - `NSLocationWhenInUseUsageDescription`
 - `NSLocationAlwaysAndWhenInUseUsageDescription`

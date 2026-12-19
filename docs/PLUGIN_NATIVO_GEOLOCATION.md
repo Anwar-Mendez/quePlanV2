@@ -12,8 +12,10 @@ solo cuando el usuario pulsa un control de ubicación.
 - En `/test` se solicita ubicación aproximada (`precise = false`); Mapa pide
   ubicación precisa (`precise = true`) para centrar la vista y Plan usa la lectura
   para ordenar candidatos en el dispositivo. En web, el navegador gestiona el
-  permiso al pedir la posición. La consulta de posición tiene un límite de
-  30 segundos.
+  permiso al pedir la posición. Cada intento de lectura tiene un límite de
+  30 segundos; si la lectura precisa se agota por falta de señal o de tiempo,
+  se hace un intento adicional de ubicación aproximada, así que una acción
+  completa puede tardar hasta 60 segundos antes de mostrar el error.
 - El catálogo funciona con o sin permiso y mantiene sus filtros disponibles.
   «Elegir zona en el mapa» permite centrar el mapa en Cancún, Playa del Carmen,
   Tulum o Chetumal. Esta elección cambia el área visible del mapa.

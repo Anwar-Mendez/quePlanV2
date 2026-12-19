@@ -171,7 +171,7 @@ export default function HomePage() {
                 <IonIcon icon={locationOutline} className={styles.locationIcon} aria-hidden="true" />
                 {CITY}, Q. Roo
               </span>
-              <ThemeToggle />
+              <ThemeToggle className={styles.themeToggle} />
             </div>
           </header>
 
