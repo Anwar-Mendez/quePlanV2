@@ -104,6 +104,29 @@ test('Android release: con claves duplicadas usa la última como Gradle', async 
   assert.equal(result.status, 0, result.stderr);
 });
 
+test('Android release: acepta claves duplicadas con sangría si la última tiene valor', async t => {
+  const root = await workspace(t);
+  await mkdir(join(root, 'android/app'), { recursive: true });
+  await writeFile(join(root, 'android/app/build.gradle'), GRADLE_TEMPLATE);
+  await writeFile(join(root, 'android/keystore.properties'),
+    'storeFile=keystore.jks\n  storePassword=\n\tstorePassword=secreto\nkeyAlias=queplan\nkeyPassword=secreto\n');
+  await writeFile(join(root, 'android/keystore.jks'), 'fake');
+  const result = run(scripts.androidRelease, root);
+  assert.equal(result.status, 0, result.stderr);
+});
+
+test('Android release: rechaza si la última clave duplicada queda vacía', async t => {
+  const root = await workspace(t);
+  await mkdir(join(root, 'android/app'), { recursive: true });
+  await writeFile(join(root, 'android/app/build.gradle'), GRADLE_TEMPLATE);
+  await writeFile(join(root, 'android/keystore.properties'),
+    'storeFile=keystore.jks\nstorePassword=secreto\n  storePassword=\nkeyAlias=queplan\nkeyPassword=secreto\n');
+  await writeFile(join(root, 'android/keystore.jks'), 'fake');
+  const result = run(scripts.androidRelease, root);
+  assert.notEqual(result.status, 0);
+  assert.match(result.stderr, /storePassword/);
+});
+
 test('Android release: rechaza propiedades de firma vacías', async t => {
   const root = await workspace(t);
   await mkdir(join(root, 'android/app'), { recursive: true });
