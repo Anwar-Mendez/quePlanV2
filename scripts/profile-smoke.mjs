@@ -97,6 +97,19 @@ test('Las ideas rellenan el texto sin repetirse y Limpiar borra filtros y texto'
   assert.deepEqual(await stored(page), {}, 'Limpiar debe borrar también las preferencias guardadas');
 });
 
+test('Limpiar sigue disponible si vaciar el texto deja preferencias guardadas', async t => {
+  const { page } = await openProfile(t, {
+    storage: { [PREFERENCES_KEY]: JSON.stringify({ query: 'playa al atardecer' }) },
+  });
+  assert.equal(await queryInput(page).inputValue(), 'playa al atardecer');
+  await queryInput(page).fill('');
+  await page.getByText('Sin filtros: todo el catálogo').waitFor();
+  assert.equal(await clearButton(page).evaluate(element => element.disabled), false);
+  await clearButton(page).click();
+  assert.deepEqual(await stored(page), {});
+  assert.equal(await clearButton(page).evaluate(element => element.disabled), true);
+});
+
 test('Si el almacenamiento rechaza el borrado, Limpiar no presenta el formulario como limpio', async t => {
   const { page } = await openProfile(t);
   await option(page, 'Pareja').click();

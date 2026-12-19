@@ -76,12 +76,17 @@ export default function MyProfilePage() {
   const [filters, setFilters] = useState<Filters>({});
   const [query, setQuery] = useState('');
   const [storageError, setStorageError] = useState('');
+  const [hasSavedPreferences, setHasSavedPreferences] = useState(false);
 
   // Ionic cachea la página: se recargan las preferencias guardadas cada vez que se entra.
   useIonViewWillEnter(() => {
-    const { query: savedQuery, ...savedFilters } = loadPlanPreferences() ?? {};
+    const saved = loadPlanPreferences();
+    const { query: savedQuery, ...savedFilters } = saved ?? {};
     setFilters(savedFilters);
     setQuery(savedQuery ?? '');
+    setHasSavedPreferences(
+      saved !== null && (countPlanFilters(saved) > 0 || normalizePlanQuery(saved.query) !== undefined),
+    );
     setStorageError('');
   });
 
@@ -111,6 +116,7 @@ export default function MyProfilePage() {
     setStorageError('');
     setFilters({});
     setQuery('');
+    setHasSavedPreferences(false);
   }
 
   function discoverPlan() {
@@ -119,6 +125,7 @@ export default function MyProfilePage() {
       return;
     }
     setStorageError('');
+    setHasSavedPreferences(hasSelection);
     router.push('/plan', 'forward');
   }
 
@@ -240,7 +247,7 @@ export default function MyProfilePage() {
               fill="clear"
               size="small"
               className={styles.clear}
-              disabled={!hasSelection}
+              disabled={!hasSelection && !hasSavedPreferences}
               onClick={clearAll}
             >
               Limpiar

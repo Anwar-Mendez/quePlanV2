@@ -93,6 +93,17 @@ test('Android release: inserta la firma y falla si la plantilla no coincide', as
   assert.match(result.stderr, /buildTypes|signingConfig|firma/i);
 });
 
+test('Android release: con claves duplicadas usa la última como Gradle', async t => {
+  const root = await workspace(t);
+  await mkdir(join(root, 'android/app'), { recursive: true });
+  await writeFile(join(root, 'android/app/build.gradle'), GRADLE_TEMPLATE);
+  await writeFile(join(root, 'android/keystore.properties'),
+    'storeFile=keystore.jks\nstorePassword=\nstorePassword=secreto\nkeyAlias=queplan\nkeyPassword=secreto\n');
+  await writeFile(join(root, 'android/keystore.jks'), 'fake');
+  const result = run(scripts.androidRelease, root);
+  assert.equal(result.status, 0, result.stderr);
+});
+
 test('Android release: rechaza propiedades de firma vacías', async t => {
   const root = await workspace(t);
   await mkdir(join(root, 'android/app'), { recursive: true });
@@ -139,6 +150,24 @@ test('iOS: rechaza una entrada con formato no soportado sin escribir el plist', 
 <dict>
   <key>NSLocationWhenInUseUsageDescription</key>
   <integer>1</integer>
+</dict>
+</plist>
+`;
+  await writeFile(plist, original);
+  const result = run(scripts.iosLocation, root);
+  assert.notEqual(result.status, 0);
+  assert.match(result.stderr, /no soportada/);
+  assert.equal(await readFile(plist, 'utf8'), original);
+});
+
+test('iOS: un comentario no cruza hacia otra clave al rechazar un valor no soportado', async t => {
+  const root = await workspace(t);
+  const plist = join(root, 'ios/App/App/Info.plist');
+  await mkdir(join(root, 'ios/App/App'), { recursive: true });
+  const original = `<?xml version="1.0" encoding="UTF-8"?>
+<plist version="1.0">
+<dict>
+  <key>NSLocationWhenInUseUsageDescription</key><!-- a --><integer>1</integer><key>CFBundleDisplayName</key><!-- b --><string/>
 </dict>
 </plist>
 `;

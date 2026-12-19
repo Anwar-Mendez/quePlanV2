@@ -311,6 +311,14 @@ test('Sorpréndeme no muestra una recomendación cuando no hay candidatos fuera 
   assert.equal(await surpriseName(page).count(), 0);
 });
 
+test('Sorpréndeme desactiva «Sorpréndeme otra vez» si no hay otra alternativa fuera de recomendaciones', async t => {
+  const { page, errors } = await openPlan(t, { onlyPlaces: 4 });
+  await page.getByText('3 recomendación(es) según tu contexto').waitFor();
+  assert.equal(await surpriseName(page).textContent(), 'Lugar 4');
+  assert.equal(await page.getByRole('button', { name: 'Sorpréndeme otra vez' }).isDisabled(), true);
+  assert.deepEqual(errors, []);
+});
+
 test('Si falla V2, Sorpréndeme usa los candidatos híbridos fuera de las recomendaciones', async t => {
   const { page } = await openPlan(t, { failCatalog: true });
   await page.getByText('3 recomendación(es) según tu contexto').waitFor();

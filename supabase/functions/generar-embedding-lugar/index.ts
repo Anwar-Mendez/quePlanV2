@@ -30,7 +30,13 @@ async function db(path: string, body?: unknown, method = "POST", prefer = "") {
   // HTTP queda aparte solo para el log interno.
   if (!response.ok) throw new DatabaseError(response.status);
   const text = await response.text();
-  return text.trim() ? JSON.parse(text) : null;
+  if (!text.trim()) return null;
+  try {
+    return JSON.parse(text);
+  } catch {
+    // No propagar el cuerpo de la respuesta dentro del mensaje de la excepción.
+    throw new Error("invalid_response");
+  }
 }
 async function sha(value: string) {
   const bytes = await crypto.subtle.digest(
@@ -119,9 +125,6 @@ Deno.serve(async (req: Request) => {
     return json(200, { status: "completado", dimension });
   } catch (err) {
     const msg = err instanceof Error ? err.message : "";
-    const detail = err instanceof DatabaseError
-      ? `database_${err.status}`
-      : msg;
     const allowed = [
       "configuration",
       "database",
@@ -131,6 +134,10 @@ Deno.serve(async (req: Request) => {
       "inference",
     ];
     const error = allowed.includes(msg) ? msg : "processing";
+    // Solo categorías acotadas: nunca se registra el texto crudo de una excepción.
+    const diagnostic = err instanceof DatabaseError
+      ? `database_${err.status}`
+      : error;
     if (job) {
       try {
         await db(
@@ -150,7 +157,7 @@ Deno.serve(async (req: Request) => {
       "embedding job failed",
       job?.id ?? "unclaimed",
       error,
-      error === detail ? "" : detail.slice(0, 80),
+      diagnostic === error ? "" : diagnostic,
     );
     return json(500, { error });
   }

@@ -13,8 +13,9 @@ let changed = false;
 for (const key of keys) {
   const entry = `<key>${key}</key>\n\t<string>${usage}</string>`;
   // Cubre <string>...</string>, <string/>, y comentarios/espacios entre la clave y el valor.
+  // El comentario se ancla a su primer `-->` para no tragarse claves posteriores al retroceder.
   const existing = new RegExp(
-    `<key>${key}</key>(?:\\s|<!--[\\s\\S]*?-->)*<string(?:\\s*/>|>([\\s\\S]*?)<\\/string>)`,
+    `<key>${key}</key>(?:\\s|<!--(?:(?!-->)[\\s\\S])*?-->)*<string(?:\\s*/>|>([\\s\\S]*?)<\\/string>)`,
   );
   const match = plist.match(existing);
   if (match) {

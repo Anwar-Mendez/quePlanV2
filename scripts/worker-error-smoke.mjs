@@ -33,6 +33,20 @@ test('el worker persiste el error de base como database y registra el estado HTT
   assert.ok(!logs.some((args) => JSON.stringify(args).includes('detalle interno')), 'no debe registrar el cuerpo de la respuesta');
 });
 
+test('el worker no registra un cuerpo no JSON como detalle de excepción', async (t) => {
+  const logs = [];
+  t.mock.method(console, 'error', (...args) => { logs.push(args); });
+  t.mock.method(globalThis, 'fetch', async () => new Response('secreto-interno', { status: 200 }));
+  const request = new Request('https://proyecto.supabase.co/functions/v1/generar-embedding-lugar', {
+    method: 'POST',
+    headers: { 'x-job-token': 'a'.repeat(64) },
+  });
+  const response = await handler(request);
+  assert.equal(response.status, 500);
+  assert.deepEqual(await response.json(), { error: 'processing' });
+  assert.ok(!logs.some((args) => JSON.stringify(args).includes('secreto-interno')));
+});
+
 test('el worker rechaza tokens con formato inválido sin consultar la base', async (t) => {
   const fetchMock = t.mock.method(globalThis, 'fetch', async () => { throw new Error('No debe llamar'); });
   const request = new Request('https://proyecto.supabase.co/functions/v1/generar-embedding-lugar', {

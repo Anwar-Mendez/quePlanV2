@@ -67,7 +67,9 @@ if (hasKeystore) {
   const required = ['storeFile', 'storePassword', 'keyAlias', 'keyPassword'];
   const values = Object.fromEntries(required.map(key => {
     // Solo espacios/tabulaciones: `\s*` consumiría el salto de línea y leería la clave siguiente.
-    const value = properties.match(new RegExp(`^${key}[ \\t]*=[ \\t]*(.*)$`, 'm'))?.[1]?.trim();
+    // Gradle (`Properties.load`) se queda con la última aparición de una clave duplicada.
+    const matches = [...properties.matchAll(new RegExp(`^${key}[ \\t]*=[ \\t]*(.*)$`, 'gm'))];
+    const value = matches.at(-1)?.[1]?.trim();
     return [key, value];
   }));
   const missing = required.filter(key => !values[key]);

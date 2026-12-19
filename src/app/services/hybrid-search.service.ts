@@ -131,7 +131,7 @@ export async function requestHybrid(
     if (signal?.aborted || !(error instanceof SyntaxError)) throw transportError(error, signal);
     throw new HybridSearchError('Respuesta inesperada del recomendador.', 'response', response.status);
   }
-  if (signal?.aborted) throw new HybridSearchError('Búsqueda cancelada.', 'aborted');
+  if (signal?.aborted) throw transportError(signal.reason, signal);
   if (!isHybridResult(data, limit)) {
     throw new HybridSearchError('Respuesta inesperada del recomendador.', 'response', response.status);
   }

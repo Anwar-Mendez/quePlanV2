@@ -124,13 +124,17 @@ export default function WhatPlanPage() {
     [data, recommendedIds, excludedSurpriseId],
   );
   const surpriseCard = useMemo(() => (surprise ? toCatalogCardPlace(surprise) : null), [surprise]);
+  // Sin otra alternativa fuera de recomendaciones no se ofrece «Sorpréndeme otra vez».
+  const nextSurprise = useMemo(
+    () => (data && surprise ? pickSurprisePlace(data.pool, recommendedIds, surprise.id) : null),
+    [data, recommendedIds, surprise],
+  );
 
   const openPlace = (place: SurprisePlace) => router.push(`/places/${place.id}`, 'forward');
   const editPreferences = () => router.push('/profile', 'forward');
   const shuffleSurprise = () => {
-    if (!data || !surprise) return;
-    const next = pickSurprisePlace(data.pool, recommendedIds, surprise.id);
-    if (next) setExcludedSurpriseId(surprise.id);
+    if (!surprise || !nextSurprise) return;
+    setExcludedSurpriseId(surprise.id);
   };
 
   const filterLabels = preferences ? describePlanFilters(preferences) : [];
@@ -189,6 +193,7 @@ export default function WhatPlanPage() {
                 reason={buildSurpriseReason(preferences)}
                 onViewPlace={openPlace}
                 onShuffle={shuffleSurprise}
+                canShuffle={Boolean(nextSurprise)}
               />
             )}
 

@@ -14,11 +14,13 @@ interface SurpriseCardProps {
   reason: string;
   onViewPlace: (place: SurprisePlace) => void;
   onShuffle: () => void;
+  /** Si no hay otra alternativa fuera de recomendaciones, desactiva el botón. */
+  canShuffle?: boolean;
   className?: string;
 }
 
 /** Sección "¡Sorpréndeme!": propone un lugar inesperado. Solo presentación; la elección llega por props. */
-export default function SurpriseCard({ place, reason, onViewPlace, onShuffle, className }: SurpriseCardProps) {
+export default function SurpriseCard({ place, reason, onViewPlace, onShuffle, canShuffle = true, className }: SurpriseCardProps) {
   const viewPlace = () => onViewPlace(place);
   const handleKeyDown = (event: KeyboardEvent) => {
     if (event.key === 'Enter' || event.key === ' ') {
@@ -57,7 +59,7 @@ export default function SurpriseCard({ place, reason, onViewPlace, onShuffle, cl
         Ver el lugar
         <IonIcon icon={arrowForward} slot="end" aria-hidden="true" />
       </IonButton>
-      <IonButton expand="block" className={styles.secondary} onClick={onShuffle}>
+      <IonButton expand="block" className={styles.secondary} onClick={onShuffle} disabled={!canShuffle}>
         Sorpréndeme otra vez
         <IonIcon icon={refreshOutline} slot="end" aria-hidden="true" />
       </IonButton>

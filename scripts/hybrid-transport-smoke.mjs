@@ -50,6 +50,12 @@ await reject(requestHybrid('https://example.invalid', 'public-test', filters, 3,
     lateAbort.abort();
     return Response.json(response);
   }), { kind: 'aborted', retryable: false });
+const lateTimeout = new AbortController();
+await reject(requestHybrid('https://example.invalid', 'public-test', filters, 3, lateTimeout.signal,
+  async () => {
+    lateTimeout.abort(new DOMException('timeout', 'TimeoutError'));
+    return Response.json(response);
+  }), { kind: 'timeout', retryable: true });
 await reject(call(async () => { throw new DOMException('timeout', 'TimeoutError'); }),
   { kind: 'timeout', retryable: true });
 await reject(requestHybrid('', 'public-test', filters, 3, undefined, async () => { throw Error('No debe llamar a fetch'); }),
