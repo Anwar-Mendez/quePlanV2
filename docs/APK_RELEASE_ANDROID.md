@@ -106,11 +106,12 @@ incluso vacía: se valida el valor que Vite empaquetaría, no el texto crudo de 
 
 Después de sincronizar, el script de firma compara `dist/queplan-build-env.json` y
 `android/app/src/main/assets/public/queplan-build-env.json` con el entorno actual.
-Si el entorno o el build cambió después de `android:sync`, la preparación se detiene
-en vez de aprobar assets anteriores. Ante ese error, o después de corregir `.env`,
-repite `npm run android:release:prepare` completo; no uses el script de firma por
-separado para validar una sincronización anterior. Por último añade la firma
-condicional a `android/app/build.gradle`.
+Si la URL o la clave publicable efectivas cambian después de `android:sync`, la
+preparación se detiene en vez de aprobar assets anteriores. La comparación no detecta
+cambios de código que conservan esos dos valores; después de cualquier cambio de
+código o entorno, repite `npm run android:release:prepare` completo. No uses el script
+de firma por separado para validar una sincronización anterior. Por último añade la
+firma condicional a `android/app/build.gradle`.
 
 Rutas del artefacto:
 

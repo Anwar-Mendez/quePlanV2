@@ -9,23 +9,10 @@ import {
 } from './connectivity.service';
 import type { CatalogFilters } from './catalog.service';
 
-const key = 'queplan.offline-plans.v2';
-const legacyKey = 'queplan.offline-plans.v1';
-
-// El handoff se versiona por clave: un lector v1 no debe recibir el documento nuevo
-// en su misma clave, porque lo normalizaría sin los campos nuevos y lo reescribiría.
-async function load() {
-  const current = await Preferences.get({ key });
-  if (current.value !== null) return current.value;
-  const legacy = await Preferences.get({ key: legacyKey });
-  if (legacy.value === null) return null;
-  await Preferences.set({ key, value: legacy.value });
-  await Preferences.remove({ key: legacyKey });
-  return legacy.value;
-}
-
+// Un único documento compatible evita dividir el trabajo entre pestañas o versiones.
+const key = 'queplan.offline-plans.v1';
 const queue = new OfflinePlanQueue({
-  load,
+  load: async () => (await Preferences.get({ key })).value,
   save: value => Preferences.set({ key, value }),
   send: (filters, signal) => searchHybrid(filters, 3, signal),
   runExclusive: withOfflinePlanLock,

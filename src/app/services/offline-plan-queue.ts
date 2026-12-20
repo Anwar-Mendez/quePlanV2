@@ -1,7 +1,7 @@
 import type { CatalogFilters } from './catalog.service';
 import { HybridSearchError, type HybridResult } from './hybrid-search.service';
 import { OfflinePlanLockLostError } from './offline-plan-lock';
-import { ATTEMPT_LEASE_MS, MAX_ATTEMPTS, MAX_DISMISSED, MAX_REQUESTS, PLAN_TTL, normalizePlan, restorePlans, type PendingPlan, type PlanResult, type StoredPlans } from './offline-plan-state';
+import { ATTEMPT_LEASE_MS, MAX_ATTEMPTS, MAX_REQUESTS, PLAN_TTL, normalizePlan, restorePlans, type PendingPlan, type PlanResult, type StoredPlans } from './offline-plan-state';
 import { createUuid } from './uuid';
 
 interface QueueDependencies {
@@ -116,7 +116,7 @@ export class OfflinePlanQueue {
       try {
         await this.refresh();
         const now = Date.now();
-        const requests = this.state.requests.filter(r => (r.dismissedAt ?? r.createdAt) + PLAN_TTL > now);
+        const requests = this.state.requests.filter(r => r.createdAt + PLAN_TTL > now);
         const results = this.state.results.filter(r => r.createdAt + PLAN_TTL > now);
         if (requests.length !== this.state.requests.length || results.length !== this.state.results.length) {
           this.notice = 'Los datos de planes de hace más de 24 horas caducaron.';
@@ -159,29 +159,22 @@ export class OfflinePlanQueue {
       let requests = this.state.requests;
       let dismissed = (this.state.dismissed ?? [])
         .filter(entry => entry.dismissedAt + PLAN_TTL > now);
-      // Las filas con descarte en sitio están inertes: no se envían ni ocupan cupo.
-      const active = requests.filter(r => r.dismissedAt === undefined);
-      if (active.length >= MAX_REQUESTS) {
+      if (requests.length >= MAX_REQUESTS) {
         // Una solicitud fallida ya no se enviará: libera su cupo antes de rechazar
         // una nueva, en vez de dejar la cola bloqueada hasta que caduque. Solo se
         // expulsa una fallida sin intento en vuelo: si conserva leaseExpiresAt, otra
         // pestaña puede tener ya su resultado y expulsarla perdería esa respuesta.
-        const oldestFailed = active
+        const oldestFailed = requests
           .filter(r => r.status === 'failed' && r.leaseExpiresAt === undefined)
           .sort((left, right) => left.createdAt - right.createdAt)[0];
         if (!oldestFailed) throw new Error('La cola está llena. Revisa las solicitudes pendientes.');
-        if (dismissed.length >= MAX_DISMISSED) {
-          // Sin cupo para otro tombstone no se borra ningún descarte vigente: la
-          // fallida queda inerte con la marca en su propia fila y saveDelivery sigue
-          // rechazando su respuesta tardía. La solicitud nueva no se bloquea por
-          // descartes antiguos y ninguna protección se pierde.
-          requests = requests.map(r => r.requestId === oldestFailed.requestId ? { ...r, dismissedAt: now } : r);
-        } else {
-          requests = requests.filter(r => r.requestId !== oldestFailed.requestId);
-          // Tombstone: una respuesta vieja de esa solicitud no debe guardarse después.
-          dismissed = dismissed.filter(entry => entry.requestId !== oldestFailed.requestId);
-          dismissed.push({ requestId: oldestFailed.requestId, dismissedAt: now });
-        }
+        // No se recorta evidencia vigente para liberar espacio: hacerlo bloquearía
+        // la solicitud o permitiría guardar una respuesta ya descartada. Cada marca
+        // caduca por su propia fecha y la cola activa conserva su límite de filas.
+        requests = requests.filter(r => r.requestId !== oldestFailed.requestId);
+        // Tombstone: una respuesta vieja de esa solicitud no debe guardarse después.
+        dismissed = dismissed.filter(entry => entry.requestId !== oldestFailed.requestId);
+        dismissed.push({ requestId: oldestFailed.requestId, dismissedAt: now });
       }
       const sequence = this.state.nextSequence + 1;
       const request: PendingPlan = { requestId: createUuid(), sequence, createdAt: now, nextAttemptAt: now,
@@ -205,17 +198,6 @@ export class OfflinePlanQueue {
       // otra pestaña ya la expulsó, su descarte debe sobrevivir a este dismiss.
       const dismissed = (this.state.dismissed ?? []).filter(entry =>
         entry.dismissedAt + PLAN_TTL > now && (!failed || entry.requestId !== id));
-      if (failed && dismissed.length >= MAX_DISMISSED) {
-        // Sin cupo para otro tombstone el descarte se registra en la propia fila:
-        // la acción del usuario nunca se bloquea y saveDelivery sigue rechazando una
-        // respuesta tardía mediante dismissedAt. La fila queda inerte (no se envía ni
-        // ocupa cupo de la cola) hasta 24 horas después del descarte.
-        await this.commit({
-          ...this.state,
-          requests: this.state.requests.map(r => r.requestId === id ? { ...r, dismissedAt: now } : r),
-        });
-        return;
-      }
       if (failed) dismissed.push({ requestId: id, dismissedAt: now });
       const next: StoredPlans = { ...this.state, requests };
       if (dismissed.length) next.dismissed = dismissed;
@@ -302,8 +284,7 @@ export class OfflinePlanQueue {
 
     if (delivery.kind === 'success') {
       const request = this.state.requests.find(item => item.requestId === delivery.requestId);
-      const dismissed = request?.dismissedAt !== undefined ||
-        (this.state.dismissed?.some(entry => entry.requestId === delivery.requestId) ?? false);
+      const dismissed = this.state.dismissed?.some(entry => entry.requestId === delivery.requestId) ?? false;
       const ownsAttempt = request !== undefined && request.attemptId === delivery.attemptId;
       const alreadySaved = this.state.results.some(result => result.requestId === delivery.requestId);
       const newerResult = this.state.results.some(result => sameFilters(result.filters, delivery.filters) &&
@@ -333,11 +314,7 @@ export class OfflinePlanQueue {
       }
     } else {
       const current = this.state.requests.find(request => request.requestId === delivery.requestId);
-      // Un fallo tardío tampoco debe reabrir un descarte: reemplazar la fila borraría
-      // su dismissedAt y la solicitud volvería a mostrarse como pendiente de descartar.
-      const dismissed = current?.dismissedAt !== undefined ||
-        (this.state.dismissed?.some(entry => entry.requestId === delivery.requestId) ?? false);
-      const ownsAttempt = current !== undefined && !dismissed && current.attemptId === delivery.attemptId;
+      const ownsAttempt = current !== undefined && current.attemptId === delivery.attemptId;
       if (ownsAttempt) {
         await this.replace(delivery.request);
       }
@@ -346,8 +323,9 @@ export class OfflinePlanQueue {
   }
 
   private schedule() {
-    const deadlines = this.state.requests.map(r => (r.dismissedAt ?? r.createdAt) + PLAN_TTL);
+    const deadlines = this.state.requests.map(r => r.createdAt + PLAN_TTL);
     for (const result of this.state.results) deadlines.push(result.createdAt + PLAN_TTL);
+    for (const entry of this.state.dismissed ?? []) deadlines.push(entry.dismissedAt + PLAN_TTL);
     if (this.connected) {
       for (const r of this.state.requests) if (r.status === 'pending') deadlines.push(r.nextAttemptAt);
     }
