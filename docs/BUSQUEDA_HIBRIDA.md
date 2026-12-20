@@ -20,13 +20,17 @@ migración antes de desplegar la función que invoca la cuota por cliente.
 la reserva atómica y devuelve segundos hasta que se liberen las cuotas agotadas (minuto
 o medianoche UTC). El HTTP 429 publica este valor en `Retry-After`; la cola offline
 conserva el plan sin gastar un intento, respetando la caducidad de 24 h. La Edge Function
-mantiene compatibilidad con las RPC anteriores únicamente ante 404 durante el despliegue.
+mantiene compatibilidad con las RPC anteriores únicamente ante 404 durante el despliegue: si
+falta la reserva detallada pero sigue disponible `reservar_busqueda_hibrida_con_reintento`,
+usa esa espera calculada en la base en vez de fijar 60 s.
 `20261219120000_compensar_cuota_hibrida.sql` añade una RPC privada que devuelve la reserva
 cuando el trabajo falla después de reservar (timeout, 5xx de PostgREST o error no
 recuperable). La reserva devuelve las ventanas global y de cliente que realmente cobró, y
-la devolución exige que sigan siendo las vigentes: si el minuto o el día UTC cambiaron,
-no descuenta cargos de otras solicitudes. Nunca deja un contador en cero; si la devolución
-falla, el 503 se mantiene.
+la devolución comprueba cada contador por separado: el minuto cobrado debe seguir vigente
+para devolver el minuto (el minuto nuevo nunca se descuenta) y el día UTC para devolver el
+día. Cuando la inferencia ya se ejecutó, solo se devuelve la cuota del cliente: el cargo
+global se conserva porque acota el trabajo iniciado, no solo las solicitudes admitidas.
+Nunca deja un contador en cero; si la devolución falla, el 503 se mantiene.
 
 ### Desarrollo por red local
 

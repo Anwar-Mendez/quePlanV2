@@ -24,7 +24,9 @@ const blockedTag = /android:usesCleartextTraffic\s*=\s*(["'])[^"']*\1/.test(appl
   ? applicationTag.replace(/android:usesCleartextTraffic\s*=\s*(["'])[^"']*\1/,
     'android:usesCleartextTraffic="false"')
   : applicationTag.replace(/\s*>$/, '\n        android:usesCleartextTraffic="false">');
-xml = xml.replace(applicationTag, blockedTag);
+// Con función de reemplazo el texto se inserta literal: `$&`, `$1` u otro token
+// de reemplazo presente en los atributos no se interpreta como patrón.
+xml = xml.replace(applicationTag, () => blockedTag);
 
 await writeFile(file, xml);
 console.log('Permisos Android revisados: INTERNET, red, ubicación y tráfico en claro bloqueado.');

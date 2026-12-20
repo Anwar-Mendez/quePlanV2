@@ -297,3 +297,54 @@ test('iOS: conserva descripciones con espacio antes del cierre de string', async
   assert.match(xml, /También configurado/);
   assert.equal((xml.match(/<string/g) ?? []).length, 2, 'no debe duplicar valores');
 });
+
+test('Android: conserva literales con $ en los atributos de <application>', async t => {
+  const root = await workspace(t);
+  const manifest = join(root, 'android/app/src/main/AndroidManifest.xml');
+  await mkdir(join(root, 'android/app/src/main'), { recursive: true });
+  await writeFile(manifest, `<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application android:label="$&amp; $1" android:usesCleartextTraffic="true">
+    </application>
+</manifest>
+`);
+  const result = run(scripts.androidLocation, root);
+  assert.equal(result.status, 0, result.stderr);
+  const xml = await readFile(manifest, 'utf8');
+  assert.match(xml, /android:label="\$&amp; \$1"/, 'los tokens de reemplazo deben quedar literales');
+  assert.match(xml, /android:usesCleartextTraffic="false"/);
+});
+
+test('Android release: acepta : y espacios como separadores de Properties', async t => {
+  const root = await workspace(t);
+  await mkdir(join(root, 'android/app'), { recursive: true });
+  await writeFile(join(root, 'android/app/build.gradle'), GRADLE_TEMPLATE);
+  await writeFile(join(root, 'android/keystore.properties'),
+    'storeFile:keystore.jks\nstorePassword : secreto\nkeyAlias queplan\nkeyPassword=secreto\n');
+  await writeFile(join(root, 'android/keystore.jks'), 'fake');
+  const result = run(scripts.androidRelease, root);
+  assert.equal(result.status, 0, result.stderr);
+});
+
+test('Android release: la última declaración gana aunque use otro separador', async t => {
+  const root = await workspace(t);
+  await mkdir(join(root, 'android/app'), { recursive: true });
+  await writeFile(join(root, 'android/app/build.gradle'), GRADLE_TEMPLATE);
+  await writeFile(join(root, 'android/keystore.properties'),
+    'storeFile=keystore.jks\nstoreFile=missing.jks\nstoreFile:keystore.jks\nstorePassword=secreto\nkeyAlias=queplan\nkeyPassword=secreto\n');
+  await writeFile(join(root, 'android/keystore.jks'), 'fake');
+  const result = run(scripts.androidRelease, root);
+  assert.equal(result.status, 0, result.stderr);
+});
+
+test('Android release: rechaza un storeFile final vacío separado por dos puntos', async t => {
+  const root = await workspace(t);
+  await mkdir(join(root, 'android/app'), { recursive: true });
+  await writeFile(join(root, 'android/app/build.gradle'), GRADLE_TEMPLATE);
+  await writeFile(join(root, 'android/keystore.properties'),
+    'storeFile=keystore.jks\nstoreFile:\nstorePassword=secreto\nkeyAlias=queplan\nkeyPassword=secreto\n');
+  await writeFile(join(root, 'android/keystore.jks'), 'fake');
+  const result = run(scripts.androidRelease, root);
+  assert.notEqual(result.status, 0);
+  assert.match(result.stderr, /storeFile/);
+});

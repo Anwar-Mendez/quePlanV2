@@ -113,7 +113,7 @@ test("la cuota por cliente es privada y solo la usa service_role", async () => {
   const filas = await sql(`
     SELECT r.rolname,
            has_function_privilege(r.rolname, 'public.reservar_busqueda_hibrida_cliente(text)', 'EXECUTE') AS exec,
-           has_function_privilege(r.rolname, 'public.liberar_busqueda_hibrida_cliente(text,timestamptz,date,timestamptz,date)', 'EXECUTE') AS liberar,
+           has_function_privilege(r.rolname, 'public.liberar_busqueda_hibrida_cliente(text,timestamptz,date,timestamptz,date,boolean)', 'EXECUTE') AS liberar,
            has_table_privilege(r.rolname, 'public.cuota_busqueda_cliente', 'SELECT') AS sel
       FROM (VALUES ('anon'), ('authenticated'), ('service_role')) AS r(rolname)`);
   const roles = Object.fromEntries(filas.map((fila) => [fila.rolname, fila]));
@@ -153,6 +153,85 @@ test("la compensación devuelve la reserva cobrada sin dejar contadores en cero"
     });
     assert.deepEqual(await one("SELECT solicitudes_minuto, solicitudes_dia FROM public.cuota_busqueda_cliente"), {
       solicitudes_minuto: 2, solicitudes_dia: 20,
+    });
+  } finally {
+    await sql("ROLLBACK");
+  }
+});
+
+test("la devolución descuenta el día aunque el minuto ya haya cambiado", async () => {
+  await sql("BEGIN");
+  try {
+    await sql(`DELETE FROM public.cuota_busqueda_cliente;
+      DELETE FROM public.cuota_busqueda_hibrida;
+      INSERT INTO public.cuota_busqueda_hibrida
+      VALUES (true, date_trunc('minute', now()), (now() AT TIME ZONE 'UTC')::date, 5, 50);`);
+
+    // El minuto cobrado ya pasó, pero el día UTC sigue vigente.
+    const liberado = await one(`SELECT public.liberar_busqueda_hibrida_cliente(
+      NULL,
+      date_trunc('minute', now()) - interval '3 minutes',
+      (now() AT TIME ZONE 'UTC')::date,
+      NULL, NULL
+    ) AS ok`);
+    assert.equal(liberado.ok, true);
+    assert.deepEqual(await one("SELECT solicitudes_minuto, solicitudes_dia FROM public.cuota_busqueda_hibrida"), {
+      solicitudes_minuto: 5, solicitudes_dia: 49,
+    });
+  } finally {
+    await sql("ROLLBACK");
+  }
+});
+
+test("la devolución descuenta el minuto aunque el día haya cambiado", async () => {
+  await sql("BEGIN");
+  try {
+    await sql(`DELETE FROM public.cuota_busqueda_cliente;
+      DELETE FROM public.cuota_busqueda_hibrida;
+      INSERT INTO public.cuota_busqueda_hibrida
+      VALUES (true, date_trunc('minute', now()), (now() AT TIME ZONE 'UTC')::date, 5, 50);`);
+
+    // Medianoche UTC: el día cobrado ya terminó, el minuto sigue siendo el mismo.
+    const liberado = await one(`SELECT public.liberar_busqueda_hibrida_cliente(
+      NULL,
+      date_trunc('minute', now()),
+      (now() AT TIME ZONE 'UTC')::date - 1,
+      NULL, NULL
+    ) AS ok`);
+    assert.equal(liberado.ok, true);
+    assert.deepEqual(await one("SELECT solicitudes_minuto, solicitudes_dia FROM public.cuota_busqueda_hibrida"), {
+      solicitudes_minuto: 4, solicitudes_dia: 50,
+    });
+  } finally {
+    await sql("ROLLBACK");
+  }
+});
+
+test("conservar el cargo global no impide devolver la reserva del cliente", async () => {
+  await sql("BEGIN");
+  try {
+    await sql(`DELETE FROM public.cuota_busqueda_cliente;
+      DELETE FROM public.cuota_busqueda_hibrida;
+      INSERT INTO public.cuota_busqueda_hibrida
+      VALUES (true, date_trunc('minute', now()), (now() AT TIME ZONE 'UTC')::date, 5, 50);
+      INSERT INTO public.cuota_busqueda_cliente
+      VALUES ('${clienteA}', date_trunc('minute', now()), (now() AT TIME ZONE 'UTC')::date, 2, 20);`);
+
+    // La inferencia ya se ejecutó: el cargo global cuenta el trabajo iniciado.
+    const liberado = await one(`SELECT public.liberar_busqueda_hibrida_cliente(
+      '${clienteA}',
+      date_trunc('minute', now()),
+      (now() AT TIME ZONE 'UTC')::date,
+      date_trunc('minute', now()),
+      (now() AT TIME ZONE 'UTC')::date,
+      false
+    ) AS ok`);
+    assert.equal(liberado.ok, true);
+    assert.deepEqual(await one("SELECT solicitudes_minuto, solicitudes_dia FROM public.cuota_busqueda_hibrida"), {
+      solicitudes_minuto: 5, solicitudes_dia: 50,
+    });
+    assert.deepEqual(await one("SELECT solicitudes_minuto, solicitudes_dia FROM public.cuota_busqueda_cliente"), {
+      solicitudes_minuto: 1, solicitudes_dia: 19,
     });
   } finally {
     await sql("ROLLBACK");

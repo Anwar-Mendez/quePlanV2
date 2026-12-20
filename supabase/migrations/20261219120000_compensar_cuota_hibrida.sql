@@ -190,50 +190,69 @@ CREATE OR REPLACE FUNCTION public.reservar_busqueda_hibrida_con_reintento(
 LANGUAGE sql VOLATILE SECURITY INVOKER SET search_path = ''
 AS $$ SELECT demora FROM public.reservar_busqueda_hibrida_detallada(p_cliente_hash) $$;
 
--- La firma anterior no recibía las ventanas y podía descontar cargos ajenos.
+-- Las firmas anteriores no recibían las ventanas y podían descontar cargos ajenos.
 DROP FUNCTION IF EXISTS public.liberar_busqueda_hibrida_cliente(text);
+DROP FUNCTION IF EXISTS public.liberar_busqueda_hibrida_cliente(text,timestamptz,date,timestamptz,date);
 
+-- Cada contador se devuelve solo si su propia ventana sigue vigente: un cambio de
+-- minuto no impide devolver el día UTC (y el minuto nuevo nunca se descuenta).
+-- `p_devolver_global` conserva el cargo global cuando la inferencia ya se ejecutó:
+-- la cuota global acota el trabajo iniciado, no solo las solicitudes rechazadas.
 CREATE OR REPLACE FUNCTION public.liberar_busqueda_hibrida_cliente(
   p_cliente_hash text,
   p_minuto timestamptz,
   p_dia date,
   p_cliente_minuto timestamptz,
-  p_cliente_dia date
+  p_cliente_dia date,
+  p_devolver_global boolean DEFAULT true
 ) RETURNS boolean
 LANGUAGE plpgsql VOLATILE SECURITY INVOKER SET search_path = ''
 AS $$
 DECLARE
   released boolean := false;
+  affected integer;
 BEGIN
-  -- Sin las ventanas cobradas no se puede devolver nada con seguridad.
-  IF p_minuto IS NULL OR p_dia IS NULL THEN
-    RETURN false;
+  IF coalesce(p_devolver_global, true) THEN
+    IF p_minuto IS NOT NULL THEN
+      UPDATE public.cuota_busqueda_hibrida q
+      SET solicitudes_minuto = GREATEST(1, q.solicitudes_minuto - 1)
+      WHERE q.id = true
+        AND q.minuto = p_minuto
+        AND q.solicitudes_minuto > 1;
+      GET DIAGNOSTICS affected = ROW_COUNT;
+      IF affected > 0 THEN released := true; END IF;
+    END IF;
+
+    IF p_dia IS NOT NULL THEN
+      UPDATE public.cuota_busqueda_hibrida q
+      SET solicitudes_dia = GREATEST(1, q.solicitudes_dia - 1)
+      WHERE q.id = true
+        AND q.dia = p_dia
+        AND q.solicitudes_dia > 1;
+      GET DIAGNOSTICS affected = ROW_COUNT;
+      IF affected > 0 THEN released := true; END IF;
+    END IF;
   END IF;
 
-  UPDATE public.cuota_busqueda_hibrida q
-  SET solicitudes_minuto = GREATEST(1, q.solicitudes_minuto - 1),
-      solicitudes_dia = GREATEST(1, q.solicitudes_dia - 1)
-  WHERE q.id = true
-    AND q.minuto = p_minuto
-    AND q.dia = p_dia
-    AND (q.solicitudes_minuto > 1 OR q.solicitudes_dia > 1);
-  IF FOUND THEN
-    released := true;
-  END IF;
+  IF p_cliente_hash IS NOT NULL AND p_cliente_hash ~ '^[0-9a-f]{64}$' THEN
+    IF p_cliente_minuto IS NOT NULL THEN
+      UPDATE public.cuota_busqueda_cliente c
+      SET solicitudes_minuto = GREATEST(1, c.solicitudes_minuto - 1)
+      WHERE c.cliente_hash = p_cliente_hash
+        AND c.minuto = p_cliente_minuto
+        AND c.solicitudes_minuto > 1;
+      GET DIAGNOSTICS affected = ROW_COUNT;
+      IF affected > 0 THEN released := true; END IF;
+    END IF;
 
-  IF p_cliente_hash IS NOT NULL
-    AND p_cliente_hash ~ '^[0-9a-f]{64}$'
-    AND p_cliente_minuto IS NOT NULL
-    AND p_cliente_dia IS NOT NULL THEN
-    UPDATE public.cuota_busqueda_cliente c
-    SET solicitudes_minuto = GREATEST(1, c.solicitudes_minuto - 1),
-        solicitudes_dia = GREATEST(1, c.solicitudes_dia - 1)
-    WHERE c.cliente_hash = p_cliente_hash
-      AND c.minuto = p_cliente_minuto
-      AND c.dia = p_cliente_dia
-      AND (c.solicitudes_minuto > 1 OR c.solicitudes_dia > 1);
-    IF FOUND THEN
-      released := true;
+    IF p_cliente_dia IS NOT NULL THEN
+      UPDATE public.cuota_busqueda_cliente c
+      SET solicitudes_dia = GREATEST(1, c.solicitudes_dia - 1)
+      WHERE c.cliente_hash = p_cliente_hash
+        AND c.dia = p_cliente_dia
+        AND c.solicitudes_dia > 1;
+      GET DIAGNOSTICS affected = ROW_COUNT;
+      IF affected > 0 THEN released := true; END IF;
     END IF;
   END IF;
 
@@ -244,12 +263,12 @@ $$;
 REVOKE ALL ON FUNCTION public.reservar_busqueda_hibrida_ventana() FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION public.reservar_busqueda_hibrida_cliente_ventana(text) FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION public.reservar_busqueda_hibrida_detallada(text) FROM PUBLIC, anon, authenticated;
-REVOKE ALL ON FUNCTION public.liberar_busqueda_hibrida_cliente(text,timestamptz,date,timestamptz,date)
+REVOKE ALL ON FUNCTION public.liberar_busqueda_hibrida_cliente(text,timestamptz,date,timestamptz,date,boolean)
   FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.reservar_busqueda_hibrida_ventana() TO service_role;
 GRANT EXECUTE ON FUNCTION public.reservar_busqueda_hibrida_cliente_ventana(text) TO service_role;
 GRANT EXECUTE ON FUNCTION public.reservar_busqueda_hibrida_detallada(text) TO service_role;
-GRANT EXECUTE ON FUNCTION public.liberar_busqueda_hibrida_cliente(text,timestamptz,date,timestamptz,date)
+GRANT EXECUTE ON FUNCTION public.liberar_busqueda_hibrida_cliente(text,timestamptz,date,timestamptz,date,boolean)
   TO service_role;
 
 COMMENT ON FUNCTION public.reservar_busqueda_hibrida_ventana() IS
@@ -258,7 +277,7 @@ COMMENT ON FUNCTION public.reservar_busqueda_hibrida_cliente_ventana(text) IS
   'Reserva cuota global y por cliente; devuelve ambas ventanas cobradas.';
 COMMENT ON FUNCTION public.reservar_busqueda_hibrida_detallada(text) IS
   'Reserva ambas cuotas; devuelve 0 y las ventanas cobradas, o los segundos de espera.';
-COMMENT ON FUNCTION public.liberar_busqueda_hibrida_cliente(text,timestamptz,date,timestamptz,date) IS
-  'Devuelve una reserva solo si las ventanas cobradas siguen siendo las vigentes; nunca deja contadores en cero.';
+COMMENT ON FUNCTION public.liberar_busqueda_hibrida_cliente(text,timestamptz,date,timestamptz,date,boolean) IS
+  'Devuelve cada contador solo si su ventana sigue vigente; nunca deja contadores en cero y puede conservar el cargo global.';
 
 COMMIT;

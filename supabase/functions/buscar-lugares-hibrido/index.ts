@@ -200,6 +200,20 @@ async function reserve(
     if (!(error instanceof RpcError) || error.status !== 404) throw error;
     console.error("quota rpc missing", "reservar_busqueda_hibrida_detallada");
   }
+  // Despliegue mixto: la RPC que informa la espera calculada en la base puede
+  // seguir disponible aunque falte la reserva detallada. Usarla evita un 60 fijo
+  // cuando la ventana agotada dura hasta la medianoche UTC.
+  try {
+    const retry: unknown = await rpc("reservar_busqueda_hibrida_con_reintento", {
+      p_cliente_hash: client,
+    });
+    if (typeof retry !== "number" || !Number.isSafeInteger(retry) || retry < 0)
+      throw new Error("invalid quota response");
+    return { retryAfter: retry, window: null };
+  } catch (error) {
+    if (!(error instanceof RpcError) || error.status !== 404) throw error;
+    console.error("quota rpc missing", "reservar_busqueda_hibrida_con_reintento");
+  }
   if (client) {
     try {
       const perClient: unknown = await rpc("reservar_busqueda_hibrida_cliente", {
@@ -218,8 +232,13 @@ async function reserve(
   return { retryAfter: global ? 0 : 60, window: null };
 }
 // La reserva se hace antes del trabajo costoso; si la búsqueda falla después, se
-// devuelve solo la ventana cobrada. Un fallo al liberar no oculta el error original.
-async function releaseQuota(quota: QuotaWindow): Promise<void> {
+// devuelve solo la ventana cobrada. Si la inferencia ya se ejecutó, el cargo global
+// se conserva: la cuota global acota el trabajo iniciado, no solo el admitido.
+// Un fallo al liberar no oculta el error original.
+async function releaseQuota(
+  quota: QuotaWindow,
+  inferenceRan: boolean,
+): Promise<void> {
   try {
     const released: unknown = await rpc("liberar_busqueda_hibrida_cliente", {
       p_cliente_hash: quota.client,
@@ -227,6 +246,7 @@ async function releaseQuota(quota: QuotaWindow): Promise<void> {
       p_dia: quota.dia,
       p_cliente_minuto: quota.clienteMinuto,
       p_cliente_dia: quota.clienteDia,
+      p_devolver_global: !inferenceRan,
     });
     if (typeof released !== "boolean")
       console.error("quota release invalid response");
@@ -256,6 +276,7 @@ Deno.serve(async (req) => {
     return reply(req, 405, { error: "method" }, { Allow: "POST, OPTIONS" });
   // Identifica la reserva vigente para poder devolverla si el trabajo falla.
   let quota: QuotaWindow | null = null;
+  let inferenceRan = false;
   try {
     const reader = req.body?.getReader();
     if (!reader) return reply(req, 400, { error: "body" });
@@ -367,6 +388,7 @@ Deno.serve(async (req) => {
         )
           throw new Error("vector");
         vector = v;
+        inferenceRan = true;
       } catch {
         inferenceFailed = true;
       }
@@ -393,8 +415,9 @@ Deno.serve(async (req) => {
         : result,
     );
   } catch (error) {
-    // Un 503, timeout o fallo de PostgREST no debe consumir la reserva del cliente.
-    if (quota) await releaseQuota(quota);
+    // Un 503, timeout o fallo de PostgREST no debe consumir la reserva del cliente;
+    // el cargo global solo se devuelve si la inferencia no llegó a ejecutarse.
+    if (quota) await releaseQuota(quota, inferenceRan);
     console.error(
       "hybrid search failed",
       error instanceof Error ? error.message : "unknown",

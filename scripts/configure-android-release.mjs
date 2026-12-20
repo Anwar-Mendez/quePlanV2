@@ -115,8 +115,11 @@ if (hasKeystore) {
   const required = ['storeFile', 'storePassword', 'keyAlias', 'keyPassword'];
   const values = Object.fromEntries(required.map(key => {
     // Solo espacios/tabulaciones: `\s*` consumiría el salto de línea y leería la clave siguiente.
-    // Gradle (`Properties.load`) se queda con la última aparición de una clave duplicada.
-    const matches = [...properties.matchAll(new RegExp(`^[ \\t]*${key}[ \\t]*=[ \\t]*(.*)$`, 'gm'))];
+    // Java Properties separa con `=`, `:` o espacio, así que una declaración final
+    // con otro separador debe contar: Gradle (`Properties.load`) se queda con la
+    // última aparición de una clave duplicada, sea cual sea su separador.
+    const matches = [...properties.matchAll(
+      new RegExp(`^[ \\t]*${key}(?:[ \\t]*[=:][ \\t]*|[ \\t]+)(.*)$`, 'gm'))];
     const value = matches.at(-1)?.[1]?.trim();
     return [key, value];
   }));

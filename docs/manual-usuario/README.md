@@ -1,6 +1,6 @@
 # Manual de usuario · entrega E4
 
-El artefacto **queplan-manual-usuario** se genera solo en una ejecución manual (`workflow_dispatch`) del workflow **catalogo-web** con los secretos de QA; no se publica en cada PR. Abra esa ejecución, confirme la revisión seleccionada y descargue el artefacto. Contiene el PDF independiente, una copia HTML autocontenida, la sección 5 editable para Fran, las ocho figuras PNG y el identificador de compilación. El APK de la misma revisión se descarga del check **android-debug**, que sí corre en PR y push.
+El artefacto **queplan-manual-usuario** se genera solo en una ejecución manual (`workflow_dispatch`) del workflow **Catalogo Ionic - integracion ANDY** (`.github/workflows/catalog-ci.yml`) con los secretos de QA; no se publica en cada PR. En Actions ese es el nombre visible; `catalogo-web` es el job que produce el artefacto. Abra esa ejecución, confirme la revisión seleccionada y descargue el artefacto. Contiene el PDF independiente, una copia HTML autocontenida, la sección 5 editable para Fran, las ocho figuras PNG y el identificador de compilación. El APK de la misma revisión se descarga del check **android-debug**, que sí corre en PR y push.
 
 ## Reproducir las capturas
 

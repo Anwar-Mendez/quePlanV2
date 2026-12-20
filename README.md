@@ -118,7 +118,7 @@ VITE_SUPABASE_PUBLISHABLE_KEY=TU_CLAVE_PUBLICABLE
 
 La clave publicable está destinada al cliente; las claves privadas, `service_role`, JWT de usuarios y contraseñas nunca deben incorporarse a variables VITE ni al APK. No subir archivos de secretos a Git.
 
-`.env.example` trae placeholders: completa la URL y la clave de tu propio proyecto. Las pruebas que consultan datos reales (catálogo, Postman, manual y smoke híbrido) deben apuntar a un proyecto QA, no al compartido de la app; `.env.qa.example` documenta esas variables. Para Newman local, añade `--env-var "supabase_url=$VITE_SUPABASE_URL"` al comando de `docs/postman/README.md`.
+`.env.example` trae placeholders: completa la URL y la clave de tu propio proyecto. Las pruebas que consultan datos reales (catálogo, Postman, manual y smoke híbrido) deben apuntar a un proyecto QA, no al compartido de la app; `.env.qa.example` documenta esas variables. Para Newman local, copia ese archivo a `.env.qa`, expórtalo con `set -a; . ./.env.qa; set +a` y sigue el comando de `docs/postman/README.md`, que reenvía ambas variables con `--env-var`.
 
 ```bash
 npm run typecheck
