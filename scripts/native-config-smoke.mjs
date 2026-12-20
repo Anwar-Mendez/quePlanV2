@@ -126,6 +126,17 @@ test('Android release: une continuaciones como Properties.load', async t => {
   assert.equal(result.status, 0, result.stderr);
 });
 
+test('Android release: un comentario con barra final no arrastra la clave siguiente', async t => {
+  const root = await workspace(t);
+  await mkdir(join(root, 'android/app'), { recursive: true });
+  await writeFile(join(root, 'android/app/build.gradle'), GRADLE_TEMPLATE);
+  await writeFile(join(root, 'android/keystore.properties'),
+    'storeFile=keystore.jks\n# nota\\\n! otra\\\nstorePassword=secreto\nkeyAlias=queplan\nkeyPassword=secreto\n');
+  await writeFile(join(root, 'android/keystore.jks'), 'fake');
+  const result = run(scripts.androidRelease, root);
+  assert.equal(result.status, 0, result.stderr);
+});
+
 test('Android release: rechaza si la última clave duplicada queda vacía', async t => {
   const root = await workspace(t);
   await mkdir(join(root, 'android/app'), { recursive: true });
@@ -173,6 +184,28 @@ test('iOS: soporta <string/>, comentarios y conserva descripciones no vacías', 
   assert.doesNotMatch(xml, /<string\/>/);
   assert.match(xml, /<key>NSLocationAlwaysAndWhenInUseUsageDescription<\/key>\s*<string>[^<]+<\/string>/);
   assert.equal((xml.match(/<string/g) ?? []).length, 2, 'no debe dejar un valor <string> huérfano');
+});
+
+test('iOS: conserva descripciones con espacios antes de >', async t => {
+  const root = await workspace(t);
+  const plist = join(root, 'ios/App/App/Info.plist');
+  await mkdir(join(root, 'ios/App/App'), { recursive: true });
+  await writeFile(plist, `<?xml version="1.0" encoding="UTF-8"?>
+<plist version="1.0">
+<dict>
+  <key>NSLocationWhenInUseUsageDescription</key>
+  <string >Ya configurado</string>
+  <key>NSLocationAlwaysAndWhenInUseUsageDescription</key>
+  <string	>También configurado</string>
+</dict>
+</plist>
+`);
+  const result = run(scripts.iosLocation, root);
+  assert.equal(result.status, 0, result.stderr);
+  const xml = await readFile(plist, 'utf8');
+  assert.match(xml, /<string >Ya configurado<\/string>/);
+  assert.match(xml, /También configurado/);
+  assert.equal((xml.match(/<string/g) ?? []).length, 2, 'no debe duplicar ni insertar valores');
 });
 
 test('iOS: rechaza una entrada con formato no soportado sin escribir el plist', async t => {

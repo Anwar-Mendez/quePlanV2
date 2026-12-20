@@ -95,7 +95,7 @@ function CarouselTrack({ items, name, showArrows, className }: {
       <div className={styles.frame}>
       {items.length === 0 ? <PhotoPlaceholder /> : (
         <>
-          <div ref={trackRef} className={styles.track} onScroll={handleScroll}
+          <div ref={trackRef} className={styles.track} role="group" onScroll={handleScroll}
             onKeyDown={handleKeyDown} tabIndex={items.length > 1 ? 0 : undefined}
             aria-label="Fotografías; usa las flechas para navegar">
             {items.map((url, i) => (

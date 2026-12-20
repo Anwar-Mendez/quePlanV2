@@ -8,6 +8,7 @@ dist/
 .env
 .env.*
 !.env.example
+!.env.qa.example
 
 # Editor / sistema
 .vscode/

@@ -27,6 +27,7 @@ import {
   PLAN_QUERY_SUGGESTIONS,
 } from '../../data/plan-options';
 import {
+  clearPlanPreferences,
   countPlanFilters,
   loadPlanPreferences,
   normalizePlanQuery,
@@ -107,9 +108,9 @@ export default function MyProfilePage() {
   }
 
   function clearAll() {
-    // Limpiar también borra lo persistido, aunque no se pulse «Descubrir mi plan».
-    // Si el almacenamiento rechaza la escritura, no se presenta el formulario como limpio.
-    if (!savePlanPreferences({})) {
+    // Limpiar borra la clave persistida, aunque no se pulse «Descubrir mi plan».
+    // Si el almacenamiento rechaza el borrado, no se presenta el formulario como limpio.
+    if (!clearPlanPreferences()) {
       setStorageError('No se pudieron borrar las preferencias guardadas en este dispositivo. Revisa el almacenamiento e inténtalo de nuevo.');
       return;
     }

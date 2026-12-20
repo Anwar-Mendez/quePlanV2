@@ -154,11 +154,20 @@ export class OfflinePlanQueue {
     const id = await this.serialize(async () => {
       const existing = this.state.requests.find(r => r.status !== 'failed' && JSON.stringify(filters) === JSON.stringify(r.filters));
       if (existing) return existing.requestId;
-      if (this.state.requests.length >= MAX_REQUESTS) throw new Error('La cola está llena. Revisa las solicitudes pendientes.');
+      let requests = this.state.requests;
+      if (requests.length >= MAX_REQUESTS) {
+        // Una solicitud fallida ya no se enviará: libera su cupo antes de rechazar
+        // una nueva, en vez de dejar la cola bloqueada hasta que caduque.
+        const oldestFailed = requests
+          .filter(r => r.status === 'failed')
+          .sort((left, right) => left.createdAt - right.createdAt)[0];
+        if (!oldestFailed) throw new Error('La cola está llena. Revisa las solicitudes pendientes.');
+        requests = requests.filter(r => r.requestId !== oldestFailed.requestId);
+      }
       const sequence = this.state.nextSequence + 1;
       const request: PendingPlan = { requestId: createUuid(), sequence, createdAt: Date.now(), nextAttemptAt: Date.now(),
         attempts: 0, filters, status: 'pending' };
-      await this.commit({ ...this.state, nextSequence: sequence, requests: [...this.state.requests, request] });
+      await this.commit({ ...this.state, nextSequence: sequence, requests: [...requests, request] });
       return request.requestId;
     });
     this.wake();
@@ -198,7 +207,13 @@ export class OfflinePlanQueue {
 
   private async deliver(request: ActiveAttempt) {
     const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(new DOMException('Tiempo agotado', 'TimeoutError')), 60000);
+    // En WebViews que no conservan `reason`, el transporte no puede distinguir
+    // este deadline de una cancelación: la cola sí sabe que lo provocó ella.
+    let timedOut = false;
+    const timeout = setTimeout(() => {
+      timedOut = true;
+      controller.abort(new DOMException('Tiempo agotado', 'TimeoutError'));
+    }, 60000);
     try {
       const result = await this.io.send(request.filters, controller.signal);
       this.delivered = { kind: 'success', requestId: request.requestId, sequence: request.sequence,
@@ -208,7 +223,8 @@ export class OfflinePlanQueue {
       // Un 429 aplaza la solicitud: no es un fallo de transporte ni consume
       // uno de los cinco intentos. La caducidad original de 24 h sigue vigente.
       const quotaDeferred = failure?.status === 429;
-      const retry = quotaDeferred || (failure?.retryable && request.attempts < MAX_ATTEMPTS);
+      const retryable = failure?.retryable || (timedOut && failure?.kind === 'aborted');
+      const retry = quotaDeferred || (retryable && request.attempts < MAX_ATTEMPTS);
       const delay = quotaDeferred
         ? Math.max(60000, failure?.retryAfterMs ?? 0)
         : Math.max(backoff[Math.min(request.attempts - 1, backoff.length - 1)] + Math.random() * 1000,
@@ -229,7 +245,9 @@ export class OfflinePlanQueue {
 
   private finishDelivery() {
     this.delivered = undefined;
-    if (this.notice === storageFailure) {
+    // Un envío completado deja el aviso anterior sin vigencia (incluido el de
+    // bloqueo perdido); no debe quedar pegado en la UI.
+    if (this.notice) {
       this.notice = null;
       this.publish();
     }
@@ -301,8 +319,10 @@ export class OfflinePlanQueue {
       let request;
       while ((request = await this.serialize(() => this.take()))) await this.deliver(request);
       this.schedule();
-    } catch {
-      this.report(storageFailure);
+    } catch (error) {
+      this.report(error instanceof OfflinePlanLockLostError
+        ? 'Otra pestaña está actualizando tus planes. Se reintentará.'
+        : storageFailure);
       this.timer = setTimeout(() => this.wake(), 60000);
     } finally { this.running = false; }
   }

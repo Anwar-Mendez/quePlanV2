@@ -64,6 +64,14 @@ function sourceText(row: Record<string, unknown>) {
     "Etiquetas: " + list(row.etiquetas),
   ].join("\n");
 }
+// Un fallo de red, una inferencia caída o un 5xx de PostgREST son transitorios:
+// se reprograman con su propio cupo en vez de gastar uno de los cinco intentos.
+function isTransient(err: unknown, code: string): boolean {
+  if (code === "inference" || code === "processing") return true;
+  if (code !== "database") return false;
+  if (!(err instanceof DatabaseError)) return true;
+  return err.status === 408 || err.status === 429 || err.status >= 500;
+}
 Deno.serve(async (req: Request) => {
   if (req.method !== "POST") return json(405, { error: "method" });
   const token = req.headers.get("x-job-token") ?? "";
@@ -139,9 +147,9 @@ Deno.serve(async (req: Request) => {
       ? `database_${err.status}`
       : error;
     if (job) {
-      try {
-        await db(
-          "trabajos_embeddings?id=eq." + job.id + "&estado=eq.procesando",
+      const close = () =>
+        db(
+          "trabajos_embeddings?id=eq." + job!.id + "&estado=eq.procesando",
           {
             estado: "error",
             error_codigo: error,
@@ -149,8 +157,23 @@ Deno.serve(async (req: Request) => {
           },
           "PATCH",
         );
+      try {
+        if (isTransient(err, error)) {
+          const requeued: unknown = await db(
+            "rpc/reprogramar_trabajo_embedding",
+            { p_job: job.id },
+          );
+          if (requeued !== true) throw new Error("requeue");
+        } else {
+          await close();
+        }
       } catch {
-        /* expiring jobs can be retried */
+        // Si la reprogramación no está disponible, se cierra como error normal.
+        try {
+          await close();
+        } catch {
+          /* expiring jobs can be retried */
+        }
       }
     }
     console.error(

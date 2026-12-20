@@ -183,6 +183,22 @@ async function reserve(client: string | null): Promise<number> {
   if (typeof global !== "boolean") throw new Error("invalid quota response");
   return global ? 0 : 60;
 }
+// La reserva se hace antes del trabajo costoso; si la búsqueda falla después, se
+// devuelve. Es best effort: un fallo al liberar no oculta el error original.
+async function releaseQuota(client: string | null): Promise<void> {
+  try {
+    const released: unknown = await rpc("liberar_busqueda_hibrida_cliente", {
+      p_cliente_hash: client,
+    });
+    if (typeof released !== "boolean")
+      console.error("quota release invalid response");
+  } catch (error) {
+    console.error(
+      "quota release failed",
+      error instanceof RpcError ? error.status : "unknown",
+    );
+  }
+}
 const slugs: Record<string, readonly string[]> = {
   category: [
     "cafeterias",
@@ -200,6 +216,8 @@ Deno.serve(async (req) => {
     return new Response(null, { status: 204, headers: cors(req) });
   if (req.method !== "POST")
     return reply(req, 405, { error: "method" }, { Allow: "POST, OPTIONS" });
+  // Identifica la reserva vigente para poder devolverla si el trabajo falla.
+  let quota: { client: string | null } | null = null;
   try {
     const reader = req.body?.getReader();
     if (!reader) return reply(req, 400, { error: "body" });
@@ -279,6 +297,7 @@ Deno.serve(async (req) => {
     const retryAfter = await reserve(client);
     if (retryAfter > 0)
       return reply(req, 429, { error: "quota" }, { "Retry-After": String(retryAfter) });
+    quota = { client };
     const query =
       typeof input.query === "string"
         ? input.query.normalize("NFC").trim()
@@ -336,6 +355,8 @@ Deno.serve(async (req) => {
         : result,
     );
   } catch (error) {
+    // Un 503, timeout o fallo de PostgREST no debe consumir la reserva del cliente.
+    if (quota) await releaseQuota(quota.client);
     console.error(
       "hybrid search failed",
       error instanceof Error ? error.message : "unknown",

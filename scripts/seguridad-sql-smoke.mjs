@@ -12,6 +12,7 @@ const cuotaPorCliente = await file("supabase/migrations/20261201090000_cuota_bus
 const bucketImagenes = await file("supabase/migrations/20261201091000_endurecer_bucket_imagenes_lugares.sql");
 const atomicQuota = await file("supabase/migrations/20261210195743_asegurar_reserva_atomica_cuotas.sql");
 const retryQuota = await file("supabase/migrations/20261210211500_informar_reintento_cuota_hibrida.sql");
+const compensacion = await file("supabase/migrations/20261219120000_compensar_cuota_hibrida.sql");
 const verificarCuentas = await file("supabase/scripts/verificar_politicas_cuentas.sql");
 const verificarBucket = await file("supabase/scripts/verificar_bucket_imagenes.sql");
 
@@ -56,6 +57,7 @@ await sql(`
 await sql(cuotaPorCliente);
 await sql(atomicQuota);
 await sql(retryQuota);
+await sql(compensacion);
 
 test("la migración de cuota corta en 6 solicitudes por minuto y cliente", async () => {
   await sql("BEGIN");
@@ -109,14 +111,68 @@ test("la cuota por cliente es privada y solo la usa service_role", async () => {
   const filas = await sql(`
     SELECT r.rolname,
            has_function_privilege(r.rolname, 'public.reservar_busqueda_hibrida_cliente(text)', 'EXECUTE') AS exec,
+           has_function_privilege(r.rolname, 'public.liberar_busqueda_hibrida_cliente(text)', 'EXECUTE') AS liberar,
            has_table_privilege(r.rolname, 'public.cuota_busqueda_cliente', 'SELECT') AS sel
       FROM (VALUES ('anon'), ('authenticated'), ('service_role')) AS r(rolname)`);
   const roles = Object.fromEntries(filas.map((fila) => [fila.rolname, fila]));
   assert.equal(roles.anon.exec, false);
   assert.equal(roles.authenticated.exec, false);
+  assert.equal(roles.anon.liberar, false);
+  assert.equal(roles.authenticated.liberar, false);
+  assert.equal(roles.service_role.liberar, true);
   assert.equal(roles.anon.sel, false);
   assert.equal(roles.service_role.exec, true);
   assert.equal(roles.service_role.sel, true);
+});
+
+test("la compensación devuelve la reserva vigente sin dejar contadores en cero", async () => {
+  await sql("BEGIN");
+  try {
+    await sql(`DELETE FROM public.cuota_busqueda_cliente;
+      DELETE FROM public.cuota_busqueda_hibrida;
+      INSERT INTO public.cuota_busqueda_hibrida
+      VALUES (true, date_trunc('minute', now()), (now() AT TIME ZONE 'UTC')::date, 10, 100);
+      INSERT INTO public.cuota_busqueda_cliente
+      VALUES ('${clienteA}', date_trunc('minute', now()), (now() AT TIME ZONE 'UTC')::date, 2, 20);`);
+
+    const liberado = await one(`SELECT public.liberar_busqueda_hibrida_cliente('${clienteA}') AS ok`);
+    assert.equal(liberado.ok, true);
+    assert.deepEqual(await one("SELECT solicitudes_minuto, solicitudes_dia FROM public.cuota_busqueda_hibrida"), {
+      solicitudes_minuto: 9, solicitudes_dia: 99,
+    });
+    assert.deepEqual(await one("SELECT solicitudes_minuto, solicitudes_dia FROM public.cuota_busqueda_cliente"), {
+      solicitudes_minuto: 1, solicitudes_dia: 19,
+    });
+
+    // Segunda devolución: el mínimo de cliente es 1, la global sigue bajando.
+    await one(`SELECT public.liberar_busqueda_hibrida_cliente('${clienteA}') AS ok`);
+    assert.deepEqual(await one("SELECT solicitudes_minuto FROM public.cuota_busqueda_cliente"), {
+      solicitudes_minuto: 1,
+    });
+    assert.deepEqual(await one("SELECT solicitudes_minuto FROM public.cuota_busqueda_hibrida"), {
+      solicitudes_minuto: 8,
+    });
+  } finally {
+    await sql("ROLLBACK");
+  }
+});
+
+test("la compensación no toca una ventana anterior", async () => {
+  await sql("BEGIN");
+  try {
+    await sql(`DELETE FROM public.cuota_busqueda_cliente;
+      DELETE FROM public.cuota_busqueda_hibrida;
+      INSERT INTO public.cuota_busqueda_cliente
+      VALUES ('${"f".repeat(64)}', date_trunc('minute', now()) - interval '5 minutes',
+        (now() AT TIME ZONE 'UTC')::date - 2, 3, 3);`);
+    const liberado = await one(`SELECT public.liberar_busqueda_hibrida_cliente('${"f".repeat(64)}') AS ok`);
+    assert.equal(liberado.ok, false);
+    assert.deepEqual(await one("SELECT solicitudes_minuto, solicitudes_dia FROM public.cuota_busqueda_cliente"), {
+      solicitudes_minuto: 3, solicitudes_dia: 3,
+    });
+  } finally {
+    await sql("ROLLBACK");
+  }
 });
 
 test("la reserva atómica conserva los límites de ambas cuotas", async (t) => {

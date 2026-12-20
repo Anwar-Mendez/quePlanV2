@@ -77,6 +77,19 @@ export function savePlanPreferences(preferences: PlanPreferences): boolean {
   }
 }
 
+/**
+ * Borra la clave en lugar de guardar `{}`: `loadPlanPreferences` vuelve a null y
+ * Plan puede pedir el contexto en /profile como cuando nunca se guardó nada.
+ */
+export function clearPlanPreferences(): boolean {
+  try {
+    localStorage.removeItem(STORAGE_KEY);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 /** Filtros del catálogo remoto; el texto solo lo usa la búsqueda híbrida. */
 export function toCatalogFilters(preferences: PlanPreferences): CatalogFilters {
   return { ...preferences };

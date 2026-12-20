@@ -121,7 +121,10 @@ export async function searchCatalog(
 
   const data: unknown = await response.json();
   if (signal?.aborted) {
-    throw signal.reason ?? new DOMException('Búsqueda cancelada.', 'AbortError');
+    // Un deadline propio no invalida un cuerpo que ya llegó completo; una
+    // cancelación explícita (navegación, sin reason de timeout) sí la invalida.
+    const timedOut = signal.reason instanceof Error && signal.reason.name === 'TimeoutError';
+    if (!timedOut) throw signal.reason ?? new DOMException('Búsqueda cancelada.', 'AbortError');
   }
   if (!isCatalogList(data)) {
     throw new Error('Supabase devolvió una respuesta inesperada.');

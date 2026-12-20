@@ -22,17 +22,26 @@ async function exists(path) {
 function joinContinuations(text) {
   const result = [];
   let current = '';
+  let continuing = false;
   for (const line of text.split(/\r?\n/)) {
-    current += current ? line.replace(/^[ \t]+/, '') : line;
+    // Un comentario de Java Properties ocupa una sola línea física: su barra
+    // final no arrastra la propiedad siguiente hacia el comentario.
+    if (!continuing && /^[ \t]*[#!]/.test(line)) {
+      result.push(line);
+      continue;
+    }
+    current = continuing ? current + line.replace(/^[ \t]+/, '') : line;
     const trailingBackslashes = current.match(/\\+$/)?.[0].length ?? 0;
     if (trailingBackslashes % 2 === 1) {
       current = current.slice(0, -1);
+      continuing = true;
       continue;
     }
     result.push(current);
     current = '';
+    continuing = false;
   }
-  if (current) result.push(current);
+  if (continuing) result.push(current);
   return result.join('\n');
 }
 

@@ -21,6 +21,10 @@ la reserva atómica y devuelve segundos hasta que se liberen las cuotas agotadas
 o medianoche UTC). El HTTP 429 publica este valor en `Retry-After`; la cola offline
 conserva el plan sin gastar un intento, respetando la caducidad de 24 h. La Edge Function
 mantiene compatibilidad con las RPC anteriores únicamente ante 404 durante el despliegue.
+`20261219120000_compensar_cuota_hibrida.sql` añade una RPC privada que devuelve la reserva
+cuando el trabajo falla después de reservar (timeout, 5xx de PostgREST o error no
+recuperable). Solo toca la ventana vigente y nunca deja un contador en cero, así que la
+devolución no regala cuota ni reinicia límites; si la devolución falla, el 503 se mantiene.
 
 ### Desarrollo por red local
 

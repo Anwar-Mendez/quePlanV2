@@ -957,3 +957,80 @@ test('Un lease vencido no permite pisar el guardado de otra pestaña y conserva 
     [firstFilters, secondFilters].sort((left, right) => left.company.localeCompare(right.company)),
   );
 });
+
+test('La cola libera una solicitud fallida antes de rechazar una nueva', async t => {
+  const vite = await createServer({
+    server: { middlewareMode: true, ws: false, watch: null, hmr: false },
+    optimizeDeps: { noDiscovery: true },
+  });
+  t.after(() => vite.close());
+  const { OfflinePlanQueue } = await vite.ssrLoadModule('/src/app/services/offline-plan-queue.ts');
+  const now = Date.now();
+  // La cola programa un vencimiento de 24 h por solicitud: con temporizadores
+  // reales el proceso de prueba no terminaría.
+  t.mock.timers.enable({ apis: ['setTimeout'], now });
+  const requests = Array.from({ length: 10 }, (_, index) => ({
+    requestId: crypto.randomUUID(),
+    sequence: index + 1,
+    createdAt: now,
+    nextAttemptAt: now,
+    attempts: 5,
+    status: 'failed',
+    error: 'sin cupo',
+    filters: { audience: 'turista', company: 'solo', intention: 'explorar', maxBudget: index },
+  }));
+  let disk = JSON.stringify({ version: 1, nextSequence: 10, requests, results: [] });
+  const queue = new OfflinePlanQueue({
+    load: async () => disk,
+    save: async value => { disk = value; },
+    send: async () => { throw new Error('No debe enviarse sin conexión.'); },
+  });
+  const removed = requests[0].requestId;
+  const id = await queue.submit({ audience: 'turista', company: 'solo', intention: 'explorar', maxBudget: 99 });
+  const persisted = JSON.parse(disk);
+  assert.equal(persisted.requests.length, 10);
+  assert.ok(!persisted.requests.some(request => request.requestId === removed), 'la fallida más antigua debe salir');
+  assert.ok(persisted.requests.some(request => request.requestId === id), 'la nueva solicitud debe quedar guardada');
+});
+
+
+test('La cola reintenta un aborto sin reason provocado por su propio deadline', async t => {
+  const vite = await createServer({
+    server: { middlewareMode: true, ws: false, watch: null, hmr: false },
+    optimizeDeps: { noDiscovery: true },
+  });
+  t.after(() => vite.close());
+  const { OfflinePlanQueue } = await vite.ssrLoadModule('/src/app/services/offline-plan-queue.ts');
+  const { HybridSearchError } = await vite.ssrLoadModule('/src/app/services/hybrid-search.service.ts');
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: Date.now() });
+  const flush = () => new Promise(resolve => setImmediate(resolve));
+  const filters = { audience: 'turista', company: 'solo', intention: 'explorar', maxBudget: 0 };
+  let disk = null;
+  let sends = 0;
+  const io = {
+    load: async () => disk,
+    save: async value => { disk = value; },
+    send: async () => {
+      sends += 1;
+      if (sends === 1) {
+        // Simula un WebView que pierde el reason: el transporte reporta "aborted".
+        await new Promise(resolve => setTimeout(resolve, 60_000));
+        throw new HybridSearchError('Búsqueda cancelada.', 'aborted');
+      }
+      return { modo: 'vacio', version_ranking: 2, resultados: [], motivo_fallback: null };
+    },
+  };
+  const queue = new OfflinePlanQueue(io);
+  await queue.submit(filters);
+  queue.setConnected(true);
+  await flush();
+  assert.equal(sends, 1);
+  t.mock.timers.tick(60_000);
+  for (let index = 0; index < 6; index += 1) await flush();
+  assert.equal(JSON.parse(disk).requests[0]?.status, 'pending', 'no debe quedar como failed');
+  t.mock.timers.tick(6_000);
+  for (let index = 0; index < 6; index += 1) await flush();
+  assert.equal(sends, 2);
+  assert.equal(queue.getSnapshot().requests.length, 0);
+  assert.ok(queue.getSnapshot().latest, 'el segundo envío debe guardar el resultado');
+});

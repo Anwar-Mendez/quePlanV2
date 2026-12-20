@@ -1,0 +1,67 @@
+-- Los fallos transitorios del worker (inferencia caída, 5xx de PostgREST) no deben
+-- consumir uno de los cinco intentos: se reprograman con un cupo propio y backoff.
+BEGIN;
+
+SET LOCAL lock_timeout = '5s';
+
+ALTER TABLE public.cola_embeddings
+  ADD COLUMN IF NOT EXISTS reintentos_transitorios integer NOT NULL DEFAULT 0
+  CHECK (reintentos_transitorios >= 0);
+
+-- Una revisión nueva reinicia también el cupo de fallos transitorios.
+CREATE OR REPLACE FUNCTION public.invalidar_embedding(p_id uuid) RETURNS void
+LANGUAGE plpgsql SECURITY INVOKER SET search_path='' AS $$
+DECLARE active boolean;
+BEGIN
+ SELECT activo INTO active FROM public.lugares WHERE id=p_id FOR UPDATE;
+ IF NOT FOUND THEN RETURN; END IF;
+ IF active THEN
+  INSERT INTO public.cola_embeddings(lugar_id) VALUES(p_id)
+  ON CONFLICT(lugar_id) DO UPDATE SET revision=gen_random_uuid(),intentos=0,
+   reintentos_transitorios=0,siguiente_en=now(),cambiado_en=now();
+  UPDATE public.embeddings_lugar SET fuente_hash=NULL WHERE lugar_id=p_id;
+ ELSE
+  DELETE FROM public.cola_embeddings WHERE lugar_id=p_id;
+  DELETE FROM public.embeddings_lugar WHERE lugar_id=p_id;
+ END IF;
+ UPDATE public.trabajos_embeddings SET estado='error',error_codigo='source_changed',terminado_en=now()
+ WHERE lugar_id=p_id AND estado IN ('pendiente','procesando');
+END; $$;
+
+-- Marca el trabajo como fallido y devuelve el intento consumido mientras quede
+-- cupo de reintentos transitorios (3). Después, el fallo consume intento normal.
+CREATE OR REPLACE FUNCTION public.reprogramar_trabajo_embedding(p_job uuid)
+RETURNS boolean
+LANGUAGE plpgsql VOLATILE SECURITY INVOKER SET search_path = ''
+AS $$
+DECLARE
+  target uuid;
+BEGIN
+  UPDATE public.trabajos_embeddings
+  SET estado = 'error', error_codigo = 'transient', terminado_en = now()
+  WHERE id = p_job AND estado = 'procesando'
+  RETURNING lugar_id INTO target;
+  IF NOT FOUND THEN
+    RETURN false;
+  END IF;
+
+  UPDATE public.cola_embeddings
+  SET reintentos_transitorios = reintentos_transitorios + 1,
+      intentos = CASE WHEN reintentos_transitorios < 3
+        THEN GREATEST(0, intentos - 1) ELSE intentos END,
+      siguiente_en = GREATEST(
+        siguiente_en,
+        now() + make_interval(mins => power(2, LEAST(reintentos_transitorios, 4))::integer))
+  WHERE lugar_id = target;
+
+  RETURN true;
+END;
+$$;
+
+REVOKE ALL ON FUNCTION public.reprogramar_trabajo_embedding(uuid) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.reprogramar_trabajo_embedding(uuid) TO service_role;
+
+COMMENT ON FUNCTION public.reprogramar_trabajo_embedding(uuid) IS
+  'Cierra el trabajo fallido y reprograma la cola sin consumir intento mientras queden reintentos transitorios.';
+
+COMMIT;

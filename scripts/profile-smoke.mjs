@@ -94,7 +94,7 @@ test('Las ideas rellenan el texto sin repetirse y Limpiar borra filtros y texto'
   assert.equal(await queryInput(page).inputValue(), '');
   assert.equal(await statusOf(page, '¿Con quién vas?'), 'Cualquiera');
   await page.getByText('Sin filtros: todo el catálogo').waitFor();
-  assert.deepEqual(await stored(page), {}, 'Limpiar debe borrar también las preferencias guardadas');
+  assert.equal(await stored(page), null, 'Limpiar debe borrar la clave de preferencias');
 });
 
 test('Limpiar sigue disponible si vaciar el texto deja preferencias guardadas', async t => {
@@ -106,7 +106,7 @@ test('Limpiar sigue disponible si vaciar el texto deja preferencias guardadas', 
   await page.getByText('Sin filtros: todo el catálogo').waitFor();
   assert.equal(await clearButton(page).evaluate(element => element.disabled), false);
   await clearButton(page).click();
-  assert.deepEqual(await stored(page), {});
+  assert.equal(await stored(page), null);
   assert.equal(await clearButton(page).evaluate(element => element.disabled), true);
 });
 
@@ -115,7 +115,7 @@ test('Si el almacenamiento rechaza el borrado, Limpiar no presenta el formulario
   await option(page, 'Pareja').click();
   await queryInput(page).fill('texto guardado');
   await page.evaluate(() => {
-    Storage.prototype.setItem = () => { throw new Error('Bloqueado'); };
+    Storage.prototype.removeItem = () => { throw new Error('Bloqueado'); };
   });
   await clearButton(page).click();
   await profile(page).getByRole('alert').filter({ hasText: 'No se pudieron borrar' }).waitFor();

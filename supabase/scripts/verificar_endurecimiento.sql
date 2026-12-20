@@ -32,9 +32,11 @@ BEGIN
       OR pg_catalog.has_function_privilege(client_role, 'public.reservar_busqueda_hibrida()', 'EXECUTE')
       OR pg_catalog.has_function_privilege(client_role, 'public.reservar_busqueda_hibrida_cliente(text)', 'EXECUTE')
       OR pg_catalog.has_function_privilege(client_role, 'public.reservar_busqueda_hibrida_con_reintento(text)', 'EXECUTE')
+      OR pg_catalog.has_function_privilege(client_role, 'public.liberar_busqueda_hibrida_cliente(text)', 'EXECUTE')
       OR pg_catalog.has_function_privilege(client_role, 'public.despachar_embeddings(text)', 'EXECUTE')
       OR pg_catalog.has_function_privilege(client_role, 'public.invalidar_embedding(uuid)', 'EXECUTE')
       OR pg_catalog.has_function_privilege(client_role, 'public.finalizar_embedding_sync(uuid,uuid,uuid,text,extensions.vector)', 'EXECUTE')
+      OR pg_catalog.has_function_privilege(client_role, 'public.reprogramar_trabajo_embedding(uuid)', 'EXECUTE')
       OR pg_catalog.has_function_privilege(client_role, 'public.fuente_embedding_lugar(uuid)', 'EXECUTE') THEN
       RAISE EXCEPTION 'El rol % tiene acceso a una función interna del backend', client_role;
     END IF;

@@ -62,17 +62,30 @@ export default function TestPage() {
   const [hybridLoading, setHybridLoading] = useState(false);
   const [hybridError, setHybridError] = useState<string | null>(null);
   const online = useSyncExternalStore(subscribeConnectivity, getConnectivitySnapshot);
+  const hybridRequest = useRef<AbortController | null>(null);
+  useEffect(() => () => hybridRequest.current?.abort(), []);
 
   async function runHybrid() {
+    hybridRequest.current?.abort();
+    const controller = new AbortController();
+    hybridRequest.current = controller;
+    const timeout = setTimeout(
+      () => controller.abort(new DOMException('La búsqueda agotó el tiempo de espera.', 'TimeoutError')),
+      10_000,
+    );
     setHybridLoading(true);
     setHybrid(null);
     setHybridError(null);
     try {
-      setHybrid(await searchHybrid(filters));
+      const result = await searchHybrid(filters, 3, controller.signal);
+      if (hybridRequest.current === controller) setHybrid(result);
     } catch (cause: unknown) {
-      setHybridError(cause instanceof Error ? cause.message : 'Error en búsqueda híbrida.');
+      if (hybridRequest.current === controller) {
+        setHybridError(cause instanceof Error ? cause.message : 'Error en búsqueda híbrida.');
+      }
     } finally {
-      setHybridLoading(false);
+      clearTimeout(timeout);
+      if (hybridRequest.current === controller) setHybridLoading(false);
     }
   }
 
@@ -138,7 +151,8 @@ export default function TestPage() {
           <p className={styles.desktopLocation}>Cancún, Quintana Roo · GPS opcional</p>
         </div>
         <SearchField className={styles.desktopSearch} value={filters.query ?? ''}
-          placeholder="Buscar lugares..." onChange={(v) => change('query', v)} />
+          label="Buscar lugares en el catálogo" placeholder="Buscar lugares..."
+          onChange={(v) => change('query', v)} />
       </header>
       <div className={styles.body}>
         <section className={styles.hero}>
@@ -147,6 +161,7 @@ export default function TestPage() {
           <p className={styles.subtitle}>Consulta el catálogo actual de QuéPlan! en Cancún.</p>
         </section>
         <SearchField className={`${styles.mobileSearch} ${styles.mobileOnly}`}
+          label="Buscar lugares en el catálogo"
           value={filters.query ?? ''} placeholder="¿Qué se te antoja descubrir?"
           onChange={(v) => change('query', v)} />
         <section className={styles.catalogFilters} aria-label="Ubicación opcional">

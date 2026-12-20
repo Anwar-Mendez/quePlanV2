@@ -30,7 +30,7 @@ La [revisión del 10 de diciembre](auditorias/2026-12-01/REMEDIACION.md#2-polít
 
 - `public.buscar_lugares` (V1) y `public.reclamar_trabajo_embedding` (v1) se conservan deliberadamente por compatibilidad con clientes/workers publicados. No son código muerto; ahora v1 está acotada a trabajos legacy.
 - En la revisión manual no se identificaron variables sin usar en las funciones SQL ni en las Edge Functions. `ranking.mjs` y `probar_sincronizacion_embeddings.sql` usan todas sus variables.
-- `supabase/scripts/encolar_embeddings.sql` y `programar_embeddings.sql` siguen llevando la URL del proyecto concreto; es una limitación operativa documentada, no un error de ejecución para este entorno. La programación con `cron.schedule` es idempotente por nombre (probado: dos ejecuciones dejan un solo job).
+- `supabase/scripts/encolar_embeddings.sql` y `programar_embeddings.sql` ya no llevan la URL del proyecto: exigen `SET queplan.project_ref = 'tu-ref'` en la sesión. `programar_embeddings.sql` desprograma el job antes de recrearlo, así que reejecutarlo no duplica ni falla.
 
 ## Verificación de la auditoría inicial
 

@@ -118,6 +118,8 @@ VITE_SUPABASE_PUBLISHABLE_KEY=TU_CLAVE_PUBLICABLE
 
 La clave publicable está destinada al cliente; las claves privadas, `service_role`, JWT de usuarios y contraseñas nunca deben incorporarse a variables VITE ni al APK. No subir archivos de secretos a Git.
 
+`.env.example` trae placeholders: completa la URL y la clave de tu propio proyecto. Las pruebas que consultan datos reales (catálogo, Postman, manual y smoke híbrido) deben apuntar a un proyecto QA, no al compartido de la app; `.env.qa.example` documenta esas variables.
+
 ```bash
 npm run typecheck
 npm run build
@@ -203,9 +205,9 @@ Importar la colección y el entorno de [docs/postman](docs/postman/README.md). I
 | [Catálogo web](.github/workflows/catalog-ci.yml) | TypeScript, build, Playwright, ranking, GPS simulado, offline, pruebas de configuración nativa y smokes simulados; smoke híbrido real solo por `workflow_dispatch` con secretos |
 | [Android](.github/workflows/android-catalog-ci.yml) | Compilación debug, verificación del manifiesto fusionado y APK como artefacto |
 | [iOS](.github/workflows/ios-catalog-ci.yml) | Compilación para simulador sin firma en cambios nativos, dependencias o GPS |
-| [Postman](.github/workflows/postman-rest-ci.yml) | Newman REST (si hay secretos configurados) y CRUD aislado |
+| [Postman](.github/workflows/postman-rest-ci.yml) | Newman REST solo manual (secretos de QA) y CRUD aislado |
 
-Consultar [Actions](https://github.com/Anwar-Mendez/quePlanV2/actions) y los checks del PR correspondiente. Un workflow existente no acredita automáticamente una ejecución exitosa ni una prueba en teléfono físico. Las pruebas que usan el Supabase real y el smoke híbrido se omiten cuando el repositorio no tiene configurados `VITE_SUPABASE_URL` y `VITE_SUPABASE_PUBLISHABLE_KEY`; en PRs de forks no se consulta ningún proyecto de producción.
+Consultar [Actions](https://github.com/Anwar-Mendez/quePlanV2/actions) y los checks del PR correspondiente. Un workflow existente no acredita automáticamente una ejecución exitosa ni una prueba en teléfono físico. Las pruebas que usan el Supabase real y el smoke híbrido solo se ejecutan por `workflow_dispatch` con secretos de QA: en PRs y push no se consulta el catálogo compartido, así que un cambio de datos no bloquea una rama.
 
 ## Android e iOS
 

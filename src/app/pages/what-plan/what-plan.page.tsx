@@ -37,6 +37,9 @@ import styles from './what-plan.module.css';
 
 type PlanStatus = 'loading' | 'error' | 'ready';
 
+const OFFLINE_PLAN_MESSAGE = 'Sin conexión. Guarda la solicitud para enviarla cuando vuelvas a tener red.';
+const RECONNECTED_PLAN_MESSAGE = 'Conexión restablecida. Pulsa Reintentar para buscar tu plan.';
+
 export default function WhatPlanPage() {
   const router = useIonRouter();
   const [preferences, setPreferences] = useState<PlanPreferences | null>(null);
@@ -100,7 +103,7 @@ export default function WhatPlanPage() {
     // Sin red no se gasta una llamada: la cola persistente permite guardar el plan.
     if (!online) {
       setStatus('error');
-      setError('Sin conexión. Guarda la solicitud para enviarla cuando vuelvas a tener red.');
+      setError(OFFLINE_PLAN_MESSAGE);
       return () => controller.abort();
     }
     // Diferido: en StrictMode el primer montaje se cancela antes de gastar cuota híbrida.
@@ -123,6 +126,13 @@ export default function WhatPlanPage() {
       controller.abort();
     };
   }, [preferences, retryKey]);
+
+  // Al reconectar no se consulta sola (gastaría cuota híbrida): solo se avisa de
+  // que el reintento manual ya puede funcionar.
+  useEffect(() => {
+    if (!online) return;
+    setError((current) => current === OFFLINE_PLAN_MESSAGE ? RECONNECTED_PLAN_MESSAGE : current);
+  }, [online]);
 
   // Cambiar la ubicación solo reordena candidatos ya cargados; no repite la consulta híbrida.
   const data = useMemo(

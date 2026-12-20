@@ -13,7 +13,10 @@ import LocateIcon from '../../components/locate-icon/locate-icon';
 
 const ALL_CATEGORIES = 'Todas';
 const NO_PLACES: PlaceMarker[] = [];
-type MapCatalog = { status: 'loading' | 'error' } | { status: 'ready'; places: PlaceMarker[] };
+type MapCatalog =
+  | { status: 'loading' }
+  | { status: 'error'; offline: boolean }
+  | { status: 'ready'; places: PlaceMarker[] };
 
 function matchesCategory(place: PlaceMarker, category: string | null) {
   return category === null || place.categories.includes(category);
@@ -45,8 +48,10 @@ export default function MapPage() {
       .then(places => {
         if (!controller.signal.aborted) setCatalog({ status: 'ready', places });
       })
-      .catch(() => {
-        if (!controller.signal.aborted) setCatalog({ status: 'error' });
+      .catch((cause: unknown) => {
+        // `TypeError` es un fallo de transporte; un HTTP o una configuración
+        // ausente no deben presentarse como «revisa tu conexión».
+        if (!controller.signal.aborted) setCatalog({ status: 'error', offline: cause instanceof TypeError });
       });
     return () => controller.abort();
   }, [retryKey]);
@@ -202,7 +207,10 @@ export default function MapPage() {
             <div>
               <p className={styles.businessMeta} role={catalog.status === 'error' ? 'alert' : 'status'}>
                 {catalog.status === 'loading' ? 'Cargando lugares del catálogo…'
-                  : catalog.status === 'error' ? 'No se pudieron cargar los lugares. Revisa tu conexión.'
+                  : catalog.status === 'error'
+                    ? (catalog.offline
+                      ? 'Sin conexión. Revisa tu red y vuelve a intentar.'
+                      : 'No se pudieron cargar los lugares del catálogo. Vuelve a intentar.')
                   : 'No hay lugares disponibles para explorar en el mapa.'}
               </p>
               {catalog.status === 'error' && (

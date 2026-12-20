@@ -11,6 +11,9 @@ const storeName = 'locks';
 const lockName = 'offline-plans';
 const lockLeaseMs = 30_000;
 const lockPollMs = 25;
+// Sin deadline, un registro con vencimiento lejano o IndexedDB bloqueado deja
+// la pestaña esperando para siempre.
+const lockWaitMs = 10_000;
 
 export class OfflinePlanLockLostError extends Error {
   constructor() {
@@ -120,7 +123,11 @@ export async function withOfflinePlanLock<T>(action: (fence: () => Promise<void>
   if (locks) return locks.request(lockName, () => action(async () => {}));
 
   const owner = createUuid();
-  while (!(await acquire(owner))) await new Promise(resolve => setTimeout(resolve, lockPollMs));
+  const deadline = Date.now() + lockWaitMs;
+  while (!(await acquire(owner))) {
+    if (Date.now() >= deadline) throw new OfflinePlanLockLostError();
+    await new Promise(resolve => setTimeout(resolve, lockPollMs));
+  }
   try {
     return await action(() => assertOwner(owner));
   } finally {
