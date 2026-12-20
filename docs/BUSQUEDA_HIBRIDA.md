@@ -23,8 +23,10 @@ conserva el plan sin gastar un intento, respetando la caducidad de 24 h. La Edge
 mantiene compatibilidad con las RPC anteriores únicamente ante 404 durante el despliegue.
 `20261219120000_compensar_cuota_hibrida.sql` añade una RPC privada que devuelve la reserva
 cuando el trabajo falla después de reservar (timeout, 5xx de PostgREST o error no
-recuperable). Solo toca la ventana vigente y nunca deja un contador en cero, así que la
-devolución no regala cuota ni reinicia límites; si la devolución falla, el 503 se mantiene.
+recuperable). La reserva devuelve las ventanas global y de cliente que realmente cobró, y
+la devolución exige que sigan siendo las vigentes: si el minuto o el día UTC cambiaron,
+no descuenta cargos de otras solicitudes. Nunca deja un contador en cero; si la devolución
+falla, el 503 se mantiene.
 
 ### Desarrollo por red local
 

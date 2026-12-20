@@ -179,7 +179,9 @@ test("429 expone la espera real de cuota, incluida la diaria", async (t) => {
   t.mock.method(globalThis, "fetch", async (url, init) => {
     calls.push(String(url));
     assert.match(JSON.parse(init.body).p_cliente_hash, /^[0-9a-f]{64}$/);
-    return Response.json(delay);
+    return Response.json([{
+      demora: delay, minuto: null, dia: null, cliente_minuto: null, cliente_dia: null,
+    }]);
   });
   for (const seconds of [17, 21600]) {
     delay = seconds;
@@ -190,12 +192,19 @@ test("429 expone la espera real de cuota, incluida la diaria", async (t) => {
     assert.deepEqual(await response.json(), { error: "quota" });
   }
   assert.equal(calls.length, 2);
-  assert.ok(calls.every(url => url.endsWith("/reservar_busqueda_hibrida_con_reintento")));
+  assert.ok(calls.every(url => url.endsWith("/reservar_busqueda_hibrida_detallada")));
 });
 
 test("un fallo de inferencia se informa también cuando no hay candidatos", async (t) => {
   t.mock.method(globalThis, "fetch", async (url) => {
-    if (String(url).endsWith("/reservar_busqueda_hibrida_con_reintento")) return Response.json(0);
+    if (String(url).endsWith("/reservar_busqueda_hibrida_detallada"))
+      return Response.json([{
+        demora: 0,
+        minuto: "2026-12-20T00:00:00Z",
+        dia: "2026-12-20",
+        cliente_minuto: "2026-12-20T00:00:00Z",
+        cliente_dia: "2026-12-20",
+      }]);
     return Response.json({ modo: "vacio", motivo_fallback: null, resultados: [] });
   });
   const response = await handler(new Request("https://proyecto.supabase.co/functions/v1/buscar-lugares-hibrido", {
@@ -215,7 +224,7 @@ test("solo 404 permite volver a la RPC previa; error o respuesta inválida no re
   let status = 404;
   t.mock.method(globalThis, "fetch", async (url) => {
     calls.push(String(url));
-    if (String(url).endsWith("/reservar_busqueda_hibrida_con_reintento"))
+    if (String(url).endsWith("/reservar_busqueda_hibrida_detallada"))
       return status === 200 ? Response.json(null) : Response.json({}, { status });
     return Response.json(false);
   });
@@ -230,4 +239,34 @@ test("solo 404 permite volver a la RPC previa; error o respuesta inválida no re
     assert.equal((await handler(searchRequest())).status, 503);
     assert.equal(calls.length, 1);
   }
+});
+
+test("un fallo después de reservar devuelve solo las ventanas cobradas", async (t) => {
+  let released = null;
+  t.mock.method(globalThis, "fetch", async (url, init) => {
+    const target = String(url);
+    if (target.endsWith("/reservar_busqueda_hibrida_detallada"))
+      return Response.json([{
+        demora: 0,
+        minuto: "2026-12-20T00:01:00Z",
+        dia: "2026-12-20",
+        cliente_minuto: "2026-12-20T00:01:00Z",
+        cliente_dia: "2026-12-20",
+      }]);
+    if (target.endsWith("/liberar_busqueda_hibrida_cliente")) {
+      released = JSON.parse(init.body);
+      return Response.json(true);
+    }
+    return Response.json({}, { status: 503 });
+  });
+  const response = await handler(searchRequest());
+  assert.equal(response.status, 503);
+  assert.deepEqual(released, {
+    p_cliente_hash: released.p_cliente_hash,
+    p_minuto: "2026-12-20T00:01:00Z",
+    p_dia: "2026-12-20",
+    p_cliente_minuto: "2026-12-20T00:01:00Z",
+    p_cliente_dia: "2026-12-20",
+  });
+  assert.match(released.p_cliente_hash, /^[0-9a-f]{64}$/);
 });

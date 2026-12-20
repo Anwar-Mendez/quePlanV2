@@ -15,11 +15,12 @@ Con Node 22, ejecutar desde raíz:
 mkdir -p artifacts/postman
 npx --yes newman@6.2.3 run docs/postman/queplan-rest.postman_collection.json \
   -e docs/postman/queplan-public.postman_environment.json \
+  --env-var "supabase_url=$VITE_SUPABASE_URL" \
   --env-var "publishable_key=$VITE_SUPABASE_PUBLISHABLE_KEY" \
   -r cli,junit --reporter-junit-export artifacts/postman/rest.xml
 ```
 
-Se usa la URL pública del proyecto definida en el entorno. Para una URL distinta, sobreescribir supabase_url. Se consumen tres búsquedas válidas de la cuota global de la Edge Function; evitar repetir sin necesidad. El segundo POST simula el reenvío del mismo contexto; no acredita persistencia nativa ni entrega exactamente una vez. Para comprobar eso se requiere Android e integración de Anwar/Abad.
+El comando toma `VITE_SUPABASE_URL` y `VITE_SUPABASE_PUBLISHABLE_KEY` del entorno o de `.env.qa`; no uses el proyecto compartido de la app. Si el entorno de Postman apunta a otra URL, `supabase_url` la sobreescribe. Se consumen tres búsquedas válidas de la cuota global de la Edge Function; evitar repetir sin necesidad. El segundo POST simula el reenvío del mismo contexto; no acredita persistencia nativa ni entrega exactamente una vez. Para comprobar eso se requiere Android e integración de Anwar/Abad.
 
 ## CRUD autorizado aislado
 

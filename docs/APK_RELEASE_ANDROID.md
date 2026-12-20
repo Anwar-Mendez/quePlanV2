@@ -67,7 +67,8 @@ git check-ignore -v android/keystore.properties   # debe imprimir una regla de .
 No subas el `.jks`, el `.properties` ni capturas con contraseñas. El script de
 release comprueba que las claves existan con valor no vacío y que el archivo
 `storeFile` sea accesible; si una clave se repite, usa la última aparición como
-Gradle. Nunca imprime el contenido de las contraseñas.
+Gradle y desescapa la ruta (`\uXXXX`, `\\`, `\:`) antes de comprobarla. Nunca
+imprime el contenido de las contraseñas.
 
 ## 3. Preparar y compilar
 

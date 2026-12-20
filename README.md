@@ -118,7 +118,7 @@ VITE_SUPABASE_PUBLISHABLE_KEY=TU_CLAVE_PUBLICABLE
 
 La clave publicable está destinada al cliente; las claves privadas, `service_role`, JWT de usuarios y contraseñas nunca deben incorporarse a variables VITE ni al APK. No subir archivos de secretos a Git.
 
-`.env.example` trae placeholders: completa la URL y la clave de tu propio proyecto. Las pruebas que consultan datos reales (catálogo, Postman, manual y smoke híbrido) deben apuntar a un proyecto QA, no al compartido de la app; `.env.qa.example` documenta esas variables.
+`.env.example` trae placeholders: completa la URL y la clave de tu propio proyecto. Las pruebas que consultan datos reales (catálogo, Postman, manual y smoke híbrido) deben apuntar a un proyecto QA, no al compartido de la app; `.env.qa.example` documenta esas variables. Para Newman local, añade `--env-var "supabase_url=$VITE_SUPABASE_URL"` al comando de `docs/postman/README.md`.
 
 ```bash
 npm run typecheck
@@ -167,7 +167,7 @@ Ejemplo de cuerpo para búsqueda híbrida:
 
 Respuesta: `modo` (hibrido/catalogo/vacio), `motivo_fallback`, `version_ranking` y `resultados` con datos, similitud, score y razones. El contrato admite hasta 300 caracteres de texto y 4096 bytes de cuerpo. La cuota actual es 6 solicitudes por minuto y 60 por día UTC por cliente (hash salado del grupo de red, sin almacenar la IP) con techo global de 30 por minuto y 500 por día UTC; todavía no es un límite por identidad. Errores relevantes: HTTP 400, 413, 429 y 503. La RPC interna híbrida y las funciones de administración están reservadas al servidor.
 
-El catálogo productivo es de lectura para el cliente. No habilitar escrituras públicas para demostrar CRUD. El esquema base recuperado incluye las tablas de catálogo, cuentas y embeddings, y las migraciones incrementales añaden las colas internas, la cuota por cliente, el bucket y las políticas que ocultan las relaciones e imágenes de lugares inactivos. La carga del catálogo, la creación del bucket y la programación del cron requieren sus pasos operativos. Reserva `db reset` para entornos desechables. Antes de desplegar, contrasta el historial, las políticas, las extensiones y las funciones desplegadas: el repositorio incluye migraciones hasta `20261218120500` y su aplicación en producción debe verificarse con `supabase migration list` y los scripts de `supabase/scripts/`.
+El catálogo productivo es de lectura para el cliente. No habilitar escrituras públicas para demostrar CRUD. El esquema base recuperado incluye las tablas de catálogo, cuentas y embeddings, y las migraciones incrementales añaden las colas internas, la cuota por cliente, el bucket y las políticas que ocultan las relaciones e imágenes de lugares inactivos. La carga del catálogo, la creación del bucket y la programación del cron requieren sus pasos operativos. Reserva `db reset` para entornos desechables. Antes de desplegar, contrasta el historial, las políticas, las extensiones y las funciones desplegadas: el repositorio incluye migraciones hasta `20261219121000`. Las migraciones `20261219120000` (compensación de cuota) y `20261219121000` (reintentos transitorios) son requisito previo de las Edge Functions de este PR: aplica ambas antes de desplegar `buscar-lugares-hibrido` y `generar-embedding-lugar`, y verifica el resultado con `supabase migration list` y los scripts de `supabase/scripts/`.
 
 ## Pruebas y evidencias
 

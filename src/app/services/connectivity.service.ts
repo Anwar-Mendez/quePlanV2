@@ -8,6 +8,7 @@ import { Network } from '@capacitor/network';
 let connected = typeof navigator === 'undefined' ? true : navigator.onLine;
 let browserListenersReady = false;
 let nativeListenerReady = false;
+let nativeRegistration: Promise<void> | undefined;
 let retryTimer: ReturnType<typeof setTimeout> | undefined;
 let generation = 0;
 const listeners = new Set<() => void>();
@@ -33,20 +34,27 @@ function scheduleNativeRetry() {
   }, 60000);
 }
 
-async function attachNativeListener() {
-  if (nativeListenerReady) return;
-  try {
-    await Network.addListener('networkStatusChange', (status) => {
-      generation++;
-      update(status.connected);
-    });
-    nativeListenerReady = true;
-    // Network no reproduce cambios ocurridos antes de registrar el listener.
-    await refreshConnectivity();
-  } catch {
-    // El puente nativo puede no estar listo: se reintenta sin bloquear la UI.
-    scheduleNativeRetry();
-  }
+function attachNativeListener(): Promise<void> {
+  if (nativeListenerReady) return Promise.resolve();
+  // Startup llama a startConnectivity desde dos lugares: comparte la misma
+  // promesa para no registrar dos callbacks del plugin.
+  nativeRegistration ??= (async () => {
+    try {
+      await Network.addListener('networkStatusChange', (status) => {
+        generation++;
+        update(status.connected);
+      });
+      nativeListenerReady = true;
+      // Network no reproduce cambios ocurridos antes de registrar el listener.
+      await refreshConnectivity();
+    } catch {
+      // El puente nativo puede no estar listo: se reintenta sin bloquear la UI.
+      scheduleNativeRetry();
+    } finally {
+      nativeRegistration = undefined;
+    }
+  })();
+  return nativeRegistration;
 }
 
 export function getConnectivitySnapshot(): boolean {

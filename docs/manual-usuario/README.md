@@ -1,6 +1,6 @@
 # Manual de usuario · entrega E4
 
-En el PR, abra el check **catalogo-web**, entre al resumen de la ejecución y descargue el artefacto **queplan-manual-usuario**. Contiene el PDF independiente, una copia HTML autocontenida, la sección 5 editable para Fran, las ocho figuras PNG y el identificador de compilación. El APK de la misma revisión se descarga del check **android-debug**.
+El artefacto **queplan-manual-usuario** se genera solo en una ejecución manual (`workflow_dispatch`) del workflow **catalogo-web** con los secretos de QA; no se publica en cada PR. Abra esa ejecución, confirme la revisión seleccionada y descargue el artefacto. Contiene el PDF independiente, una copia HTML autocontenida, la sección 5 editable para Fran, las ocho figuras PNG y el identificador de compilación. El APK de la misma revisión se descarga del check **android-debug**, que sí corre en PR y push.
 
 ## Reproducir las capturas
 

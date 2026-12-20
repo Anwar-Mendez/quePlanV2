@@ -154,7 +154,10 @@ export class OfflinePlanQueue {
     const id = await this.serialize(async () => {
       const existing = this.state.requests.find(r => r.status !== 'failed' && JSON.stringify(filters) === JSON.stringify(r.filters));
       if (existing) return existing.requestId;
+      const now = Date.now();
       let requests = this.state.requests;
+      let dismissed = (this.state.dismissed ?? [])
+        .filter(entry => entry.dismissedAt + PLAN_TTL > now);
       if (requests.length >= MAX_REQUESTS) {
         // Una solicitud fallida ya no se enviará: libera su cupo antes de rechazar
         // una nueva, en vez de dejar la cola bloqueada hasta que caduque.
@@ -163,11 +166,17 @@ export class OfflinePlanQueue {
           .sort((left, right) => left.createdAt - right.createdAt)[0];
         if (!oldestFailed) throw new Error('La cola está llena. Revisa las solicitudes pendientes.');
         requests = requests.filter(r => r.requestId !== oldestFailed.requestId);
+        // Tombstone: una respuesta vieja de esa solicitud no debe guardarse después.
+        dismissed = dismissed.filter(entry => entry.requestId !== oldestFailed.requestId);
+        dismissed.push({ requestId: oldestFailed.requestId, dismissedAt: now });
       }
       const sequence = this.state.nextSequence + 1;
-      const request: PendingPlan = { requestId: createUuid(), sequence, createdAt: Date.now(), nextAttemptAt: Date.now(),
+      const request: PendingPlan = { requestId: createUuid(), sequence, createdAt: now, nextAttemptAt: now,
         attempts: 0, filters, status: 'pending' };
-      await this.commit({ ...this.state, nextSequence: sequence, requests: [...requests, request] });
+      const next: StoredPlans = { ...this.state, nextSequence: sequence, requests: [...requests, request] };
+      if (dismissed.length) next.dismissed = dismissed;
+      else delete next.dismissed;
+      await this.commit(next);
       return request.requestId;
     });
     this.wake();

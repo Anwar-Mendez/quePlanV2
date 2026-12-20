@@ -98,8 +98,10 @@ test("una reserva atrasada no retrocede la ventana ni reinicia el contador", asy
   const atrasado = "d".repeat(64);
   await sql(`INSERT INTO public.cuota_busqueda_cliente (cliente_hash, minuto, dia, solicitudes_minuto, solicitudes_dia)
     VALUES ('${atrasado}', date_trunc('minute', now()) + interval '5 minutes', (now() AT TIME ZONE 'UTC')::date, 5, 1)`);
-  const reserva = await one(`SELECT public.reservar_busqueda_hibrida_cliente('${atrasado}') AS ok`);
-  assert.equal(reserva.ok, true);
+  const reserva = await one(`SELECT * FROM public.reservar_busqueda_hibrida_detallada('${atrasado}')`);
+  assert.equal(reserva.demora, 0);
+  // La ventana del cliente devuelta debe ser la vigente que se incrementó.
+  assert.ok(new Date(reserva.cliente_minuto).getTime() > Date.now() + 60000);
   const fila = await one(
     `SELECT minuto, solicitudes_minuto FROM public.cuota_busqueda_cliente WHERE cliente_hash = '${atrasado}'`,
   );
@@ -111,7 +113,7 @@ test("la cuota por cliente es privada y solo la usa service_role", async () => {
   const filas = await sql(`
     SELECT r.rolname,
            has_function_privilege(r.rolname, 'public.reservar_busqueda_hibrida_cliente(text)', 'EXECUTE') AS exec,
-           has_function_privilege(r.rolname, 'public.liberar_busqueda_hibrida_cliente(text)', 'EXECUTE') AS liberar,
+           has_function_privilege(r.rolname, 'public.liberar_busqueda_hibrida_cliente(text,timestamptz,date,timestamptz,date)', 'EXECUTE') AS liberar,
            has_table_privilege(r.rolname, 'public.cuota_busqueda_cliente', 'SELECT') AS sel
       FROM (VALUES ('anon'), ('authenticated'), ('service_role')) AS r(rolname)`);
   const roles = Object.fromEntries(filas.map((fila) => [fila.rolname, fila]));
@@ -125,7 +127,7 @@ test("la cuota por cliente es privada y solo la usa service_role", async () => {
   assert.equal(roles.service_role.sel, true);
 });
 
-test("la compensación devuelve la reserva vigente sin dejar contadores en cero", async () => {
+test("la compensación devuelve la reserva cobrada sin dejar contadores en cero", async () => {
   await sql("BEGIN");
   try {
     await sql(`DELETE FROM public.cuota_busqueda_cliente;
@@ -135,40 +137,64 @@ test("la compensación devuelve la reserva vigente sin dejar contadores en cero"
       INSERT INTO public.cuota_busqueda_cliente
       VALUES ('${clienteA}', date_trunc('minute', now()), (now() AT TIME ZONE 'UTC')::date, 2, 20);`);
 
-    const liberado = await one(`SELECT public.liberar_busqueda_hibrida_cliente('${clienteA}') AS ok`);
+    const reserva = await one(`SELECT * FROM public.reservar_busqueda_hibrida_detallada('${clienteA}')`);
+    assert.equal(reserva.demora, 0);
+
+    const liberado = await one(`SELECT public.liberar_busqueda_hibrida_cliente(
+      '${clienteA}',
+      (SELECT minuto FROM public.cuota_busqueda_hibrida WHERE id),
+      (SELECT dia FROM public.cuota_busqueda_hibrida WHERE id),
+      (SELECT minuto FROM public.cuota_busqueda_cliente WHERE cliente_hash = '${clienteA}'),
+      (SELECT dia FROM public.cuota_busqueda_cliente WHERE cliente_hash = '${clienteA}')
+    ) AS ok`);
     assert.equal(liberado.ok, true);
     assert.deepEqual(await one("SELECT solicitudes_minuto, solicitudes_dia FROM public.cuota_busqueda_hibrida"), {
-      solicitudes_minuto: 9, solicitudes_dia: 99,
+      solicitudes_minuto: 10, solicitudes_dia: 100,
     });
     assert.deepEqual(await one("SELECT solicitudes_minuto, solicitudes_dia FROM public.cuota_busqueda_cliente"), {
-      solicitudes_minuto: 1, solicitudes_dia: 19,
-    });
-
-    // Segunda devolución: el mínimo de cliente es 1, la global sigue bajando.
-    await one(`SELECT public.liberar_busqueda_hibrida_cliente('${clienteA}') AS ok`);
-    assert.deepEqual(await one("SELECT solicitudes_minuto FROM public.cuota_busqueda_cliente"), {
-      solicitudes_minuto: 1,
-    });
-    assert.deepEqual(await one("SELECT solicitudes_minuto FROM public.cuota_busqueda_hibrida"), {
-      solicitudes_minuto: 8,
+      solicitudes_minuto: 2, solicitudes_dia: 20,
     });
   } finally {
     await sql("ROLLBACK");
   }
 });
 
-test("la compensación no toca una ventana anterior", async () => {
+test("la compensación no descuenta una ventana distinta de la cobrada", async () => {
   await sql("BEGIN");
   try {
     await sql(`DELETE FROM public.cuota_busqueda_cliente;
       DELETE FROM public.cuota_busqueda_hibrida;
+      INSERT INTO public.cuota_busqueda_hibrida
+      VALUES (true, date_trunc('minute', now()), (now() AT TIME ZONE 'UTC')::date, 2, 2);
       INSERT INTO public.cuota_busqueda_cliente
-      VALUES ('${"f".repeat(64)}', date_trunc('minute', now()) - interval '5 minutes',
-        (now() AT TIME ZONE 'UTC')::date - 2, 3, 3);`);
-    const liberado = await one(`SELECT public.liberar_busqueda_hibrida_cliente('${"f".repeat(64)}') AS ok`);
-    assert.equal(liberado.ok, false);
-    assert.deepEqual(await one("SELECT solicitudes_minuto, solicitudes_dia FROM public.cuota_busqueda_cliente"), {
-      solicitudes_minuto: 3, solicitudes_dia: 3,
+      VALUES ('${clienteA}', date_trunc('minute', now()), (now() AT TIME ZONE 'UTC')::date, 2, 2);`);
+
+    // La ventana global es de hace 5 minutos y el día anterior; la del cliente sigue vigente.
+    const parcial = await one(`SELECT public.liberar_busqueda_hibrida_cliente(
+      '${clienteA}',
+      date_trunc('minute', now()) - interval '5 minutes',
+      (now() AT TIME ZONE 'UTC')::date - 1,
+      date_trunc('minute', now()),
+      (now() AT TIME ZONE 'UTC')::date
+    ) AS ok`);
+    assert.equal(parcial.ok, true, 'solo debe devolver la ventana del cliente');
+    assert.deepEqual(await one("SELECT solicitudes_minuto, solicitudes_dia FROM public.cuota_busqueda_hibrida"), {
+      solicitudes_minuto: 2, solicitudes_dia: 2,
+    });
+    assert.deepEqual(await one("SELECT solicitudes_minuto FROM public.cuota_busqueda_cliente"), {
+      solicitudes_minuto: 1,
+    });
+
+    const ninguna = await one(`SELECT public.liberar_busqueda_hibrida_cliente(
+      '${clienteA}',
+      date_trunc('minute', now()) - interval '5 minutes',
+      (now() AT TIME ZONE 'UTC')::date - 1,
+      date_trunc('minute', now()) - interval '5 minutes',
+      (now() AT TIME ZONE 'UTC')::date - 1
+    ) AS ok`);
+    assert.equal(ninguna.ok, false);
+    assert.deepEqual(await one("SELECT solicitudes_minuto, solicitudes_dia FROM public.cuota_busqueda_hibrida"), {
+      solicitudes_minuto: 2, solicitudes_dia: 2,
     });
   } finally {
     await sql("ROLLBACK");

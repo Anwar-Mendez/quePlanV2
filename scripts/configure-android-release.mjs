@@ -45,6 +45,24 @@ function joinContinuations(text) {
   return result.join('\n');
 }
 
+/**
+ * Deshace los escapes de Java Properties (`\uXXXX`, `\\`, `\:`, `\ `) para
+ * comprobar la ruta que Gradle deriva, no el texto crudo del archivo.
+ */
+function unescapeProperty(value) {
+  return value.replace(/\\(u[0-9a-fA-F]{4}|.)/g, (_, escape) => {
+    if (escape.length === 5 && escape[0] === 'u')
+      return String.fromCharCode(parseInt(escape.slice(1), 16));
+    switch (escape) {
+      case 't': return '\t';
+      case 'n': return '\n';
+      case 'r': return '\r';
+      case 'f': return '\f';
+      default: return escape;
+    }
+  });
+}
+
 if (!(await exists('android'))) {
   throw new Error('No existe android/. Ejecuta primero npm run android:init.');
 }
@@ -106,7 +124,7 @@ if (hasKeystore) {
   if (missing.length > 0) {
     throw new Error(`android/keystore.properties no define o deja vacío: ${missing.join(', ')}.`);
   }
-  const storeFile = values.storeFile;
+  const storeFile = unescapeProperty(values.storeFile ?? '');
   const storePath = storeFile && (isAbsolute(storeFile) ? storeFile : join('android', storeFile));
   if (!storePath || !(await exists(storePath))) {
     throw new Error('El storeFile de android/keystore.properties no existe o no es accesible.');

@@ -991,6 +991,7 @@ test('La cola libera una solicitud fallida antes de rechazar una nueva', async t
   assert.equal(persisted.requests.length, 10);
   assert.ok(!persisted.requests.some(request => request.requestId === removed), 'la fallida más antigua debe salir');
   assert.ok(persisted.requests.some(request => request.requestId === id), 'la nueva solicitud debe quedar guardada');
+  assert.ok(persisted.dismissed?.some(entry => entry.requestId === removed), 'la expulsada debe dejar tombstone');
 });
 
 

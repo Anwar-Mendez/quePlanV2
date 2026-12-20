@@ -37,10 +37,21 @@ AS $$
 DECLARE
   target uuid;
 BEGIN
-  UPDATE public.trabajos_embeddings
+  SELECT t.lugar_id INTO target
+  FROM public.trabajos_embeddings t
+  WHERE t.id = p_job;
+  IF NOT FOUND THEN
+    RETURN false;
+  END IF;
+
+  -- Mismo orden que invalidar_embedding y finalizar_embedding_sync: primero la
+  -- cola y después el trabajo. Así una edición del catálogo no queda en deadlock.
+  PERFORM 1 FROM public.cola_embeddings c WHERE c.lugar_id = target FOR UPDATE;
+
+  UPDATE public.trabajos_embeddings t
   SET estado = 'error', error_codigo = 'transient', terminado_en = now()
-  WHERE id = p_job AND estado = 'procesando'
-  RETURNING lugar_id INTO target;
+  WHERE t.id = p_job AND t.estado = 'procesando'
+  RETURNING t.lugar_id INTO target;
   IF NOT FOUND THEN
     RETURN false;
   END IF;

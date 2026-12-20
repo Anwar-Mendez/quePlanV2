@@ -152,28 +152,62 @@ export async function clientHash(
     (byte) => byte.toString(16).padStart(2, "0"),
   ).join("");
 }
+type QuotaWindow = {
+  client: string | null;
+  minuto: string;
+  dia: string;
+  clienteMinuto: string | null;
+  clienteDia: string | null;
+};
 // 0 concede la reserva; un valor positivo indica Retry-After en segundos.
-async function reserve(client: string | null): Promise<number> {
+// También devuelve las ventanas cobradas para no descontar cargos de otras.
+async function reserve(
+  client: string | null,
+): Promise<{ retryAfter: number; window: QuotaWindow | null }> {
   try {
-    const delay: unknown = await rpc("reservar_busqueda_hibrida_con_reintento", {
+    const rows: unknown = await rpc("reservar_busqueda_hibrida_detallada", {
       p_cliente_hash: client,
     });
+    if (
+      !Array.isArray(rows) || rows.length !== 1 || rows[0] === null ||
+      typeof rows[0] !== "object"
+    )
+      throw new Error("invalid quota response");
+    const row = rows[0] as Record<string, unknown>;
+    const delay = row.demora;
     if (typeof delay !== "number" || !Number.isSafeInteger(delay) || delay < 0)
       throw new Error("invalid quota response");
-    return delay;
+    if (delay > 0) return { retryAfter: delay, window: null };
+    if (typeof row.minuto !== "string" || typeof row.dia !== "string")
+      throw new Error("invalid quota response");
+    return {
+      retryAfter: 0,
+      window: {
+        client,
+        minuto: row.minuto,
+        dia: row.dia,
+        clienteMinuto: typeof row.cliente_minuto === "string"
+          ? row.cliente_minuto
+          : null,
+        clienteDia: typeof row.cliente_dia === "string"
+          ? row.cliente_dia
+          : null,
+      },
+    };
   } catch (error) {
     // Compatibilidad de despliegue: solo 404 de la nueva RPC permite usar la
     // anterior. Nunca repetir una reserva por error transitorio o respuesta inválida.
     if (!(error instanceof RpcError) || error.status !== 404) throw error;
-    console.error("quota rpc missing", "reservar_busqueda_hibrida_con_reintento");
+    console.error("quota rpc missing", "reservar_busqueda_hibrida_detallada");
   }
   if (client) {
     try {
       const perClient: unknown = await rpc("reservar_busqueda_hibrida_cliente", {
         p_cliente_hash: client,
       });
-      if (typeof perClient !== "boolean") throw new Error("invalid quota response");
-      return perClient ? 0 : 60;
+      if (typeof perClient !== "boolean")
+        throw new Error("invalid quota response");
+      return { retryAfter: perClient ? 0 : 60, window: null };
     } catch (error) {
       if (!(error instanceof RpcError) || error.status !== 404) throw error;
       console.error("quota rpc missing", "reservar_busqueda_hibrida_cliente");
@@ -181,14 +215,18 @@ async function reserve(client: string | null): Promise<number> {
   }
   const global: unknown = await rpc("reservar_busqueda_hibrida", {});
   if (typeof global !== "boolean") throw new Error("invalid quota response");
-  return global ? 0 : 60;
+  return { retryAfter: global ? 0 : 60, window: null };
 }
 // La reserva se hace antes del trabajo costoso; si la búsqueda falla después, se
-// devuelve. Es best effort: un fallo al liberar no oculta el error original.
-async function releaseQuota(client: string | null): Promise<void> {
+// devuelve solo la ventana cobrada. Un fallo al liberar no oculta el error original.
+async function releaseQuota(quota: QuotaWindow): Promise<void> {
   try {
     const released: unknown = await rpc("liberar_busqueda_hibrida_cliente", {
-      p_cliente_hash: client,
+      p_cliente_hash: quota.client,
+      p_minuto: quota.minuto,
+      p_dia: quota.dia,
+      p_cliente_minuto: quota.clienteMinuto,
+      p_cliente_dia: quota.clienteDia,
     });
     if (typeof released !== "boolean")
       console.error("quota release invalid response");
@@ -217,7 +255,7 @@ Deno.serve(async (req) => {
   if (req.method !== "POST")
     return reply(req, 405, { error: "method" }, { Allow: "POST, OPTIONS" });
   // Identifica la reserva vigente para poder devolverla si el trabajo falla.
-  let quota: { client: string | null } | null = null;
+  let quota: QuotaWindow | null = null;
   try {
     const reader = req.body?.getReader();
     if (!reader) return reply(req, 400, { error: "body" });
@@ -294,10 +332,10 @@ Deno.serve(async (req) => {
     const rankingV2 = input.rankingVersion === 2;
     const client = await clientHash(req);
     if (!client) console.error("quota client unresolved");
-    const retryAfter = await reserve(client);
-    if (retryAfter > 0)
-      return reply(req, 429, { error: "quota" }, { "Retry-After": String(retryAfter) });
-    quota = { client };
+    const reservation = await reserve(client);
+    if (reservation.retryAfter > 0)
+      return reply(req, 429, { error: "quota" }, { "Retry-After": String(reservation.retryAfter) });
+    quota = reservation.window;
     const query =
       typeof input.query === "string"
         ? input.query.normalize("NFC").trim()
@@ -356,7 +394,7 @@ Deno.serve(async (req) => {
     );
   } catch (error) {
     // Un 503, timeout o fallo de PostgREST no debe consumir la reserva del cliente.
-    if (quota) await releaseQuota(quota.client);
+    if (quota) await releaseQuota(quota);
     console.error(
       "hybrid search failed",
       error instanceof Error ? error.message : "unknown",

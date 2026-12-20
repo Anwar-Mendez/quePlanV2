@@ -14,9 +14,9 @@ for (const key of keys) {
   const entry = `<key>${key}</key>\n\t<string>${usage}</string>`;
   // Cubre <string>...</string>, <string/>, y comentarios/espacios entre la clave y el valor.
   // El comentario se ancla a su primer `-->` para no tragarse claves posteriores al retroceder.
-  // XML admite espacios antes de `>`: `<string >valor</string>` también es una descripción válida.
+  // XML admite espacios antes de `>`: `<string >valor</string >` también es una descripción válida.
   const existing = new RegExp(
-    `<key>${key}</key>(?:\\s|<!--(?:(?!-->)[\\s\\S])*?-->)*<string(?:\\s*/>|\\s*>([\\s\\S]*?)<\\/string>)`,
+    `<key>${key}</key>(?:\\s|<!--(?:(?!-->)[\\s\\S])*?-->)*<string(?:\\s*/>|\\s*>([\\s\\S]*?)<\/string\\s*>)`,
   );
   const match = plist.match(existing);
   if (match) {
