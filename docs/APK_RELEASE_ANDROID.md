@@ -70,6 +70,13 @@ release comprueba que las claves existan con valor no vacío y que el archivo
 Gradle y desescapa la ruta (`\uXXXX`, `\\`, `\:`) antes de comprobarla. Nunca
 imprime el contenido de las contraseñas.
 
+Gradle carga este archivo con `Properties.load(InputStream)`, que decodifica los
+bytes como ISO-8859-1 y no como UTF-8; la preparación lee el archivo con la misma
+codificación para comprobar la ruta que Gradle abrirá. Si la ruta del keystore
+contiene caracteres no ASCII (por ejemplo una `ñ` en tu usuario), escríbelos con
+su escape Java (`\u00F1`) en lugar del carácter literal: el archivo queda en ASCII
+puro y ambos lados derivan la misma ruta, sin renombrar el keystore.
+
 ## 3. Preparar y compilar
 
 Desde la raíz del repositorio:
@@ -93,7 +100,9 @@ proyecto inexistente. Resuelve el mismo entorno de producción que Vite (entorno
 proceso, `.env.production.local`, `.env.production`, `.env.local` y `.env`, en ese
 orden de prioridad), así que unos valores reales en `.env.production` o en el proceso
 tienen prioridad sobre los placeholders de `.env`; si el valor efectivo sigue siendo
-una plantilla, la preparación se rechaza.
+una plantilla, la preparación se rechaza. Dentro de un mismo archivo manda la última
+asignación de la variable, como en dotenv, y una variable del proceso cuenta incluso
+vacía: se valida el valor que Vite empaquetaría, no el texto crudo de la línea.
 
 `android:release:prepare` ejecuta `android:sync` (build web + `cap sync` +
 permisos) y luego `scripts/configure-android-release.mjs`, que añade la firma

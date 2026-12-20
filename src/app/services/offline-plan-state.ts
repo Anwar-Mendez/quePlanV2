@@ -20,6 +20,8 @@ export interface PendingPlan {
   status: 'pending' | 'sending' | 'failed';
   attemptId?: string;
   leaseExpiresAt?: number;
+  /** Descarte registrado en la propia fila cuando no hay cupo para un tombstone. */
+  dismissedAt?: number;
   error?: string;
 }
 
@@ -105,18 +107,26 @@ export function restorePlans(raw: string | null, now = Date.now()) {
         result: last.result, createdAt: Math.min(last.createdAt as number, now) });
     }
 
+    // Las filas con descarte en sitio están inertes: no ocupan cupo de la cola, pero
+    // el total de filas sigue acotado para no crecer sin límite en el almacenamiento.
+    let activeRequests = 0;
     for (const row of data.requests) {
       const filters = isRecord(row) && normalizePlan(row.filters);
+      const dismissedAt = isRecord(row) && isUint(row.dismissedAt) ? row.dismissedAt : undefined;
+      const overCapacity = dismissedAt === undefined
+        ? activeRequests >= MAX_REQUESTS
+        : state.requests.length >= MAX_REQUESTS + MAX_DISMISSED;
       if (!isRecord(row) || !filters || !uuid(row.requestId) || !fresh(row.createdAt, now) ||
           !isUint(row.attempts) || row.attempts > MAX_ATTEMPTS || !isUint(row.nextAttemptAt) ||
           !['pending','sending','failed'].includes(String(row.status)) ||
-          state.requests.length >= MAX_REQUESTS || state.requests.some(item => item.requestId === row.requestId)) {
+          overCapacity || state.requests.some(item => item.requestId === row.requestId)) {
         discarded = true;
         continue;
       }
       const sequence = sequenceFor(row);
       const attemptId = uuid(row.attemptId) ? row.attemptId : undefined;
       const leaseExpiresAt = isUint(row.leaseExpiresAt) ? row.leaseExpiresAt : undefined;
+      if (dismissedAt === undefined) activeRequests += 1;
       const activeAttempt = row.status === 'sending' && attemptId !== undefined &&
         leaseExpiresAt !== undefined && leaseExpiresAt > now && leaseExpiresAt <= now + PLAN_TTL;
       const failed = row.status === 'failed' || (row.attempts === MAX_ATTEMPTS && !activeAttempt);
@@ -130,6 +140,7 @@ export function restorePlans(raw: string | null, now = Date.now()) {
         nextAttemptAt, status: activeAttempt ? 'sending' : failed ? 'failed' : 'pending',
         attemptId,
         leaseExpiresAt: retainLease ? leaseExpiresAt : undefined,
+        dismissedAt,
         error: failed ? 'La solicitud se detuvo. Puedes descartarla y volver a solicitarla.' : undefined });
     }
 

@@ -29,7 +29,9 @@ export default function CatalogPlanRequest({ preferences }: { preferences: PlanP
     minBudget: source.minBudget,
     maxBudget: source.maxBudget,
   };
-  const request = requests.find((item) => sameContext(filters, item.filters));
+  // Las filas con descarte registrado en sitio solo conservan la protección contra
+  // respuestas tardías: para la UI la solicitud ya está descartada.
+  const request = requests.find((item) => item.dismissedAt === undefined && sameContext(filters, item.filters));
   const result = results.find((item) => sameContext(filters, item.filters) &&
     (!selectedId || item.requestId === selectedId))?.result;
 

@@ -82,7 +82,9 @@ function parseProperty(line) {
  * una URL válida cuyo comentario mencione un placeholder.
  */
 function envValue(env, name) {
-  const line = env.split(/\r\n|\r|\n/).find(entry => entry.startsWith(`${name}=`));
+  // dotenv aplica la última asignación de una clave repetida en el mismo archivo:
+  // debe validarse la que Vite empaquetaría, no una anterior que la oculte.
+  const line = env.split(/\r\n|\r|\n/).filter(entry => entry.startsWith(`${name}=`)).at(-1);
   if (line === undefined) return undefined;
   const raw = line.slice(name.length + 1).trim();
   const quote = raw[0];
@@ -97,14 +99,14 @@ function envValue(env, name) {
  * Valor efectivo de una variable pública como lo resuelve Vite en un build de
  * producción, de mayor a menor prioridad: entorno del proceso,
  * `.env.production.local`, `.env.production`, `.env.local` y `.env`.
- * Un valor vacío del proceso cuenta como no configurado, para que variables
- * heredadas del entorno no invaliden la comprobación de los archivos.
+ * Una variable del proceso prevalece siempre, incluso vacía: es el valor que Vite
+ * empaquetaría, así que la comprobación debe usar exactamente ese.
  */
 const ENV_FILES = ['.env.production.local', '.env.production', '.env.local', '.env'];
 
 async function effectiveEnvValue(name) {
   const fromProcess = process.env[name];
-  if (fromProcess !== undefined && fromProcess.trim() !== '') return fromProcess;
+  if (fromProcess !== undefined) return fromProcess;
   for (const file of ENV_FILES) {
     if (!(await exists(file))) continue;
     const value = envValue(await readFile(file, 'utf8'), name);
@@ -172,7 +174,9 @@ $1`);
 
 const hasKeystore = await exists(keystoreProperties);
 if (hasKeystore) {
-  const properties = joinContinuations(await readFile(keystoreProperties, 'utf8'));
+  // Properties.load(InputStream) decodifica los bytes como ISO-8859-1, no como UTF-8:
+  // se lee igual para comprobar la misma ruta que Gradle abrirá.
+  const properties = joinContinuations(await readFile(keystoreProperties, 'latin1'));
   const required = ['storeFile', 'storePassword', 'keyAlias', 'keyPassword'];
   // Gradle (`Properties.load`) decodifica la clave y se queda con su última
   // aparición: la forma escapada (`store\u0046ile`) y la literal compiten por el

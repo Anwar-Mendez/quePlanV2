@@ -19,6 +19,14 @@ test('El campo de búsqueda de /test nombra el input nativo con su etiqueta acce
 
   // IonSearchbar fija `aria-label="search text"` en el input nativo y no reenvía el
   // del host: se comprueba el input real (con o sin shadow DOM) y el árbol a11y.
+  // SearchField aplica el nombre en un useEffect tras resolver getInputElement():
+  // se espera a ese efecto antes de leer, o la lectura vería null o "search text".
+  await page.waitForFunction(expected => [...document.querySelectorAll('ion-searchbar')].every(element => {
+    const input = element.shadowRoot?.querySelector('input') ?? element.querySelector('input');
+    return input?.getAttribute('aria-label') === expected;
+  }), 'Buscar lugares en el catálogo', { timeout: 5000 }).catch(() => {
+    // Si el nombre nunca llega, las aserciones de abajo informan del valor leído.
+  });
   const labels = await page.locator('ion-searchbar').evaluateAll(elements => elements.map(element => {
     const input = element.shadowRoot?.querySelector('input') ?? element.querySelector('input');
     return input?.getAttribute('aria-label') ?? null;

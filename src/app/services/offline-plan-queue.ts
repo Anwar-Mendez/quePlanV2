@@ -34,7 +34,6 @@ type ActiveAttempt = PendingPlan & { attemptId: string; leaseExpiresAt: number }
 const backoff = [5000, 15000, 60000, 120000];
 const storageFailure = 'No se pudo acceder al almacenamiento de planes. Revisa el espacio disponible.';
 const lockContentionNotice = 'Otra pestaña está actualizando tus planes. Se reintentará.';
-const dismissedCapacity = 'Hay demasiados descartes recientes. Espera a que caduquen antes de descartar otro plan.';
 const sameFilters = (left: CatalogFilters, right: CatalogFilters) => JSON.stringify(left) === JSON.stringify(right);
 const stableJson = (value: unknown): string => {
   if (Array.isArray(value)) return `[${value.map(stableJson).join(',')}]`;
@@ -160,22 +159,29 @@ export class OfflinePlanQueue {
       let requests = this.state.requests;
       let dismissed = (this.state.dismissed ?? [])
         .filter(entry => entry.dismissedAt + PLAN_TTL > now);
-      if (requests.length >= MAX_REQUESTS) {
+      // Las filas con descarte en sitio están inertes: no se envían ni ocupan cupo.
+      const active = requests.filter(r => r.dismissedAt === undefined);
+      if (active.length >= MAX_REQUESTS) {
         // Una solicitud fallida ya no se enviará: libera su cupo antes de rechazar
         // una nueva, en vez de dejar la cola bloqueada hasta que caduque. Solo se
         // expulsa una fallida sin intento en vuelo: si conserva leaseExpiresAt, otra
         // pestaña puede tener ya su resultado y expulsarla perdería esa respuesta.
-        const oldestFailed = requests
+        const oldestFailed = active
           .filter(r => r.status === 'failed' && r.leaseExpiresAt === undefined)
           .sort((left, right) => left.createdAt - right.createdAt)[0];
         if (!oldestFailed) throw new Error('La cola está llena. Revisa las solicitudes pendientes.');
-        // Sin cupo para otro tombstone se rechaza la expedición en vez de borrar un
-        // descarte vigente o expulsar una solicitud que aún puede entregar.
-        if (dismissed.length >= MAX_DISMISSED) throw new Error(dismissedCapacity);
-        requests = requests.filter(r => r.requestId !== oldestFailed.requestId);
-        // Tombstone: una respuesta vieja de esa solicitud no debe guardarse después.
-        dismissed = dismissed.filter(entry => entry.requestId !== oldestFailed.requestId);
-        dismissed.push({ requestId: oldestFailed.requestId, dismissedAt: now });
+        if (dismissed.length >= MAX_DISMISSED) {
+          // Sin cupo para otro tombstone no se borra ningún descarte vigente: la
+          // fallida queda inerte con la marca en su propia fila y saveDelivery sigue
+          // rechazando su respuesta tardía. La solicitud nueva no se bloquea por
+          // descartes antiguos y ninguna protección se pierde.
+          requests = requests.map(r => r.requestId === oldestFailed.requestId ? { ...r, dismissedAt: now } : r);
+        } else {
+          requests = requests.filter(r => r.requestId !== oldestFailed.requestId);
+          // Tombstone: una respuesta vieja de esa solicitud no debe guardarse después.
+          dismissed = dismissed.filter(entry => entry.requestId !== oldestFailed.requestId);
+          dismissed.push({ requestId: oldestFailed.requestId, dismissedAt: now });
+        }
       }
       const sequence = this.state.nextSequence + 1;
       const request: PendingPlan = { requestId: createUuid(), sequence, createdAt: now, nextAttemptAt: now,
@@ -199,10 +205,18 @@ export class OfflinePlanQueue {
       // otra pestaña ya la expulsó, su descarte debe sobrevivir a este dismiss.
       const dismissed = (this.state.dismissed ?? []).filter(entry =>
         entry.dismissedAt + PLAN_TTL > now && (!failed || entry.requestId !== id));
-      if (failed) {
-        if (dismissed.length >= MAX_DISMISSED) throw new Error(dismissedCapacity);
-        dismissed.push({ requestId: id, dismissedAt: now });
+      if (failed && dismissed.length >= MAX_DISMISSED) {
+        // Sin cupo para otro tombstone el descarte se registra en la propia fila:
+        // la acción del usuario nunca se bloquea y saveDelivery sigue rechazando una
+        // respuesta tardía mediante dismissedAt. La fila queda inerte (no se envía ni
+        // ocupa cupo de la cola) hasta que caduque con el TTL de la solicitud.
+        await this.commit({
+          ...this.state,
+          requests: this.state.requests.map(r => r.requestId === id ? { ...r, dismissedAt: now } : r),
+        });
+        return;
       }
+      if (failed) dismissed.push({ requestId: id, dismissedAt: now });
       const next: StoredPlans = { ...this.state, requests };
       if (dismissed.length) next.dismissed = dismissed;
       else delete next.dismissed;
@@ -288,7 +302,8 @@ export class OfflinePlanQueue {
 
     if (delivery.kind === 'success') {
       const request = this.state.requests.find(item => item.requestId === delivery.requestId);
-      const dismissed = this.state.dismissed?.some(entry => entry.requestId === delivery.requestId) ?? false;
+      const dismissed = request?.dismissedAt !== undefined ||
+        (this.state.dismissed?.some(entry => entry.requestId === delivery.requestId) ?? false);
       const ownsAttempt = request !== undefined && request.attemptId === delivery.attemptId;
       const alreadySaved = this.state.results.some(result => result.requestId === delivery.requestId);
       const newerResult = this.state.results.some(result => sameFilters(result.filters, delivery.filters) &&
@@ -318,7 +333,11 @@ export class OfflinePlanQueue {
       }
     } else {
       const current = this.state.requests.find(request => request.requestId === delivery.requestId);
-      const ownsAttempt = current !== undefined && current.attemptId === delivery.attemptId;
+      // Un fallo tardío tampoco debe reabrir un descarte: reemplazar la fila borraría
+      // su dismissedAt y la solicitud volvería a mostrarse como pendiente de descartar.
+      const dismissed = current?.dismissedAt !== undefined ||
+        (this.state.dismissed?.some(entry => entry.requestId === delivery.requestId) ?? false);
+      const ownsAttempt = current !== undefined && !dismissed && current.attemptId === delivery.attemptId;
       if (ownsAttempt) {
         await this.replace(delivery.request);
       }

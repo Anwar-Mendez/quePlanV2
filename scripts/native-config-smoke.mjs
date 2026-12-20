@@ -18,10 +18,17 @@ async function workspace(t) {
 }
 
 function run(script, cwd, env) {
-  return spawnSync(process.execPath, [script], {
-    cwd, encoding: 'utf8', env: env ? { ...process.env, ...env } : process.env,
-  });
+  // Un valor `undefined` elimina la variable heredada: las pruebas no deben depender
+  // de los secretos de Supabase que CI exporta en el job.
+  const merged = { ...process.env, ...(env ?? {}) };
+  for (const [key, value] of Object.entries(env ?? {})) {
+    if (value === undefined) delete merged[key];
+  }
+  return spawnSync(process.execPath, [script], { cwd, encoding: 'utf8', env: merged });
 }
+
+// Entorno sin las variables públicas de Supabase heredadas del proceso o de CI.
+const NO_SUPABASE_ENV = { VITE_SUPABASE_URL: undefined, VITE_SUPABASE_PUBLISHABLE_KEY: undefined };
 
 const GRADLE_TEMPLATE = `apply plugin: 'com.android.application'
 
@@ -418,9 +425,7 @@ test('Android release: rechaza un .env que conserva los placeholders de ejemplo'
     'VITE_SUPABASE_URL=https://TU_PROYECTO.supabase.co\nVITE_SUPABASE_PUBLISHABLE_KEY=TU_CLAVE_PUBLICABLE\n');
   // CI exporta estos secretos en el job: se limpian para que no prevalezcan sobre
   // los placeholders del fixture y la prueba siga comprobando el rechazo.
-  const result = run(scripts.androidRelease, root, {
-    VITE_SUPABASE_URL: '', VITE_SUPABASE_PUBLISHABLE_KEY: '',
-  });
+  const result = run(scripts.androidRelease, root, NO_SUPABASE_ENV);
   assert.notEqual(result.status, 0);
   assert.match(result.stderr, /VITE_SUPABASE_URL/);
   assert.match(result.stderr, /VITE_SUPABASE_PUBLISHABLE_KEY/);
@@ -538,9 +543,7 @@ test('Android release: .env.production con valores reales prevalece sobre .env',
     'VITE_SUPABASE_URL=https://TU_PROYECTO.supabase.co\nVITE_SUPABASE_PUBLISHABLE_KEY=TU_CLAVE_PUBLICABLE\n');
   await writeFile(join(root, '.env.production'),
     'VITE_SUPABASE_URL=https://qa-project.supabase.co\nVITE_SUPABASE_PUBLISHABLE_KEY=sb_publishable_qa\n');
-  const result = run(scripts.androidRelease, root, {
-    VITE_SUPABASE_URL: '', VITE_SUPABASE_PUBLISHABLE_KEY: '',
-  });
+  const result = run(scripts.androidRelease, root, NO_SUPABASE_ENV);
   assert.equal(result.status, 0, result.stderr);
 });
 
@@ -552,9 +555,7 @@ test('Android release: rechaza placeholders en .env.production aunque .env sea v
     'VITE_SUPABASE_URL=https://qa-project.supabase.co\nVITE_SUPABASE_PUBLISHABLE_KEY=sb_publishable_qa\n');
   await writeFile(join(root, '.env.production'),
     'VITE_SUPABASE_URL=https://TU_PROYECTO.supabase.co\nVITE_SUPABASE_PUBLISHABLE_KEY=sb_publishable_qa\n');
-  const result = run(scripts.androidRelease, root, {
-    VITE_SUPABASE_URL: '', VITE_SUPABASE_PUBLISHABLE_KEY: '',
-  });
+  const result = run(scripts.androidRelease, root, NO_SUPABASE_ENV);
   assert.notEqual(result.status, 0);
   assert.match(result.stderr, /VITE_SUPABASE_URL/);
   assert.doesNotMatch(result.stderr, /VITE_SUPABASE_PUBLISHABLE_KEY/);
@@ -583,4 +584,61 @@ test('Android release: tampoco recorta un espacio final escapado en storeFile', 
   const result = run(scripts.androidRelease, root);
   assert.notEqual(result.status, 0);
   assert.match(result.stderr, /storeFile/);
+});
+
+test('Android release: valida la última asignación de .env, como hace dotenv', async t => {
+  const root = await workspace(t);
+  await mkdir(join(root, 'android/app'), { recursive: true });
+  await writeFile(join(root, 'android/app/build.gradle'), GRADLE_TEMPLATE);
+  await writeFile(join(root, '.env'),
+    'VITE_SUPABASE_URL=https://qa-project.supabase.co\nVITE_SUPABASE_URL=https://TU_PROYECTO.supabase.co\nVITE_SUPABASE_PUBLISHABLE_KEY=sb_publishable_qa\n');
+  const result = run(scripts.androidRelease, root, NO_SUPABASE_ENV);
+  assert.notEqual(result.status, 0, 'la plantilla final es la que Vite empaquetaría');
+  assert.match(result.stderr, /VITE_SUPABASE_URL/);
+});
+
+test('Android release: una asignación final válida no se rechaza por una anterior', async t => {
+  const root = await workspace(t);
+  await mkdir(join(root, 'android/app'), { recursive: true });
+  await writeFile(join(root, 'android/app/build.gradle'), GRADLE_TEMPLATE);
+  await writeFile(join(root, '.env'),
+    'VITE_SUPABASE_URL=https://TU_PROYECTO.supabase.co\nVITE_SUPABASE_URL=https://qa-project.supabase.co\nVITE_SUPABASE_PUBLISHABLE_KEY=sb_publishable_qa\n');
+  const result = run(scripts.androidRelease, root, NO_SUPABASE_ENV);
+  assert.equal(result.status, 0, result.stderr);
+});
+
+test('Android release: una variable de proceso vacía prevalece como en Vite', async t => {
+  const root = await workspace(t);
+  await mkdir(join(root, 'android/app'), { recursive: true });
+  await writeFile(join(root, 'android/app/build.gradle'), GRADLE_TEMPLATE);
+  await writeFile(join(root, '.env'),
+    'VITE_SUPABASE_URL=https://TU_PROYECTO.supabase.co\nVITE_SUPABASE_PUBLISHABLE_KEY=TU_CLAVE_PUBLICABLE\n');
+  const result = run(scripts.androidRelease, root, {
+    VITE_SUPABASE_URL: '', VITE_SUPABASE_PUBLISHABLE_KEY: '',
+  });
+  assert.equal(result.status, 0, 'el valor efectivo del proceso es el vacío, no la plantilla del archivo');
+});
+
+test('Android release: lee keystore.properties como ISO-8859-1, igual que Gradle', async t => {
+  const root = await workspace(t);
+  await mkdir(join(root, 'android/app'), { recursive: true });
+  await writeFile(join(root, 'android/app/build.gradle'), GRADLE_TEMPLATE);
+  // UTF-8 con un carácter no ASCII literal: Gradle decodificaría otra ruta.
+  await writeFile(join(root, 'android/keystore.properties'),
+    'storeFile=llave-ñ.jks\nstorePassword=secreto\nkeyAlias=queplan\nkeyPassword=secreto\n', 'utf8');
+  await writeFile(join(root, 'android/llave-ñ.jks'), 'fake');
+  const result = run(scripts.androidRelease, root, NO_SUPABASE_ENV);
+  assert.notEqual(result.status, 0, 'debe comprobar la ruta que Gradle decodificaría');
+  assert.match(result.stderr, /storeFile/);
+});
+
+test('Android release: un escape \\uXXXX permite rutas no ASCII en ambos decodificadores', async t => {
+  const root = await workspace(t);
+  await mkdir(join(root, 'android/app'), { recursive: true });
+  await writeFile(join(root, 'android/app/build.gradle'), GRADLE_TEMPLATE);
+  await writeFile(join(root, 'android/keystore.properties'),
+    'storeFile=llave-\\u00F1.jks\nstorePassword=secreto\nkeyAlias=queplan\nkeyPassword=secreto\n', 'latin1');
+  await writeFile(join(root, 'android/llave-ñ.jks'), 'fake');
+  const result = run(scripts.androidRelease, root, NO_SUPABASE_ENV);
+  assert.equal(result.status, 0, result.stderr);
 });
