@@ -232,8 +232,8 @@ async function reserve(
   return { retryAfter: global ? 0 : 60, window: null };
 }
 // La reserva se hace antes del trabajo costoso; si la búsqueda falla después, se
-// devuelve solo la ventana cobrada. Si la inferencia ya se ejecutó, el cargo global
-// se conserva: la cuota global acota el trabajo iniciado, no solo el admitido.
+// devuelve solo la ventana cobrada. Si se intentó la inferencia (hay contexto),
+// el cargo global se conserva: la cuota global acota el trabajo iniciado.
 // Un fallo al liberar no oculta el error original.
 async function releaseQuota(
   quota: QuotaWindow,
@@ -373,7 +373,10 @@ Deno.serve(async (req) => {
       .replaceAll("-", " ");
     let vector: number[] | null = null;
     let inferenceFailed = false;
-    if (context)
+    if (context) {
+      // La inferencia se intenta: aunque falle, el trabajo ya se inició y el cargo
+      // global se conserva. Sin contexto no hay inferencia y se devuelve todo.
+      inferenceRan = true;
       try {
         const v = Array.from(
           (await session.run(context, {
@@ -388,10 +391,10 @@ Deno.serve(async (req) => {
         )
           throw new Error("vector");
         vector = v;
-        inferenceRan = true;
       } catch {
         inferenceFailed = true;
       }
+    }
     const result = await rpc("buscar_lugares_hibrido", {
       p_embedding: vector,
       p_categoria_slug: input.category ?? null,
@@ -416,7 +419,7 @@ Deno.serve(async (req) => {
     );
   } catch (error) {
     // Un 503, timeout o fallo de PostgREST no debe consumir la reserva del cliente;
-    // el cargo global solo se devuelve si la inferencia no llegó a ejecutarse.
+    // el cargo global solo se devuelve cuando no hubo contexto que inferir.
     if (quota) await releaseQuota(quota, inferenceRan);
     console.error(
       "hybrid search failed",

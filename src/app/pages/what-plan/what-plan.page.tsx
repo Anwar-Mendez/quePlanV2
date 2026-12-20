@@ -128,10 +128,14 @@ export default function WhatPlanPage() {
   }, [preferences, retryKey]);
 
   // Al reconectar no se consulta sola (gastaría cuota híbrida): solo se avisa de
-  // que el reintento manual ya puede funcionar.
+  // que el reintento manual ya puede funcionar. Al perder la red se retracta ese
+  // aviso para no invitar a reintentar sin conexión. Otros errores no se tocan.
   useEffect(() => {
-    if (!online) return;
-    setError((current) => current === OFFLINE_PLAN_MESSAGE ? RECONNECTED_PLAN_MESSAGE : current);
+    setError((current) => {
+      if (online && current === OFFLINE_PLAN_MESSAGE) return RECONNECTED_PLAN_MESSAGE;
+      if (!online && current === RECONNECTED_PLAN_MESSAGE) return OFFLINE_PLAN_MESSAGE;
+      return current;
+    });
   }, [online]);
 
   // Cambiar la ubicación solo reordena candidatos ya cargados; no repite la consulta híbrida.

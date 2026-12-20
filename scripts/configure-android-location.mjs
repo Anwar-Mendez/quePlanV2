@@ -15,15 +15,18 @@ for (const permission of permissions) {
   }
 }
 
-const applicationTag = xml.match(/<application\b[^>]*>/)?.[0];
+// Los valores entrecomillados pueden contener `>`: sin respetarlos el match se
+// corta a mitad de atributo y el texto nuevo caería dentro de las comillas.
+const applicationTag = xml.match(/<application\b(?:[^>"']|"[^"]*"|'[^']*')*>/)?.[0];
 if (!applicationTag) {
   throw new Error('AndroidManifest.xml no contiene una etiqueta <application> válida.');
 }
 // Se fuerza el valor: un atributo preexistente con "true" no debe conservarse.
-const blockedTag = /android:usesCleartextTraffic\s*=\s*(["'])[^"']*\1/.test(applicationTag)
-  ? applicationTag.replace(/android:usesCleartextTraffic\s*=\s*(["'])[^"']*\1/,
-    'android:usesCleartextTraffic="false"')
-  : applicationTag.replace(/\s*>$/, '\n        android:usesCleartextTraffic="false">');
+const cleartextAttribute = /android:usesCleartextTraffic\s*=\s*("[^"]*"|'[^']*')/;
+const blockedTag = cleartextAttribute.test(applicationTag)
+  ? applicationTag.replace(cleartextAttribute, () => 'android:usesCleartextTraffic="false"')
+  : applicationTag.replace(/\s*(\/?)>$/, (_match, slash) =>
+    `\n        android:usesCleartextTraffic="false"${slash}>`);
 // Con función de reemplazo el texto se inserta literal: `$&`, `$1` u otro token
 // de reemplazo presente en los atributos no se interpreta como patrón.
 xml = xml.replace(applicationTag, () => blockedTag);

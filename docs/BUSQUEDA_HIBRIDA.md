@@ -28,8 +28,9 @@ cuando el trabajo falla después de reservar (timeout, 5xx de PostgREST o error 
 recuperable). La reserva devuelve las ventanas global y de cliente que realmente cobró, y
 la devolución comprueba cada contador por separado: el minuto cobrado debe seguir vigente
 para devolver el minuto (el minuto nuevo nunca se descuenta) y el día UTC para devolver el
-día. Cuando la inferencia ya se ejecutó, solo se devuelve la cuota del cliente: el cargo
-global se conserva porque acota el trabajo iniciado, no solo las solicitudes admitidas.
+día. Cuando hay contexto y se intenta la inferencia (aunque esta falle), solo se devuelve
+la cuota del cliente: el cargo global se conserva porque acota el trabajo iniciado, no solo
+las solicitudes admitidas. Sin contexto no hay inferencia y se devuelven ambas cuotas.
 Nunca deja un contador en cero; si la devolución falla, el 503 se mantiene.
 
 ### Desarrollo por red local

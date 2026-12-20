@@ -715,6 +715,93 @@ test("las políticas de catálogo ocultan imágenes y relaciones de lugares inac
   }
 });
 
+test("la reprogramación transitoria solo actúa con una concesión vigente", async (t) => {
+  // Esquema mínimo de la cola que consume 20261219121000_reintentar_trabajos_transitorios.
+  const reintentosWorker = await file("supabase/migrations/20261219121000_reintentar_trabajos_transitorios.sql");
+  await sql(`
+    CREATE TABLE public.cola_embeddings (
+      lugar_id uuid PRIMARY KEY REFERENCES public.lugares(id) ON DELETE CASCADE,
+      revision uuid NOT NULL DEFAULT gen_random_uuid(),
+      intentos integer NOT NULL DEFAULT 0,
+      siguiente_en timestamptz NOT NULL DEFAULT now(),
+      cambiado_en timestamptz NOT NULL DEFAULT now()
+    );
+    CREATE TABLE public.trabajos_embeddings (
+      id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+      lugar_id uuid NOT NULL REFERENCES public.lugares(id) ON DELETE CASCADE,
+      token_hash text NOT NULL UNIQUE,
+      revision_sync uuid,
+      estado text NOT NULL DEFAULT 'pendiente',
+      creado_en timestamptz NOT NULL DEFAULT now(),
+      vence_en timestamptz NOT NULL DEFAULT (now() + interval '10 minutes'),
+      terminado_en timestamptz,
+      error_codigo text
+    );
+  `);
+  await sql(reintentosWorker);
+
+  const lugarId = "33333333-3333-4333-8333-333333333333";
+  const jobId = "44444444-4444-4444-8444-444444444444";
+  const preparar = (venceEn) => sql(`
+    DELETE FROM public.trabajos_embeddings;
+    DELETE FROM public.cola_embeddings;
+    INSERT INTO public.lugares (id, activo) VALUES ('${lugarId}', true) ON CONFLICT (id) DO NOTHING;
+    INSERT INTO public.cola_embeddings (lugar_id, intentos, siguiente_en)
+    VALUES ('${lugarId}', 5, now());
+    INSERT INTO public.trabajos_embeddings
+      (id, lugar_id, token_hash, revision_sync, estado, vence_en)
+    VALUES ('${jobId}', '${lugarId}', '${"e".repeat(64)}', gen_random_uuid(), 'procesando', ${venceEn});
+  `);
+  const cola = () => one(`SELECT intentos, reintentos_transitorios FROM public.cola_embeddings
+    WHERE lugar_id = '${lugarId}'`);
+
+  await t.test("con lease vigente cierra el trabajo y devuelve el intento", async () => {
+    await sql("BEGIN");
+    try {
+      await preparar("now() + interval '5 minutes'");
+      const resultado = await one(`SELECT public.reprogramar_trabajo_embedding('${jobId}') AS ok`);
+      assert.equal(resultado.ok, true);
+      assert.deepEqual(await one(`SELECT estado, error_codigo FROM public.trabajos_embeddings WHERE id = '${jobId}'`), {
+        estado: "error", error_codigo: "transient",
+      });
+      assert.deepEqual(await cola(), { intentos: 4, reintentos_transitorios: 1 });
+    } finally {
+      await sql("ROLLBACK");
+    }
+  });
+
+  await t.test("con el lease vencido no cierra el trabajo ni toca la cola", async () => {
+    await sql("BEGIN");
+    try {
+      await preparar("now() - interval '1 minute'");
+      const resultado = await one(`SELECT public.reprogramar_trabajo_embedding('${jobId}') AS ok`);
+      assert.equal(resultado.ok, false, "un worker sin concesión no puede reprogramar");
+      assert.deepEqual(await one(`SELECT estado, error_codigo FROM public.trabajos_embeddings WHERE id = '${jobId}'`), {
+        estado: "procesando", error_codigo: null,
+      });
+      assert.deepEqual(await cola(), { intentos: 5, reintentos_transitorios: 0 });
+    } finally {
+      await sql("ROLLBACK");
+    }
+  });
+
+  await t.test("devuelve como máximo tres intentos por revisión", async () => {
+    await sql("BEGIN");
+    try {
+      await preparar("now() + interval '5 minutes'");
+      for (let intento = 0; intento < 4; intento += 1) {
+        await sql(`UPDATE public.trabajos_embeddings SET estado = 'procesando',
+          terminado_en = NULL, vence_en = now() + interval '5 minutes' WHERE id = '${jobId}'`);
+        const resultado = await one(`SELECT public.reprogramar_trabajo_embedding('${jobId}') AS ok`);
+        assert.equal(resultado.ok, true);
+      }
+      assert.deepEqual(await cola(), { intentos: 2, reintentos_transitorios: 4 });
+    } finally {
+      await sql("ROLLBACK");
+    }
+  });
+});
+
 test.after(async () => {
   await db.close();
 });

@@ -74,7 +74,9 @@ El workflow utiliza `macos-26-intel` y Xcode, instala dependencias con `npm ci`,
 sincroniza la plataforma iOS, verifica que las claves del plist tengan un valor
 no vacío y ejecuta `xcodebuild` para un destino genérico de simulador sin firma.
 Se dispara en PRs y pushes a `main` que cambian `ios/**`, la configuración de
-Capacitor, dependencias o el código de geolocalización. Si pasa, publica
+Capacitor, dependencias o `src/app/services/geolocation.service.ts` (el filtro
+`paths` no incluye `src/app/pages/map/map.page.tsx`: un cambio solo en el manejador
+de ubicación del mapa no lanza este workflow). Si pasa, publica
 `queplan-ios-simulator-app`.
 
 El artefacto es una **.app de simulador**, NO un archivo IPA ni una

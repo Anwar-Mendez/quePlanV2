@@ -13,12 +13,14 @@ globalThis.Deno = {
   env: { get: (name) => env[name] },
   serve: (callback) => { handler = callback; },
 };
-// Vector de inferencia simulado: vacío equivale a un fallo de inferencia.
+// Inferencia simulada: vector vacío o error equivalen a un fallo de inferencia.
 let inferenceVector = [];
+let inferenceError = null;
 globalThis.Supabase = {
   ai: {
     Session: class {
       run() {
+        if (inferenceError) throw inferenceError;
         return inferenceVector;
       }
     },
@@ -324,4 +326,35 @@ test("la compensación conserva el cargo global si la inferencia ya corrió", as
   assert.equal(released.length, 1);
   assert.equal(released[0].p_devolver_global, false, "el trabajo iniciado debe seguir contando en la cuota global");
   assert.equal(released[0].p_cliente_dia, "2026-12-20", "el cliente sí recupera su reserva");
+});
+
+test("si la inferencia falla y el catálogo responde 503, el cargo global se conserva", async (t) => {
+  const released = [];
+  inferenceError = new Error("modelo no disponible");
+  t.after(() => { inferenceError = null; });
+  t.mock.method(globalThis, "fetch", async (url, init) => {
+    const target = String(url);
+    if (target.endsWith("/reservar_busqueda_hibrida_detallada"))
+      return Response.json([{
+        demora: 0,
+        minuto: "2026-12-20T00:01:00Z",
+        dia: "2026-12-20",
+        cliente_minuto: "2026-12-20T00:01:00Z",
+        cliente_dia: "2026-12-20",
+      }]);
+    if (target.endsWith("/liberar_busqueda_hibrida_cliente")) {
+      released.push(JSON.parse(init.body));
+      return Response.json(true);
+    }
+    return Response.json({}, { status: 503 });
+  });
+  const response = await handler(new Request("https://proyecto.supabase.co/functions/v1/buscar-lugares-hibrido", {
+    method: "POST",
+    headers: { "content-type": "application/json", "x-forwarded-for": "203.0.113.9" },
+    body: JSON.stringify({ query: "café", limit: 3 }),
+  }));
+  assert.equal(response.status, 503);
+  assert.equal(released.length, 1);
+  assert.equal(released[0].p_devolver_global, false,
+    "la inferencia se intentó aunque fallara: el trabajo iniciado sigue contando");
 });

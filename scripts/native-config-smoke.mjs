@@ -348,3 +348,84 @@ test('Android release: rechaza un storeFile final vacío separado por dos puntos
   assert.notEqual(result.status, 0);
   assert.match(result.stderr, /storeFile/);
 });
+
+test('Android: un > dentro de un atributo no corta la etiqueta <application>', async t => {
+  const root = await workspace(t);
+  const manifest = join(root, 'android/app/src/main/AndroidManifest.xml');
+  await mkdir(join(root, 'android/app/src/main'), { recursive: true });
+  await writeFile(manifest, `<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application android:label="QuePlan > planes" android:usesCleartextTraffic="true">
+    </application>
+</manifest>
+`);
+  const result = run(scripts.androidLocation, root);
+  assert.equal(result.status, 0, result.stderr);
+  const xml = await readFile(manifest, 'utf8');
+  assert.match(xml, /android:label="QuePlan &gt; planes"|android:label="QuePlan > planes"/,
+    'la etiqueta original debe conservarse');
+  assert.match(xml, /<application android:label="QuePlan > planes" android:usesCleartextTraffic="false">/);
+  assert.doesNotMatch(xml, /usesCleartextTraffic="false"[^>]*planes/,
+    'no debe insertar texto dentro de las comillas de android:label');
+});
+
+test('Android: respeta valores con comillas simples que contienen > y comillas dobles', async t => {
+  const root = await workspace(t);
+  const manifest = join(root, 'android/app/src/main/AndroidManifest.xml');
+  await mkdir(join(root, 'android/app/src/main'), { recursive: true });
+  await writeFile(manifest, `<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application android:label='QuePlan "oficial" > planes'>
+    </application>
+</manifest>
+`);
+  const result = run(scripts.androidLocation, root);
+  assert.equal(result.status, 0, result.stderr);
+  const xml = await readFile(manifest, 'utf8');
+  assert.match(xml, /<application android:label='QuePlan "oficial" > planes'\n\s*android:usesCleartextTraffic="false">/);
+});
+
+test('Android release: una clave escapada cuenta como la literal en la última declaración', async t => {
+  const root = await workspace(t);
+  await mkdir(join(root, 'android/app'), { recursive: true });
+  await writeFile(join(root, 'android/app/build.gradle'), GRADLE_TEMPLATE);
+  await writeFile(join(root, 'android/keystore.properties'),
+    'storeFile=missing.jks\nstore\\u0046ile=keystore.jks\nstorePassword=secreto\nkeyAlias=queplan\nkeyPassword=secreto\n');
+  await writeFile(join(root, 'android/keystore.jks'), 'fake');
+  const result = run(scripts.androidRelease, root);
+  assert.equal(result.status, 0, result.stderr);
+});
+
+test('Android release: una clave escapada final con ruta rota debe rechazarse', async t => {
+  const root = await workspace(t);
+  await mkdir(join(root, 'android/app'), { recursive: true });
+  await writeFile(join(root, 'android/app/build.gradle'), GRADLE_TEMPLATE);
+  await writeFile(join(root, 'android/keystore.properties'),
+    'storeFile=keystore.jks\nstore\\u0046ile=missing.jks\nstorePassword=secreto\nkeyAlias=queplan\nkeyPassword=secreto\n');
+  await writeFile(join(root, 'android/keystore.jks'), 'fake');
+  const result = run(scripts.androidRelease, root);
+  assert.notEqual(result.status, 0, 'Gradle usaría la última clave, también escapada');
+  assert.match(result.stderr, /storeFile/);
+});
+
+test('Android release: rechaza un .env que conserva los placeholders de ejemplo', async t => {
+  const root = await workspace(t);
+  await mkdir(join(root, 'android/app'), { recursive: true });
+  await writeFile(join(root, 'android/app/build.gradle'), GRADLE_TEMPLATE);
+  await writeFile(join(root, '.env'),
+    'VITE_SUPABASE_URL=https://TU_PROYECTO.supabase.co\nVITE_SUPABASE_PUBLISHABLE_KEY=TU_CLAVE_PUBLICABLE\n');
+  const result = run(scripts.androidRelease, root);
+  assert.notEqual(result.status, 0);
+  assert.match(result.stderr, /VITE_SUPABASE_URL/);
+  assert.match(result.stderr, /VITE_SUPABASE_PUBLISHABLE_KEY/);
+});
+
+test('Android release: acepta un .env con valores reales', async t => {
+  const root = await workspace(t);
+  await mkdir(join(root, 'android/app'), { recursive: true });
+  await writeFile(join(root, 'android/app/build.gradle'), GRADLE_TEMPLATE);
+  await writeFile(join(root, '.env'),
+    'VITE_SUPABASE_URL=https://qa-project.supabase.co\nVITE_SUPABASE_PUBLISHABLE_KEY=sb_publishable_qa\n');
+  const result = run(scripts.androidRelease, root);
+  assert.equal(result.status, 0, result.stderr);
+});

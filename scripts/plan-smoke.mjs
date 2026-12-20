@@ -239,6 +239,29 @@ test('Reintentar relee la conexión aunque no llegue el evento online', async t 
   assert.equal(hybridRequests.length, 1);
 });
 
+test('El aviso acompaña las dos transiciones de conexión sin consultar', async t => {
+  const { page, hybridRequests, catalogRequests } = await openPlan(t, { offline: true });
+  const alert = page.getByRole('alert');
+  await alert.filter({ hasText: 'Sin conexión.' }).waitFor();
+  await page.evaluate(() => {
+    window.__qpOnline = true;
+    window.dispatchEvent(new Event('online'));
+  });
+  await alert.filter({ hasText: 'Conexión restablecida.' }).waitFor();
+  assert.equal(hybridRequests.length, 0, 'reconectar no debe consultar solo');
+  assert.equal(catalogRequests.length, 0);
+  // Si la red se cae otra vez, el aviso de «conexión restablecida» no puede quedar
+  // invitando a reintentar: vuelve al mensaje de sin conexión y tampoco consulta.
+  await page.evaluate(() => {
+    window.__qpOnline = false;
+    window.dispatchEvent(new Event('offline'));
+  });
+  await alert.filter({ hasText: 'Sin conexión.' }).waitFor();
+  assert.equal(await alert.filter({ hasText: 'Conexión restablecida.' }).count(), 0);
+  assert.equal(hybridRequests.length, 0);
+  assert.equal(catalogRequests.length, 0);
+});
+
 test('Contexto sin lugares muestra vacío y permite editar preferencias', async t => {
   const { page, hybridRequests } = await openPlan(t, {
     preferences: { ...DEFAULT_PREFERENCES, company: 'familia' },

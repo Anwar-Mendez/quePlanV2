@@ -76,12 +76,21 @@ Desde la raíz del repositorio:
 
 ```bash
 cp .env.example .env          # solo claves públicas; .env está ignorado
+# Editar .env ANTES de compilar: sustituir los dos placeholders por los valores
+# reales del proyecto que debe usar el APK (QA o producción, nunca el compartido).
+#   VITE_SUPABASE_URL=https://<tu-proyecto>.supabase.co
+#   VITE_SUPABASE_PUBLISHABLE_KEY=sb_publishable_...
 npm ci
 npm run android:init          # primera vez: crea android/
 npm run android:release:prepare
 cd android
 ./gradlew --no-daemon clean assembleRelease
 ```
+
+`android:release:prepare` se detiene si `.env` conserva los valores de ejemplo
+(`TU_PROYECTO`, `TU_CLAVE_PUBLICABLE`): un APK compilado así apuntaría a un
+proyecto inexistente. Si las variables vienen del entorno del proceso en lugar
+de `.env`, la comprobación no aplica.
 
 `android:release:prepare` ejecuta `android:sync` (build web + `cap sync` +
 permisos) y luego `scripts/configure-android-release.mjs`, que añade la firma

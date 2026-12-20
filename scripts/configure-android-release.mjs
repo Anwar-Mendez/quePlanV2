@@ -63,8 +63,31 @@ function unescapeProperty(value) {
   });
 }
 
+/**
+ * Divide una línea lógica como `Properties.load`: la clave llega hasta el
+ * primer `=`, `:` o espacio sin escapar, y el valor va después del separador.
+ * Devuelve null en comentarios y líneas vacías.
+ */
+function parseProperty(line) {
+  if (/^[ \t]*([#!]|$)/.test(line)) return null;
+  const match = line.match(/^[ \t]*((?:\\.|[^ \t:=])+)(?:[ \t]*[=:][ \t]*|[ \t]+)?(.*)$/);
+  return match ? [match[1], match[2]] : null;
+}
+
 if (!(await exists('android'))) {
   throw new Error('No existe android/. Ejecuta primero npm run android:init.');
+}
+
+// Un .env copiado de .env.example sin editar compilaría un APK que apunta a un
+// proyecto inexistente. Solo se rechazan los placeholders: las variables pueden
+// venir del entorno del proceso y .env puede no existir.
+if (await exists('.env')) {
+  const env = await readFile('.env', 'utf8');
+  const placeholders = ['VITE_SUPABASE_URL', 'VITE_SUPABASE_PUBLISHABLE_KEY']
+    .filter(name => new RegExp(`^${name}=.*TU_[A-Z_]+`, 'm').test(env));
+  if (placeholders.length > 0) {
+    throw new Error(`.env conserva valores de ejemplo en ${placeholders.join(', ')}: sustitúyelos por la URL y la clave publicable del proyecto antes de compilar el release.`);
+  }
 }
 
 let gradle = await readFile(buildGradle, 'utf8');
@@ -113,16 +136,16 @@ const hasKeystore = await exists(keystoreProperties);
 if (hasKeystore) {
   const properties = joinContinuations(await readFile(keystoreProperties, 'utf8'));
   const required = ['storeFile', 'storePassword', 'keyAlias', 'keyPassword'];
-  const values = Object.fromEntries(required.map(key => {
-    // Solo espacios/tabulaciones: `\s*` consumiría el salto de línea y leería la clave siguiente.
-    // Java Properties separa con `=`, `:` o espacio, así que una declaración final
-    // con otro separador debe contar: Gradle (`Properties.load`) se queda con la
-    // última aparición de una clave duplicada, sea cual sea su separador.
-    const matches = [...properties.matchAll(
-      new RegExp(`^[ \\t]*${key}(?:[ \\t]*[=:][ \\t]*|[ \\t]+)(.*)$`, 'gm'))];
-    const value = matches.at(-1)?.[1]?.trim();
-    return [key, value];
-  }));
+  // Gradle (`Properties.load`) decodifica la clave y se queda con su última
+  // aparición: la forma escapada (`store\u0046ile`) y la literal compiten por el
+  // mismo valor, con cualquier separador (`=`, `:` o espacio).
+  const values = Object.fromEntries(required.map(key => [key, '']));
+  for (const line of properties.split('\n')) {
+    const entry = parseProperty(line);
+    if (!entry) continue;
+    const key = unescapeProperty(entry[0]);
+    if (required.includes(key)) values[key] = entry[1].trim();
+  }
   const missing = required.filter(key => !values[key]);
   if (missing.length > 0) {
     throw new Error(`android/keystore.properties no define o deja vacío: ${missing.join(', ')}.`);

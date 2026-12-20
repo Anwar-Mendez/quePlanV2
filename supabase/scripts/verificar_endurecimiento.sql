@@ -44,9 +44,11 @@ BEGIN
       RAISE EXCEPTION 'El rol % tiene acceso a una función interna del backend', client_role;
     END IF;
     FOREACH table_name IN ARRAY ARRAY['trabajos_embeddings', 'cola_embeddings', 'cuota_busqueda_hibrida', 'cuota_busqueda_cliente', 'embeddings_lugar'] LOOP
-      IF pg_catalog.has_table_privilege(client_role, 'public.' || table_name, 'SELECT')
-        OR pg_catalog.has_table_privilege(client_role, 'public.' || table_name, 'INSERT')
-        OR pg_catalog.has_table_privilege(client_role, 'public.' || table_name, 'UPDATE')
+      -- has_any_column_privilege también cubre los GRANT por columna, que
+      -- has_table_privilege no detecta; DELETE se comprueba a nivel de tabla.
+      IF pg_catalog.has_any_column_privilege(client_role, 'public.' || table_name, 'SELECT')
+        OR pg_catalog.has_any_column_privilege(client_role, 'public.' || table_name, 'INSERT')
+        OR pg_catalog.has_any_column_privilege(client_role, 'public.' || table_name, 'UPDATE')
         OR pg_catalog.has_table_privilege(client_role, 'public.' || table_name, 'DELETE') THEN
         RAISE EXCEPTION 'El rol % tiene acceso a la tabla privada %', client_role, table_name;
       END IF;

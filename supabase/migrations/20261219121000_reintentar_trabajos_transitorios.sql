@@ -48,9 +48,12 @@ BEGIN
   -- cola y después el trabajo. Así una edición del catálogo no queda en deadlock.
   PERFORM 1 FROM public.cola_embeddings c WHERE c.lugar_id = target FOR UPDATE;
 
+  -- Exige la concesión vigente como finalizar_embedding_sync: un worker cuyo
+  -- lease venció no puede devolver intentos ni mover el próximo despacho; el
+  -- barrido del despachador cierra ese trabajo como 'expired'.
   UPDATE public.trabajos_embeddings t
   SET estado = 'error', error_codigo = 'transient', terminado_en = now()
-  WHERE t.id = p_job AND t.estado = 'procesando'
+  WHERE t.id = p_job AND t.estado = 'procesando' AND t.vence_en > now()
   RETURNING t.lugar_id INTO target;
   IF NOT FOUND THEN
     RETURN false;
