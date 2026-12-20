@@ -76,8 +76,10 @@ Comprobaciones realizadas:
 
 - La cola guarda como máximo 10 solicitudes, con 5 intentos, backoff exponencial y
   vencimiento de 24 h. Un fallo de red o de cuota se reintenta; un error no
-  reintentable queda como `failed` y se puede descartar. La coordinación entre
-  pestañas usa Web Locks o un lease con vencimiento en IndexedDB.
+  reintentable queda como `failed` y se puede descartar. Si la cola está llena, la
+  nueva solicitud se rechaza sin expulsar fallidas automáticamente: se libera un cupo
+  con un descarte explícito o al vencer el TTL. La coordinación entre pestañas usa
+  Web Locks o un lease con vencimiento en IndexedDB.
 - Cada envío usa `AbortSignal` con timeout de 60 s. Al reconectar, `Network`
   despierta la cola; si el almacenamiento falla, se avisa y se reintenta.
 - La caché de catálogo/fichas solo se usa ante un `TypeError` de red; un error

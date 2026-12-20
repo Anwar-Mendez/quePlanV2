@@ -958,7 +958,7 @@ test('Un lease vencido no permite pisar el guardado de otra pestaña y conserva 
   );
 });
 
-test('La cola libera una solicitud fallida antes de rechazar una nueva', async t => {
+test('La cola llena rechaza una solicitud nueva sin expulsar fallidas', async t => {
   const vite = await createServer({
     server: { middlewareMode: true, ws: false, watch: null, hmr: false },
     optimizeDeps: { noDiscovery: true },
@@ -976,7 +976,7 @@ test('La cola libera una solicitud fallida antes de rechazar una nueva', async t
     nextAttemptAt: now,
     attempts: 5,
     status: 'failed',
-    error: 'sin cupo',
+    error: 'La solicitud se detuvo. Puedes descartarla y volver a solicitarla.',
     filters: { audience: 'turista', company: 'solo', intention: 'explorar', maxBudget: index },
   }));
   let disk = JSON.stringify({ version: 1, nextSequence: 10, requests, results: [] });
@@ -985,13 +985,16 @@ test('La cola libera una solicitud fallida antes de rechazar una nueva', async t
     save: async value => { disk = value; },
     send: async () => { throw new Error('No debe enviarse sin conexión.'); },
   });
-  const removed = requests[0].requestId;
-  const id = await queue.submit({ audience: 'turista', company: 'solo', intention: 'explorar', maxBudget: 99 });
+  await assert.rejects(
+    queue.submit({ audience: 'turista', company: 'solo', intention: 'explorar', maxBudget: 99 }),
+    /La cola está llena/,
+  );
   const persisted = JSON.parse(disk);
+  assert.equal(persisted.nextSequence, 10, 'el rechazo no debe consumir una secuencia');
   assert.equal(persisted.requests.length, 10);
-  assert.ok(!persisted.requests.some(request => request.requestId === removed), 'la fallida más antigua debe salir');
-  assert.ok(persisted.requests.some(request => request.requestId === id), 'la nueva solicitud debe quedar guardada');
-  assert.ok(persisted.dismissed?.some(entry => entry.requestId === removed), 'la expulsada debe dejar tombstone');
+  assert.deepEqual(persisted.requests.map(request => request.requestId), requests.map(request => request.requestId));
+  assert.ok(!persisted.requests.some(request => request.filters.maxBudget === 99));
+  assert.equal(persisted.dismissed, undefined, 'el rechazo no debe crear tombstones');
 });
 
 
@@ -1075,7 +1078,7 @@ test('Un drenaje sin entregas limpia el aviso de contención y conserva otros av
   assert.equal(queue.getSnapshot().notice, 'Los datos de planes de hace más de 24 horas caducaron.');
 });
 
-test('Un dismiss antiguo no deshace la expulsión de otra pestaña', async t => {
+test('Un dismiss repetido conserva el descarte explícito después de rechazar la cola llena', async t => {
   const vite = await createServer({
     server: { middlewareMode: true, ws: false, watch: null, hmr: false },
     optimizeDeps: { noDiscovery: true },
@@ -1091,7 +1094,7 @@ test('Un dismiss antiguo no deshace la expulsión de otra pestaña', async t => 
     nextAttemptAt: now,
     attempts: 5,
     status: 'failed',
-    error: 'sin cupo',
+    error: 'La solicitud se detuvo. Puedes descartarla y volver a solicitarla.',
     filters: { audience: 'turista', company: 'solo', intention: 'explorar', maxBudget: index },
   }));
   const disk = { value: JSON.stringify({ version: 1, nextSequence: 10, requests, results: [] }) };
@@ -1101,15 +1104,19 @@ test('Un dismiss antiguo no deshace la expulsión de otra pestaña', async t => 
     send: async () => { throw new Error('No debe enviarse sin conexión.'); },
   });
   const removed = requests[0].requestId;
-  await queue.submit({ audience: 'turista', company: 'solo', intention: 'explorar', maxBudget: 99 });
-  assert.ok(JSON.parse(disk.value).dismissed.some(entry => entry.requestId === removed));
+  await assert.rejects(
+    queue.submit({ audience: 'turista', company: 'solo', intention: 'explorar', maxBudget: 99 }),
+    /La cola está llena/,
+  );
 
-  // Otra pestaña, con estado viejo, descarta esa misma solicitud ya expulsada.
+  // La fallida sigue disponible para que el usuario la descarte expresamente.
+  await queue.dismiss(removed);
   await queue.dismiss(removed);
   const persisted = JSON.parse(disk.value);
-  assert.ok(persisted.dismissed.some(entry => entry.requestId === removed),
-    'el tombstone de la expulsión debe sobrevivir al dismiss ajeno');
-  assert.equal(persisted.requests.length, 10);
+  assert.equal(persisted.requests.length, 9);
+  assert.ok(!persisted.requests.some(request => request.filters.maxBudget === 99));
+  assert.equal(persisted.dismissed.length, 1, 'repetir dismiss no debe borrar la evidencia vigente');
+  assert.ok(persisted.dismissed.some(entry => entry.requestId === removed));
 });
 
 const seedFullQueue = (now, ambiguous) => Array.from({ length: 10 }, (_, index) => ({
@@ -1125,51 +1132,88 @@ const seedFullQueue = (now, ambiguous) => Array.from({ length: 10 }, (_, index) 
   filters: { audience: 'turista', company: 'solo', intention: 'explorar', maxBudget: index },
 }));
 
-test('La cola no expulsa fallidas cuyo intento final puede seguir entregando', async t => {
+test('La cola llena no pierde el resultado final pendiente de otra pestaña', async t => {
   const vite = await createServer({
     server: { middlewareMode: true, ws: false, watch: null, hmr: false },
     optimizeDeps: { noDiscovery: true },
   });
   t.after(() => vite.close());
   const { OfflinePlanQueue } = await vite.ssrLoadModule('/src/app/services/offline-plan-queue.ts');
-  const now = Date.now();
-  t.mock.timers.enable({ apis: ['setTimeout'], now });
-  const filters = { audience: 'turista', company: 'solo', intention: 'explorar', maxBudget: 99 };
+  const { ATTEMPT_LEASE_MS, MAX_ATTEMPTS } = await vite.ssrLoadModule('/src/app/services/offline-plan-state.ts');
+  const now = Date.parse('2026-12-13T12:00:00Z');
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now });
+  const requestId = crypto.randomUUID();
+  const filters = { audience: 'residente', company: 'amigos', intention: 'explorar' };
+  const result = { modo: 'vacio', version_ranking: 2, resultados: [], motivo_fallback: null };
+  const fillers = Array.from({ length: 9 }, (_, index) => ({
+    requestId: crypto.randomUUID(), sequence: index + 2, createdAt: now, nextAttemptAt: now,
+    attempts: MAX_ATTEMPTS, status: 'sending', attemptId: crypto.randomUUID(),
+    leaseExpiresAt: now + ATTEMPT_LEASE_MS,
+    filters: { audience: 'turista', company: 'solo', intention: 'explorar', maxBudget: index },
+  }));
+  let disk = JSON.stringify({
+    version: 1, nextSequence: 10, results: [],
+    requests: [{
+      requestId, sequence: 1, filters, createdAt: now, nextAttemptAt: now,
+      attempts: MAX_ATTEMPTS - 1, status: 'pending',
+    }, ...fillers],
+  });
+  let failedResultWrite = false;
+  const oldTab = new OfflinePlanQueue({
+    load: async () => disk,
+    save: async value => {
+      if (!failedResultWrite && JSON.parse(value).results.length > 0) {
+        failedResultWrite = true;
+        throw new Error('Escritura temporalmente no disponible');
+      }
+      disk = value;
+    },
+    send: async () => result,
+  });
 
-  // Todas con intento en vuelo: no hay candidatas seguras y se rechaza la nueva.
-  const full = { value: JSON.stringify({ version: 1, nextSequence: 10, requests: seedFullQueue(now, true), results: [] }) };
-  const blocked = new OfflinePlanQueue({
-    load: async () => full.value,
-    save: async value => { full.value = value; },
+  oldTab.setConnected(true);
+  await settle();
+  assert.equal(failedResultWrite, true);
+  const sending = JSON.parse(disk).requests.find(request => request.requestId === requestId);
+  assert.equal(sending.status, 'sending');
+  assert.equal(sending.attempts, MAX_ATTEMPTS);
+  assert.ok(sending.attemptId);
+
+  t.mock.timers.setTime(now + ATTEMPT_LEASE_MS + 1);
+  // Una pestaña anterior reescribe la fallida sin lease, pero conserva attemptId.
+  const predecessor = JSON.parse(disk);
+  const target = predecessor.requests.find(request => request.requestId === requestId);
+  Object.assign(target, {
+    status: 'failed', error: 'La solicitud se detuvo. Puedes descartarla y volver a solicitarla.',
+  });
+  delete target.leaseExpiresAt;
+  disk = JSON.stringify(predecessor);
+
+  const updatedTab = new OfflinePlanQueue({
+    load: async () => disk,
+    save: async value => { disk = value; },
     send: async () => { throw new Error('No debe enviarse sin conexión.'); },
   });
-  await assert.rejects(blocked.submit(filters), /La cola está llena/);
-  const untouched = JSON.parse(full.value);
-  assert.equal(untouched.requests.length, 10);
-  assert.equal(untouched.dismissed, undefined, 'no debe escribir tombstones al rechazar');
+  let submissionError;
+  try {
+    await updatedTab.submit({ audience: 'turista', company: 'solo', intention: 'explorar', maxBudget: 99 });
+  } catch (error) {
+    submissionError = error;
+  }
+  await settle();
 
-  // Solo la más antigua está en vuelo: se expulsa la fallida segura más antigua.
-  const mixed = { value: JSON.stringify({ version: 1, nextSequence: 10, requests: seedFullQueue(now, false), results: [] }) };
-  const rows = JSON.parse(mixed.value).requests;
-  rows[0] = { ...rows[0], status: 'sending', attemptId: crypto.randomUUID(), leaseExpiresAt: now - 1000 };
-  delete rows[0].error;
-  mixed.value = JSON.stringify({ version: 1, nextSequence: 10, requests: rows, results: [] });
-  const queue = new OfflinePlanQueue({
-    load: async () => mixed.value,
-    save: async value => { mixed.value = value; },
-    send: async () => { throw new Error('No debe enviarse sin conexión.'); },
-  });
-  await queue.submit(filters);
-  const persisted = JSON.parse(mixed.value);
-  assert.ok(persisted.requests.some(request => request.requestId === rows[0].requestId),
-    'la solicitud con resultado en vuelo debe conservarse');
-  assert.ok(!persisted.requests.some(request => request.requestId === rows[1].requestId),
-    'debe salir la fallida segura más antigua');
-  assert.ok(!persisted.dismissed?.some(entry => entry.requestId === rows[0].requestId),
-    'la que sigue en vuelo no debe quedar descartada');
+  // La respuesta ya recibida por la primera pestaña todavía debe poder guardarse.
+  oldTab.setConnected(false);
+  await settle();
+  const persisted = JSON.parse(disk);
+  assert.deepEqual({
+    rejected: submissionError instanceof Error && /La cola está llena/.test(submissionError.message),
+    resultSaved: persisted.results.some(saved => saved.requestId === requestId),
+    targetDismissed: persisted.dismissed?.some(entry => entry.requestId === requestId) ?? false,
+  }, { rejected: true, resultSaved: true, targetDismissed: false });
 });
 
-test('Los descartes vigentes no bloquean nuevas solicitudes ni descartes del usuario', async t => {
+test('Los descartes vigentes no bloquean descartes ni el reuso de un cupo libre', async t => {
   const vite = await createServer({
     server: { middlewareMode: true, ws: false, watch: null, hmr: false },
     optimizeDeps: { noDiscovery: true },
@@ -1189,22 +1233,24 @@ test('Los descartes vigentes no bloquean nuevas solicitudes ni descartes del usu
     save: async value => { disk.value = value; },
     send: async () => { throw new Error('No debe enviarse sin conexión.'); },
   });
+  const newFilters = { audience: 'turista', company: 'solo', intention: 'explorar', maxBudget: 99 };
 
-  await queue.submit({ audience: 'turista', company: 'solo', intention: 'explorar', maxBudget: 99 });
-  const afterSubmit = JSON.parse(disk.value);
-  assert.equal(afterSubmit.dismissed.length, markerCount + 1, 'la expulsión añade evidencia sin borrar las marcas vigentes');
-  assert.ok(!afterSubmit.requests.some(request => request.requestId === requests[0].requestId),
-    'la fallida más antigua deja su cupo a la solicitud nueva');
-  assert.ok(afterSubmit.dismissed.some(entry => entry.requestId === requests[0].requestId),
-    'la solicitud expulsada queda protegida por su tombstone');
-  assert.equal(afterSubmit.requests.length, 10);
-  assert.ok(afterSubmit.requests.some(request => request.filters.maxBudget === 99));
+  await assert.rejects(queue.submit(newFilters), /La cola está llena/);
+  const afterReject = JSON.parse(disk.value);
+  assert.equal(afterReject.requests.length, 10);
+  assert.equal(afterReject.dismissed.length, markerCount, 'el rechazo conserva todas las marcas vigentes');
 
   await queue.dismiss(requests[1].requestId);
+  const afterDismiss = JSON.parse(disk.value);
+  assert.equal(afterDismiss.requests.length, 9);
+  assert.equal(afterDismiss.dismissed.length, markerCount + 1, 'el descarte explícito tampoco se bloquea');
+  assert.ok(afterDismiss.dismissed.some(entry => entry.requestId === requests[1].requestId));
+
+  const id = await queue.submit(newFilters);
   const persisted = JSON.parse(disk.value);
-  assert.equal(persisted.dismissed.length, markerCount + 2, 'el descarte explícito tampoco se bloquea');
-  assert.ok(!persisted.requests.some(request => request.requestId === requests[1].requestId));
-  assert.ok(persisted.dismissed.some(entry => entry.requestId === requests[1].requestId));
+  assert.equal(persisted.requests.length, 10);
+  assert.ok(persisted.requests.some(request => request.requestId === id));
+  assert.equal(persisted.dismissed.length, markerCount + 1, 'reusar el cupo no crea ni borra descartes');
 });
 
 test('El bloqueo rechaza al vencer el plazo aunque IndexedDB quede bloqueado', async t => {
@@ -1229,7 +1275,7 @@ test('El bloqueo rechaza al vencer el plazo aunque IndexedDB quede bloqueado', a
   await pending.catch(error => assert.equal(error.name, 'OfflinePlanLockLostError'));
 });
 
-test('La protección del intento final sobrevive a refreshes repetidos', async t => {
+test('La identidad del intento final sobrevive mientras caduca su lease', async t => {
   const vite = await createServer({
     server: { middlewareMode: true, ws: false, watch: null, hmr: false },
     optimizeDeps: { noDiscovery: true },
@@ -1251,13 +1297,16 @@ test('La protección del intento final sobrevive a refreshes repetidos', async t
   const afterFirst = JSON.parse(disk.value);
   assert.ok(afterFirst.requests.every(request => request.status === 'failed'));
 
-  // Segunda restauración sobre ese estado ya persistido: la marca no debe perderse.
+  // Segunda restauración: attemptId sigue autorizando la entrega; el lease de una
+  // fallida ya confirmada es obsoleto y no debe persistirse entre versiones.
   await assert.rejects(queue.submit({ ...filters, maxBudget: 2 }), /La cola está llena/);
   const persisted = JSON.parse(disk.value);
   assert.equal(persisted.requests.length, 10, 'ninguna solicitud con intento en vuelo debe salir');
   assert.equal(persisted.dismissed, undefined, 'no debe escribirse ningún tombstone');
-  assert.ok(persisted.requests.every(request => request.leaseExpiresAt !== undefined),
-    'el lease del intento final debe sobrevivir a cada refresh');
+  assert.ok(persisted.requests.every(request => request.attemptId !== undefined),
+    'la identidad del intento final debe sobrevivir a cada refresh');
+  assert.ok(persisted.requests.every(request => request.leaseExpiresAt === undefined),
+    'una fallida confirmada no debe conservar un lease obsoleto');
 });
 
 test('Restaurar conserva los descartes hasta su TTL aunque excedan el umbral', async t => {

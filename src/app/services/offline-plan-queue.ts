@@ -155,34 +155,14 @@ export class OfflinePlanQueue {
     const id = await this.serialize(async () => {
       const existing = this.state.requests.find(r => r.status !== 'failed' && JSON.stringify(filters) === JSON.stringify(r.filters));
       if (existing) return existing.requestId;
-      const now = Date.now();
-      let requests = this.state.requests;
-      let dismissed = (this.state.dismissed ?? [])
-        .filter(entry => entry.dismissedAt + PLAN_TTL > now);
-      if (requests.length >= MAX_REQUESTS) {
-        // Una solicitud fallida ya no se enviará: libera su cupo antes de rechazar
-        // una nueva, en vez de dejar la cola bloqueada hasta que caduque. Solo se
-        // expulsa una fallida sin intento en vuelo: si conserva leaseExpiresAt, otra
-        // pestaña puede tener ya su resultado y expulsarla perdería esa respuesta.
-        const oldestFailed = requests
-          .filter(r => r.status === 'failed' && r.leaseExpiresAt === undefined)
-          .sort((left, right) => left.createdAt - right.createdAt)[0];
-        if (!oldestFailed) throw new Error('La cola está llena. Revisa las solicitudes pendientes.');
-        // No se recorta evidencia vigente para liberar espacio: hacerlo bloquearía
-        // la solicitud o permitiría guardar una respuesta ya descartada. Cada marca
-        // caduca por su propia fecha y la cola activa conserva su límite de filas.
-        requests = requests.filter(r => r.requestId !== oldestFailed.requestId);
-        // Tombstone: una respuesta vieja de esa solicitud no debe guardarse después.
-        dismissed = dismissed.filter(entry => entry.requestId !== oldestFailed.requestId);
-        dismissed.push({ requestId: oldestFailed.requestId, dismissedAt: now });
-      }
+      // Una pestaña anterior puede conservar el resultado final de una fallida y no
+      // mantiene la misma evidencia de descarte: no se expulsa nada automáticamente.
+      if (this.state.requests.length >= MAX_REQUESTS) throw new Error('La cola está llena. Revisa las solicitudes pendientes.');
       const sequence = this.state.nextSequence + 1;
+      const now = Date.now();
       const request: PendingPlan = { requestId: createUuid(), sequence, createdAt: now, nextAttemptAt: now,
         attempts: 0, filters, status: 'pending' };
-      const next: StoredPlans = { ...this.state, nextSequence: sequence, requests: [...requests, request] };
-      if (dismissed.length) next.dismissed = dismissed;
-      else delete next.dismissed;
-      await this.commit(next);
+      await this.commit({ ...this.state, nextSequence: sequence, requests: [...this.state.requests, request] });
       return request.requestId;
     });
     this.wake();
@@ -195,7 +175,7 @@ export class OfflinePlanQueue {
       const now = Date.now();
       const requests = this.state.requests.filter(r => r.requestId !== id || r.status !== 'failed');
       // Solo se reemplaza el tombstone cuando esta pestaña descarta la fallida: si
-      // otra pestaña ya la expulsó, su descarte debe sobrevivir a este dismiss.
+      // otra pestaña ya la descartó, su evidencia debe sobrevivir a este dismiss.
       const dismissed = (this.state.dismissed ?? []).filter(entry =>
         entry.dismissedAt + PLAN_TTL > now && (!failed || entry.requestId !== id));
       if (failed) dismissed.push({ requestId: id, dismissedAt: now });
