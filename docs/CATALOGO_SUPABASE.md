@@ -61,6 +61,8 @@ La base de la consulta SQL y del seed se creó originalmente durante el trabajo 
 
 ## Pruebas
 
-Los tests web de CI instalan, compilan y verifican el catálogo contra Supabase. Se registra aparte la compilación nativa Android; la validación detallada del emulador debe distinguir fallos de conectividad de la app de fallos del inspector de accesibilidad WebView.
+Los tests web de CI instalan y compilan la app, pero **un check verde de PR no valida el catálogo contra Supabase real**: las pantallas se verifican con respuestas simuladas de la RPC y de la Edge Function, y los pasos que consultan Supabase real se omiten cuando no hay secretos (por ejemplo, en PRs de forks) sin usar nunca el proyecto de producción como respaldo. La validación del catálogo real es una prueba manual que exige los secretos de QA (`VITE_SUPABASE_URL` y `VITE_SUPABASE_PUBLISHABLE_KEY` de un proyecto QA) y una ejecución manual del workflow; sus enlaces y resultados se registran aparte.
 
-El smoke test comprueba la respuesta real V2, datos de ubicación/portada, slugs, el límite presupuestario estricto, estado vacío, restablecimiento y la regresión de navegación del mapa. Ejecutar CI y revisar resultados antes del merge.
+Se registra también aparte la compilación nativa Android; la validación detallada del emulador debe distinguir fallos de conectividad de la app de fallos del inspector de accesibilidad WebView.
+
+El smoke de catálogo real comprueba la respuesta V2, datos de ubicación/portada, slugs, el límite presupuestario estricto, estado vacío, restablecimiento y la regresión de navegación del mapa, y está acoplado a nombres y datos concretos del proyecto QA: no es una prueba portable ni se ejecuta en cada PR. Ejecutar CI y revisar resultados antes del merge, sin presentarlos como validación del catálogo real.

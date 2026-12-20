@@ -50,10 +50,13 @@ BEGIN
 
   -- Exige la concesión vigente como finalizar_embedding_sync: un worker cuyo
   -- lease venció no puede devolver intentos ni mover el próximo despacho; el
-  -- barrido del despachador cierra ese trabajo como 'expired'.
+  -- barrido del despachador cierra ese trabajo como 'expired'. Se compara con
+  -- clock_timestamp() y no con now(): now() congela el inicio de la transacción,
+  -- así que una llamada que espera el lock de la cola después de vencer el lease
+  -- seguiría pasando el filtro y devolvería intentos ya consumidos.
   UPDATE public.trabajos_embeddings t
   SET estado = 'error', error_codigo = 'transient', terminado_en = now()
-  WHERE t.id = p_job AND t.estado = 'procesando' AND t.vence_en > now()
+  WHERE t.id = p_job AND t.estado = 'procesando' AND t.vence_en > clock_timestamp()
   RETURNING t.lugar_id INTO target;
   IF NOT FOUND THEN
     RETURN false;

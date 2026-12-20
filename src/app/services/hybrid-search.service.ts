@@ -132,11 +132,15 @@ export async function requestHybrid(
     throw new HybridSearchError('Respuesta inesperada del recomendador.', 'response', response.status);
   }
   if (signal?.aborted) {
-    // Un timeout con respuesta completa no invalida el resultado: la cola
-    // comprueba la propiedad antes de guardarlo. Una cancelación explícita
-    // (AbortError o señal sin `reason`) sí se rechaza.
-    const timedOut = signal.reason instanceof Error && signal.reason.name === 'TimeoutError';
-    if (!timedOut) throw transportError(signal.reason, signal);
+    // Una respuesta completa y válida no se descarta por el deadline. Los WebViews
+    // que no conservan `reason` no permiten distinguir ese timeout de una
+    // cancelación, así que se entrega el cuerpo y cada llamador decide: Plan y
+    // /test ignoran resultados de señales abortadas y la cola valida el intento.
+    // Solo se rechaza una cancelación con motivo conocido (p. ej. AbortError).
+    const reason: unknown = signal.reason;
+    const timedOut = reason instanceof Error && reason.name === 'TimeoutError';
+    const reasonDropped = reason === undefined || reason === null;
+    if (!timedOut && !reasonDropped) throw transportError(reason, signal);
   }
   if (!isHybridResult(data, limit)) {
     throw new HybridSearchError('Respuesta inesperada del recomendador.', 'response', response.status);

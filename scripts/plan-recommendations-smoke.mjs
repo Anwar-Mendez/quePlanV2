@@ -67,3 +67,41 @@ test('Plan usa el catálogo si la respuesta V2 llega completa tras el deadline c
   assert.equal(result.recommendations.resultados.length, 1);
   assert.equal(result.recommendations.resultados[0].nombre, 'Café de prueba');
 });
+
+test('Plan conserva el resultado híbrido completo aunque el WebView pierda el reason del deadline', async t => {
+  process.env.VITE_SUPABASE_URL = 'https://catalog.example.invalid';
+  process.env.VITE_SUPABASE_PUBLISHABLE_KEY = 'clave-de-prueba';
+  const vite = await createServer({
+    server: { middlewareMode: true, ws: false, watch: null, hmr: false },
+    optimizeDeps: { noDiscovery: true },
+  });
+  t.after(() => vite.close());
+  const originalFetch = globalThis.fetch;
+  t.after(() => { globalThis.fetch = originalFetch; });
+  // WebView antiguo: la señal abortada no expone `reason`, así que el transporte
+  // no puede distinguir el deadline propio de una cancelación explícita.
+  const reasonDescriptor = Object.getOwnPropertyDescriptor(AbortSignal.prototype, 'reason');
+  Object.defineProperty(AbortSignal.prototype, 'reason', { configurable: true, get: () => undefined });
+  t.after(() => Object.defineProperty(AbortSignal.prototype, 'reason', reasonDescriptor));
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: Date.now() });
+  globalThis.fetch = async (input) => {
+    const url = String(input);
+    if (url.includes('/functions/v1/buscar-lugares-hibrido')) {
+      // El cuerpo híbrido válido termina de llegar justo después del deadline.
+      await new Promise(resolve => setTimeout(resolve, 10_000));
+      return Response.json({
+        version_ranking: 2, modo: 'hibrido', motivo_fallback: null,
+        resultados: [{ ...place, similitud: 0.8, score: 0.7, razones: ['Coincide con tu contexto'] }],
+      });
+    }
+    return Response.json([place]);
+  };
+  const { loadPlanRecommendations } = await vite.ssrLoadModule('/src/app/services/plan-recommendations.service.ts');
+  const pending = loadPlanRecommendations({});
+  await new Promise(resolve => setImmediate(resolve));
+  t.mock.timers.tick(10_000);
+  const result = await pending;
+  assert.ok(result.hybrid, 'no debe perderse el resultado híbrido por el deadline');
+  assert.equal(result.recommendations.modo, 'hibrido');
+  assert.equal(result.recommendations.resultados[0].nombre, 'Café de prueba');
+});

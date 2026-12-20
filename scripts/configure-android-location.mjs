@@ -22,9 +22,18 @@ if (!applicationTag) {
   throw new Error('AndroidManifest.xml no contiene una etiqueta <application> válida.');
 }
 // Se fuerza el valor: un atributo preexistente con "true" no debe conservarse.
-const cleartextAttribute = /android:usesCleartextTraffic\s*=\s*("[^"]*"|'[^']*')/;
-const blockedTag = cleartextAttribute.test(applicationTag)
-  ? applicationTag.replace(cleartextAttribute, () => 'android:usesCleartextTraffic="false"')
+// Se recorren los atributos como unidades (nombre + valor entrecomillado), así
+// que un texto como android:usesCleartextTraffic="true" dentro del android:label
+// de otro atributo no se confunde con el atributo real ni se reescribe.
+const attribute = /([A-Za-z_][\w:.-]*)(\s*=\s*("[^"]*"|'[^']*'|[^\s>]+))?/g;
+let cleartextFound = false;
+const rewrittenTag = applicationTag.replace(attribute, (match, name) => {
+  if (name !== 'android:usesCleartextTraffic') return match;
+  cleartextFound = true;
+  return 'android:usesCleartextTraffic="false"';
+});
+const blockedTag = cleartextFound
+  ? rewrittenTag
   : applicationTag.replace(/\s*(\/?)>$/, (_match, slash) =>
     `\n        android:usesCleartextTraffic="false"${slash}>`);
 // Con función de reemplazo el texto se inserta literal: `$&`, `$1` u otro token

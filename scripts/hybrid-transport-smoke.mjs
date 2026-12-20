@@ -57,10 +57,6 @@ assert.deepEqual(await requestHybrid('https://example.invalid', 'public-test', f
     lateTimeout.abort(new DOMException('timeout', 'TimeoutError'));
     return Response.json(response);
   }), response);
-// La cancelación sin `reason` (WebView antiguos) se rechaza igualmente.
-const legacyLateAbort = { aborted: true, reason: undefined };
-await reject(requestHybrid('https://example.invalid', 'public-test', filters, 3, legacyLateAbort,
-  async () => Response.json(response)), { kind: 'aborted', retryable: false });
 // Un timeout que impide decodificar el cuerpo conserva la clasificación reintentable.
 const timeoutInvalid = new AbortController();
 await reject(requestHybrid('https://example.invalid', 'public-test', filters, 3, timeoutInvalid.signal,
@@ -84,3 +80,15 @@ const fallback = { ...response, modo: 'catalogo', motivo_fallback: 'sin_vector_c
   resultados: [{ ...row, similitud: null, score: null }] };
 assert.deepEqual(await call(async () => Response.json(fallback)), fallback);
 console.log('Transporte híbrido: contrato V2, errores, cancelación y reintentos aprobados (sin red).');
+
+// Un WebView que no conserva `reason` deja la señal abortada sin motivo: el
+// cuerpo completo y válido debe aprovecharse en vez de perder el ranking híbrido.
+const withSignal = (fetcher, signal) => requestHybrid('https://example.invalid/', 'public-test', filters, 3, signal, fetcher);
+const droppedReason = { aborted: true, reason: undefined };
+assert.deepEqual(await withSignal(async () => Response.json(response), droppedReason), response);
+await reject(withSignal(async () => Response.json({ modo: 'hibrido' }), droppedReason),
+  { kind: 'response', retryable: false });
+// La cancelación explícita con motivo conocido sigue rechazándose aunque haya cuerpo.
+await reject(withSignal(async () => Response.json(response),
+  { aborted: true, reason: new DOMException('Cancelada', 'AbortError') }),
+  { kind: 'aborted', retryable: false });

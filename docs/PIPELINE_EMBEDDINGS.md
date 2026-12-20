@@ -14,8 +14,13 @@ El hash incluye la versión, el modelo y el texto normalizado del lugar, con sus
 reprogramaciones por revisión. `reprogramar_trabajo_embedding` exige además que la
 concesión del trabajo siga vigente (`vence_en > now()`), igual que
 `finalizar_embedding_sync`: un worker con el lease vencido no devuelve intentos ni
-mueve la próxima ejecución, y el barrido del despachador cierra ese trabajo como
-`expired`.
+mueve la próxima ejecución. Hay dos desenlaces según quién actúe primero: si el
+worker reporta el fallo antes del barrido, su cierre de respaldo deja el trabajo en
+`estado='error'` con el código de error original y el barrido no lo altera (solo
+toca trabajos `pendiente` o `procesando`); si el barrido llega primero, marca como
+`expired` los trabajos elegibles `pendiente` o `procesando` con `vence_en` pasado.
+En ambos casos la cola conserva los intentos consumidos y la próxima ejecución no
+se adelanta por ese fallo.
 
 ## Evidencia 29 de noviembre de 2026 (Cancún)
 

@@ -23,14 +23,16 @@ function joinContinuations(text) {
   const result = [];
   let current = '';
   let continuing = false;
-  for (const line of text.split(/\r?\n/)) {
+  // Properties.load acepta CR, LF y CRLF; el espacio en blanco es espacio,
+  // tabulador y form feed (\f).
+  for (const line of text.split(/\r\n|\r|\n/)) {
     // Un comentario de Java Properties ocupa una sola línea física: su barra
     // final no arrastra la propiedad siguiente hacia el comentario.
-    if (!continuing && /^[ \t]*[#!]/.test(line)) {
+    if (!continuing && /^[ \t\f]*[#!]/.test(line)) {
       result.push(line);
       continue;
     }
-    current = continuing ? current + line.replace(/^[ \t]+/, '') : line;
+    current = continuing ? current + line.replace(/^[ \t\f]+/, '') : line;
     const trailingBackslashes = current.match(/\\+$/)?.[0].length ?? 0;
     if (trailingBackslashes % 2 === 1) {
       current = current.slice(0, -1);
@@ -69,9 +71,26 @@ function unescapeProperty(value) {
  * Devuelve null en comentarios y líneas vacías.
  */
 function parseProperty(line) {
-  if (/^[ \t]*([#!]|$)/.test(line)) return null;
-  const match = line.match(/^[ \t]*((?:\\.|[^ \t:=])+)(?:[ \t]*[=:][ \t]*|[ \t]+)?(.*)$/);
+  if (/^[ \t\f]*([#!]|$)/.test(line)) return null;
+  const match = line.match(/^[ \t\f]*((?:\\.|[^ \t\f:=])+)(?:[ \t\f]*[=:][ \t\f]*|[ \t\f]+)?(.*)$/);
   return match ? [match[1], match[2]] : null;
+}
+
+/**
+ * Valor efectivo de una variable de .env como lo lee dotenv: sin comillas y sin
+ * el comentario en línea. Se valida el valor, no la línea cruda, para no rechazar
+ * una URL válida cuyo comentario mencione un placeholder.
+ */
+function envValue(env, name) {
+  const line = env.split(/\r\n|\r|\n/).find(entry => entry.startsWith(`${name}=`));
+  if (line === undefined) return undefined;
+  const raw = line.slice(name.length + 1).trim();
+  const quote = raw[0];
+  if (quote === '"' || quote === "'") {
+    const end = raw.indexOf(quote, 1);
+    return end === -1 ? raw.slice(1) : raw.slice(1, end);
+  }
+  return raw.split('#')[0].trim();
 }
 
 if (!(await exists('android'))) {
@@ -84,7 +103,13 @@ if (!(await exists('android'))) {
 if (await exists('.env')) {
   const env = await readFile('.env', 'utf8');
   const placeholders = ['VITE_SUPABASE_URL', 'VITE_SUPABASE_PUBLISHABLE_KEY']
-    .filter(name => new RegExp(`^${name}=.*TU_[A-Z_]+`, 'm').test(env));
+    .filter(name => {
+      // Vite da prioridad a las variables del proceso sobre .env: si el entorno
+      // ya trae un valor real, el placeholder del archivo no llega al paquete.
+      const effective = process.env[name];
+      if (effective && !/TU_[A-Z_]+/.test(effective)) return false;
+      return /TU_[A-Z_]+/.test(envValue(env, name) ?? '');
+    });
   if (placeholders.length > 0) {
     throw new Error(`.env conserva valores de ejemplo en ${placeholders.join(', ')}: sustitúyelos por la URL y la clave publicable del proyecto antes de compilar el release.`);
   }

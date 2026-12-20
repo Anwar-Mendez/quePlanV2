@@ -17,8 +17,10 @@ async function workspace(t) {
   return root;
 }
 
-function run(script, cwd) {
-  return spawnSync(process.execPath, [script], { cwd, encoding: 'utf8' });
+function run(script, cwd, env) {
+  return spawnSync(process.execPath, [script], {
+    cwd, encoding: 'utf8', env: env ? { ...process.env, ...env } : process.env,
+  });
 }
 
 const GRADLE_TEMPLATE = `apply plugin: 'com.android.application'
@@ -427,5 +429,99 @@ test('Android release: acepta un .env con valores reales', async t => {
   await writeFile(join(root, '.env'),
     'VITE_SUPABASE_URL=https://qa-project.supabase.co\nVITE_SUPABASE_PUBLISHABLE_KEY=sb_publishable_qa\n');
   const result = run(scripts.androidRelease, root);
+  assert.equal(result.status, 0, result.stderr);
+});
+
+test('Android: no confunde el texto de cleartext dentro de android:label con el atributo real', async t => {
+  const root = await workspace(t);
+  const manifest = join(root, 'android/app/src/main/AndroidManifest.xml');
+  await mkdir(join(root, 'android/app/src/main'), { recursive: true });
+  await writeFile(manifest, `<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application android:label='Texto android:usesCleartextTraffic="true" de ejemplo' android:usesCleartextTraffic="true">
+    </application>
+</manifest>
+`);
+  const result = run(scripts.androidLocation, root);
+  assert.equal(result.status, 0, result.stderr);
+  const xml = await readFile(manifest, 'utf8');
+  assert.match(xml, /android:label='Texto android:usesCleartextTraffic="true" de ejemplo'/,
+    'android:label debe quedar intacto');
+  assert.match(xml, /de ejemplo' android:usesCleartextTraffic="false">/,
+    'solo el atributo real debe pasar a false');
+});
+
+test('Android: agrega cleartext sin tocar un label que menciona el atributo', async t => {
+  const root = await workspace(t);
+  const manifest = join(root, 'android/app/src/main/AndroidManifest.xml');
+  await mkdir(join(root, 'android/app/src/main'), { recursive: true });
+  await writeFile(manifest, `<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application android:label='Texto android:usesCleartextTraffic="true" de ejemplo'>
+    </application>
+</manifest>
+`);
+  const result = run(scripts.androidLocation, root);
+  assert.equal(result.status, 0, result.stderr);
+  const xml = await readFile(manifest, 'utf8');
+  assert.match(xml, /android:label='Texto android:usesCleartextTraffic="true" de ejemplo'/);
+  assert.match(xml, /android:usesCleartextTraffic="false">/);
+  assert.equal((xml.match(/android:usesCleartextTraffic=/g) ?? []).length, 2,
+    'debe quedar el texto del label y un único atributo real');
+});
+
+test('Android release: acepta keystore.properties con finales de línea CR', async t => {
+  const root = await workspace(t);
+  await mkdir(join(root, 'android/app'), { recursive: true });
+  await writeFile(join(root, 'android/app/build.gradle'), GRADLE_TEMPLATE);
+  await writeFile(join(root, 'android/keystore.properties'),
+    'storeFile=keystore.jks\rstorePassword=secreto\rkeyAlias=queplan\rkeyPassword=secreto\r');
+  await writeFile(join(root, 'android/keystore.jks'), 'fake');
+  const result = run(scripts.androidRelease, root);
+  assert.equal(result.status, 0, result.stderr);
+});
+
+test('Android release: trata el form feed como espacio de Properties', async t => {
+  const root = await workspace(t);
+  await mkdir(join(root, 'android/app'), { recursive: true });
+  await writeFile(join(root, 'android/app/build.gradle'), GRADLE_TEMPLATE);
+  await writeFile(join(root, 'android/keystore.properties'),
+    'storeFile=keystore.jks\nstorePassword\f=secreto\nkeyAlias\fqueplan\nkeyPassword=secreto\n');
+  await writeFile(join(root, 'android/keystore.jks'), 'fake');
+  const result = run(scripts.androidRelease, root);
+  assert.equal(result.status, 0, result.stderr);
+});
+
+test('Android release: un comentario con form feed y barra final no arrastra la clave', async t => {
+  const root = await workspace(t);
+  await mkdir(join(root, 'android/app'), { recursive: true });
+  await writeFile(join(root, 'android/app/build.gradle'), GRADLE_TEMPLATE);
+  await writeFile(join(root, 'android/keystore.properties'),
+    'storeFile=keystore.jks\n\f# nota\\\nstorePassword=secreto\nkeyAlias=queplan\nkeyPassword=secreto\n');
+  await writeFile(join(root, 'android/keystore.jks'), 'fake');
+  const result = run(scripts.androidRelease, root);
+  assert.equal(result.status, 0, result.stderr);
+});
+
+test('Android release: un comentario en línea que menciona un placeholder no bloquea', async t => {
+  const root = await workspace(t);
+  await mkdir(join(root, 'android/app'), { recursive: true });
+  await writeFile(join(root, 'android/app/build.gradle'), GRADLE_TEMPLATE);
+  await writeFile(join(root, '.env'),
+    'VITE_SUPABASE_URL=https://qa-project.supabase.co # antes TU_PROYECTO\nVITE_SUPABASE_PUBLISHABLE_KEY=sb_publishable_qa\n');
+  const result = run(scripts.androidRelease, root);
+  assert.equal(result.status, 0, result.stderr);
+});
+
+test('Android release: el entorno del proceso prevalece sobre los placeholders de .env', async t => {
+  const root = await workspace(t);
+  await mkdir(join(root, 'android/app'), { recursive: true });
+  await writeFile(join(root, 'android/app/build.gradle'), GRADLE_TEMPLATE);
+  await writeFile(join(root, '.env'),
+    'VITE_SUPABASE_URL=https://TU_PROYECTO.supabase.co\nVITE_SUPABASE_PUBLISHABLE_KEY=TU_CLAVE_PUBLICABLE\n');
+  const result = run(scripts.androidRelease, root, {
+    VITE_SUPABASE_URL: 'https://qa-project.supabase.co',
+    VITE_SUPABASE_PUBLISHABLE_KEY: 'sb_publishable_qa',
+  });
   assert.equal(result.status, 0, result.stderr);
 });

@@ -7,6 +7,9 @@ export const PLAN_TTL = 24 * 60 * 60 * 1000;
 export const ATTEMPT_LEASE_MS = 90 * 1000;
 export const MAX_REQUESTS = 10;
 export const MAX_ATTEMPTS = 5;
+// Cota de los tombstones de descarte: acota el almacenamiento y evita que una
+// cola saturada de descartes permita expulsar solicitudes con resultado en vuelo.
+export const MAX_DISMISSED = 50;
 export interface PendingPlan {
   requestId: string;
   sequence: number;
@@ -139,6 +142,10 @@ export function restorePlans(raw: string | null, now = Date.now()) {
       state.dismissed = [...(state.dismissed ?? []), {
         requestId: entry.requestId, dismissedAt: Math.min(entry.dismissedAt, now),
       }];
+    }
+    // Se conservan los descartes más recientes si un estado antiguo excede la cota.
+    if (state.dismissed && state.dismissed.length > MAX_DISMISSED) {
+      state.dismissed = state.dismissed.slice(-MAX_DISMISSED);
     }
     state.nextSequence = nextSequence;
   } catch { discarded = true; }

@@ -785,6 +785,21 @@ test("la reprogramación transitoria solo actúa con una concesión vigente", as
     }
   });
 
+  await t.test("no devuelve intentos si el lease vence mientras espera el lock", async () => {
+    // now() congela el inicio de la transacción: la espera debe medirse con el
+    // reloj real, no con el instante en que empezó la transacción.
+    await sql("BEGIN");
+    try {
+      await preparar("now() + interval '2 seconds'");
+      await sql("SELECT pg_sleep(2.5)");
+      const resultado = await one(`SELECT public.reprogramar_trabajo_embedding('${jobId}') AS ok`);
+      assert.equal(resultado.ok, false, "el lease ya venció en reloj real aunque now() no haya avanzado");
+      assert.deepEqual(await cola(), { intentos: 5, reintentos_transitorios: 0 });
+    } finally {
+      await sql("ROLLBACK");
+    }
+  });
+
   await t.test("devuelve como máximo tres intentos por revisión", async () => {
     await sql("BEGIN");
     try {

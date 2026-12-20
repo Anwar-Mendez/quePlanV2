@@ -1,7 +1,7 @@
 import type { CatalogFilters } from './catalog.service';
 import { HybridSearchError, type HybridResult } from './hybrid-search.service';
 import { OfflinePlanLockLostError } from './offline-plan-lock';
-import { ATTEMPT_LEASE_MS, MAX_ATTEMPTS, MAX_REQUESTS, PLAN_TTL, normalizePlan, restorePlans, type PendingPlan, type PlanResult, type StoredPlans } from './offline-plan-state';
+import { ATTEMPT_LEASE_MS, MAX_ATTEMPTS, MAX_DISMISSED, MAX_REQUESTS, PLAN_TTL, normalizePlan, restorePlans, type PendingPlan, type PlanResult, type StoredPlans } from './offline-plan-state';
 import { createUuid } from './uuid';
 
 interface QueueDependencies {
@@ -33,6 +33,8 @@ type ActiveAttempt = PendingPlan & { attemptId: string; leaseExpiresAt: number }
 
 const backoff = [5000, 15000, 60000, 120000];
 const storageFailure = 'No se pudo acceder al almacenamiento de planes. Revisa el espacio disponible.';
+const lockContentionNotice = 'Otra pestaña está actualizando tus planes. Se reintentará.';
+const dismissedCapacity = 'Hay demasiados descartes recientes. Espera a que caduquen antes de descartar otro plan.';
 const sameFilters = (left: CatalogFilters, right: CatalogFilters) => JSON.stringify(left) === JSON.stringify(right);
 const stableJson = (value: unknown): string => {
   if (Array.isArray(value)) return `[${value.map(stableJson).join(',')}]`;
@@ -160,11 +162,16 @@ export class OfflinePlanQueue {
         .filter(entry => entry.dismissedAt + PLAN_TTL > now);
       if (requests.length >= MAX_REQUESTS) {
         // Una solicitud fallida ya no se enviará: libera su cupo antes de rechazar
-        // una nueva, en vez de dejar la cola bloqueada hasta que caduque.
+        // una nueva, en vez de dejar la cola bloqueada hasta que caduque. Solo se
+        // expulsa una fallida sin intento en vuelo: si conserva leaseExpiresAt, otra
+        // pestaña puede tener ya su resultado y expulsarla perdería esa respuesta.
         const oldestFailed = requests
-          .filter(r => r.status === 'failed')
+          .filter(r => r.status === 'failed' && r.leaseExpiresAt === undefined)
           .sort((left, right) => left.createdAt - right.createdAt)[0];
         if (!oldestFailed) throw new Error('La cola está llena. Revisa las solicitudes pendientes.');
+        // Sin cupo para otro tombstone se rechaza la expedición en vez de borrar un
+        // descarte vigente o expulsar una solicitud que aún puede entregar.
+        if (dismissed.length >= MAX_DISMISSED) throw new Error(dismissedCapacity);
         requests = requests.filter(r => r.requestId !== oldestFailed.requestId);
         // Tombstone: una respuesta vieja de esa solicitud no debe guardarse después.
         dismissed = dismissed.filter(entry => entry.requestId !== oldestFailed.requestId);
@@ -188,9 +195,14 @@ export class OfflinePlanQueue {
       const failed = this.state.requests.some(r => r.requestId === id && r.status === 'failed');
       const now = Date.now();
       const requests = this.state.requests.filter(r => r.requestId !== id || r.status !== 'failed');
+      // Solo se reemplaza el tombstone cuando esta pestaña descarta la fallida: si
+      // otra pestaña ya la expulsó, su descarte debe sobrevivir a este dismiss.
       const dismissed = (this.state.dismissed ?? []).filter(entry =>
-        entry.requestId !== id && entry.dismissedAt + PLAN_TTL > now);
-      if (failed) dismissed.push({ requestId: id, dismissedAt: now });
+        entry.dismissedAt + PLAN_TTL > now && (!failed || entry.requestId !== id));
+      if (failed) {
+        if (dismissed.length >= MAX_DISMISSED) throw new Error(dismissedCapacity);
+        dismissed.push({ requestId: id, dismissedAt: now });
+      }
       const next: StoredPlans = { ...this.state, requests };
       if (dismissed.length) next.dismissed = dismissed;
       else delete next.dismissed;
@@ -264,7 +276,15 @@ export class OfflinePlanQueue {
 
   private async saveDelivery() {
     const delivery = this.delivered;
-    if (!delivery) return;
+    if (!delivery) {
+      // Se pudo tomar el lock y drenar: el aviso de contención ya no aplica, aunque
+      // no haya ninguna entrega que guardar. Los demás avisos se conservan.
+      if (this.notice === lockContentionNotice) {
+        this.notice = null;
+        this.publish();
+      }
+      return;
+    }
 
     if (delivery.kind === 'success') {
       const request = this.state.requests.find(item => item.requestId === delivery.requestId);
@@ -330,7 +350,7 @@ export class OfflinePlanQueue {
       this.schedule();
     } catch (error) {
       this.report(error instanceof OfflinePlanLockLostError
-        ? 'Otra pestaña está actualizando tus planes. Se reintentará.'
+        ? lockContentionNotice
         : storageFailure);
       this.timer = setTimeout(() => this.wake(), 60000);
     } finally { this.running = false; }

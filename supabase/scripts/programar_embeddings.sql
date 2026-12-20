@@ -2,6 +2,11 @@
 -- No incluye claves. El ref del proyecto se pasa por configuración de sesión:
 --   SET queplan.project_ref = 'tu-ref-de-20-caracteres';
 -- y después se ejecuta este archivo. Reejecutarlo no falla ni duplica el cron.
+-- Todo va en una sola transacción: si la validación o el reemplazo fallan, se
+-- revierte todo y la programación anterior sigue vigente (verificado con pg_cron
+-- 1.6: cron.schedule y cron.unschedule respetan COMMIT y ROLLBACK).
+BEGIN;
+
 DO $check$ BEGIN
  IF pg_catalog.to_regprocedure('cron.schedule(text,text,text)') IS NULL THEN
   RAISE EXCEPTION 'pg_cron no está disponible: falta cron.schedule(text,text,text)';
@@ -34,4 +39,6 @@ SELECT cron.schedule(
    || '.supabase.co/functions/v1/generar-embedding-lugar'
  )
 );
+
+COMMIT;
 -- Para pausar: SELECT cron.unschedule('queplan-sync-embeddings');
