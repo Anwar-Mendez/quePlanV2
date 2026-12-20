@@ -30,16 +30,25 @@ BEGIN
       OR pg_catalog.has_function_privilege(client_role, 'public.reclamar_trabajo_embedding_v2(text)', 'EXECUTE')
       OR pg_catalog.has_function_privilege(client_role, 'public.buscar_lugares_hibrido(extensions.vector,text,text,text,text,integer,integer,integer)', 'EXECUTE')
       OR pg_catalog.has_function_privilege(client_role, 'public.reservar_busqueda_hibrida()', 'EXECUTE')
+      OR pg_catalog.has_function_privilege(client_role, 'public.reservar_busqueda_hibrida_cliente(text)', 'EXECUTE')
+      OR pg_catalog.has_function_privilege(client_role, 'public.reservar_busqueda_hibrida_con_reintento(text)', 'EXECUTE')
+      OR pg_catalog.has_function_privilege(client_role, 'public.reservar_busqueda_hibrida_ventana()', 'EXECUTE')
+      OR pg_catalog.has_function_privilege(client_role, 'public.reservar_busqueda_hibrida_cliente_ventana(text)', 'EXECUTE')
+      OR pg_catalog.has_function_privilege(client_role, 'public.reservar_busqueda_hibrida_detallada(text)', 'EXECUTE')
+      OR pg_catalog.has_function_privilege(client_role, 'public.liberar_busqueda_hibrida_cliente(text,timestamptz,date,timestamptz,date,boolean)', 'EXECUTE')
       OR pg_catalog.has_function_privilege(client_role, 'public.despachar_embeddings(text)', 'EXECUTE')
       OR pg_catalog.has_function_privilege(client_role, 'public.invalidar_embedding(uuid)', 'EXECUTE')
       OR pg_catalog.has_function_privilege(client_role, 'public.finalizar_embedding_sync(uuid,uuid,uuid,text,extensions.vector)', 'EXECUTE')
+      OR pg_catalog.has_function_privilege(client_role, 'public.reprogramar_trabajo_embedding(uuid)', 'EXECUTE')
       OR pg_catalog.has_function_privilege(client_role, 'public.fuente_embedding_lugar(uuid)', 'EXECUTE') THEN
       RAISE EXCEPTION 'El rol % tiene acceso a una función interna del backend', client_role;
     END IF;
-    FOREACH table_name IN ARRAY ARRAY['trabajos_embeddings', 'cola_embeddings', 'cuota_busqueda_hibrida', 'embeddings_lugar'] LOOP
-      IF pg_catalog.has_table_privilege(client_role, 'public.' || table_name, 'SELECT')
-        OR pg_catalog.has_table_privilege(client_role, 'public.' || table_name, 'INSERT')
-        OR pg_catalog.has_table_privilege(client_role, 'public.' || table_name, 'UPDATE')
+    FOREACH table_name IN ARRAY ARRAY['trabajos_embeddings', 'cola_embeddings', 'cuota_busqueda_hibrida', 'cuota_busqueda_cliente', 'embeddings_lugar'] LOOP
+      -- has_any_column_privilege también cubre los GRANT por columna, que
+      -- has_table_privilege no detecta; DELETE se comprueba a nivel de tabla.
+      IF pg_catalog.has_any_column_privilege(client_role, 'public.' || table_name, 'SELECT')
+        OR pg_catalog.has_any_column_privilege(client_role, 'public.' || table_name, 'INSERT')
+        OR pg_catalog.has_any_column_privilege(client_role, 'public.' || table_name, 'UPDATE')
         OR pg_catalog.has_table_privilege(client_role, 'public.' || table_name, 'DELETE') THEN
         RAISE EXCEPTION 'El rol % tiene acceso a la tabla privada %', client_role, table_name;
       END IF;

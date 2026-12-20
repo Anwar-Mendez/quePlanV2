@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { describeLocationError, getDeviceLocation, type DeviceLocation } from '../../services/geolocation.service';
 import { IonButton, IonContent, IonInput, IonItem, IonList, IonSelect, IonSelectOption } from '@ionic/react';
 import FeedbackState from '../../components/feedback-state/feedback-state';
@@ -10,6 +10,7 @@ import SearchField from '../../components/search-field/search-field';
 import SectionHeader from '../../components/section-header/section-header';
 import { searchCatalog, type CatalogFilters, type CatalogPlace } from '../../services/catalog.service';
 import { searchHybrid, type HybridResult } from '../../services/hybrid-search.service';
+import { getConnectivitySnapshot, subscribeConnectivity } from '../../services/connectivity.service';
 import { toCatalogCardPlace } from '../../data/catalog-adapter';
 import { CATALOG_CATEGORIES } from '../../data/catalog-options';
 import styles from './test.module.css';
@@ -60,17 +61,32 @@ export default function TestPage() {
   const [hybrid, setHybrid] = useState<HybridResult | null>(null);
   const [hybridLoading, setHybridLoading] = useState(false);
   const [hybridError, setHybridError] = useState<string | null>(null);
+  const online = useSyncExternalStore(subscribeConnectivity, getConnectivitySnapshot);
+  const hybridRequest = useRef<AbortController | null>(null);
+  useEffect(() => () => hybridRequest.current?.abort(), []);
 
   async function runHybrid() {
+    hybridRequest.current?.abort();
+    const controller = new AbortController();
+    hybridRequest.current = controller;
+    const timeout = setTimeout(
+      () => controller.abort(new DOMException('La búsqueda agotó el tiempo de espera.', 'TimeoutError')),
+      10_000,
+    );
     setHybridLoading(true);
     setHybrid(null);
     setHybridError(null);
     try {
-      setHybrid(await searchHybrid(filters));
+      const result = await searchHybrid(filters, 3, controller.signal);
+      if (controller.signal.aborted) throw controller.signal.reason;
+      if (hybridRequest.current === controller) setHybrid(result);
     } catch (cause: unknown) {
-      setHybridError(cause instanceof Error ? cause.message : 'Error en búsqueda híbrida.');
+      if (hybridRequest.current === controller) {
+        setHybridError(cause instanceof Error ? cause.message : 'Error en búsqueda híbrida.');
+      }
     } finally {
-      setHybridLoading(false);
+      clearTimeout(timeout);
+      if (hybridRequest.current === controller) setHybridLoading(false);
     }
   }
 
@@ -136,7 +152,8 @@ export default function TestPage() {
           <p className={styles.desktopLocation}>Cancún, Quintana Roo · GPS opcional</p>
         </div>
         <SearchField className={styles.desktopSearch} value={filters.query ?? ''}
-          placeholder="Buscar lugares..." onChange={(v) => change('query', v)} />
+          label="Buscar lugares en el catálogo" placeholder="Buscar lugares..."
+          onChange={(v) => change('query', v)} />
       </header>
       <div className={styles.body}>
         <section className={styles.hero}>
@@ -145,6 +162,7 @@ export default function TestPage() {
           <p className={styles.subtitle}>Consulta el catálogo actual de QuéPlan! en Cancún.</p>
         </section>
         <SearchField className={`${styles.mobileSearch} ${styles.mobileOnly}`}
+          label="Buscar lugares en el catálogo"
           value={filters.query ?? ''} placeholder="¿Qué se te antoja descubrir?"
           onChange={(v) => change('query', v)} />
         <section className={styles.catalogFilters} aria-label="Ubicación opcional">
@@ -204,8 +222,8 @@ export default function TestPage() {
         <section className={styles.section} aria-label="Resultados del catálogo">
           <SectionHeader title="Lugares del catálogo" />
           {loading ? <FeedbackState kind="loading" message="Cargando lugares…" />
-            : error ? <FeedbackState kind={navigator.onLine ? 'error' : 'offline'}
-              message={navigator.onLine ? error : 'Sin conexión. Vuelve a intentar cuando tengas red.'}
+            : error ? <FeedbackState kind={online ? 'error' : 'offline'}
+              message={online ? error : 'Sin conexión. Vuelve a intentar cuando tengas red.'}
               action={{ label: 'Reintentar catálogo', onClick: () => setApplied({ ...applied }) }} />
             : places.length === 0 ? <FeedbackState kind="empty" message="No encontramos lugares para estos filtros." />
             : <>

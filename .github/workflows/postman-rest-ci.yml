@@ -10,38 +10,43 @@ jobs:
   public-rest:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
+    env:
+      # Sin secretos configurados no se consulta ningún Supabase real.
+      VITE_SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL }}
+      VITE_SUPABASE_PUBLISHABLE_KEY: ${{ secrets.VITE_SUPABASE_PUBLISHABLE_KEY }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: '22'
+      # Igual que el catálogo: la colección real no se ejecuta contra el proyecto
+      # compartido en cada PR; queda para ejecución manual con secretos.
       - name: Newman contra Supabase real
-        env:
-          VITE_SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL || 'https://trwzekuhympmhtqejwui.supabase.co' }}
-          VITE_SUPABASE_PUBLISHABLE_KEY: ${{ secrets.VITE_SUPABASE_PUBLISHABLE_KEY || 'sb_publishable_cG-Ym4wEwQ_sZbPlax0dNw_4Pngdhi_' }}
+        if: github.event_name == 'workflow_dispatch' && env.VITE_SUPABASE_URL != '' && env.VITE_SUPABASE_PUBLISHABLE_KEY != ''
         run: |
           mkdir -p artifacts/postman
           npx --yes newman@6.2.3 run docs/postman/queplan-rest.postman_collection.json -e docs/postman/queplan-public.postman_environment.json --env-var "supabase_url=$VITE_SUPABASE_URL" --env-var "publishable_key=$VITE_SUPABASE_PUBLISHABLE_KEY" -r cli,junit --reporter-junit-export artifacts/postman/rest.xml
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: always()
         with:
           name: postman-rest-e3
           path: artifacts/postman/rest.xml
+          if-no-files-found: ignore
   isolated-crud:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: '22'
       - name: CRUD QA en PostgreSQL desechable
         run: bash docs/postman/run-crud-qa.sh
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: always()
         with:
           name: postman-crud-e3

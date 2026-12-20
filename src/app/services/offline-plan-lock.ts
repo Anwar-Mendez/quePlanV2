@@ -1,3 +1,5 @@
+import { createUuid } from './uuid';
+
 interface LockRecord {
   name: string;
   owner: string;
@@ -9,6 +11,9 @@ const storeName = 'locks';
 const lockName = 'offline-plans';
 const lockLeaseMs = 30_000;
 const lockPollMs = 25;
+// Sin deadline, un registro con vencimiento lejano o IndexedDB bloqueado deja
+// la pestaña esperando para siempre.
+const lockWaitMs = 10_000;
 
 export class OfflinePlanLockLostError extends Error {
   constructor() {
@@ -26,11 +31,17 @@ let database: Promise<IDBDatabase> | undefined;
 function openDatabase() {
   if (typeof indexedDB === 'undefined') return Promise.reject(new Error('El navegador no ofrece IndexedDB.'));
   if (!database) {
-    database = new Promise((resolve, reject) => {
-      const request = indexedDB.open(databaseName, 1);
+    let request: IDBOpenDBRequest;
+    try {
+      request = indexedDB.open(databaseName, 1);
+    } catch (error) {
+      // Un fallo síncrono (p. ej. SecurityError en modo privado) no debe envenenar
+      // las aperturas posteriores con una promesa rechazada cacheada.
+      return Promise.reject(error);
+    }
+    const opening = new Promise<IDBDatabase>((resolve, reject) => {
       request.onupgradeneeded = () => request.result.createObjectStore(storeName, { keyPath: 'name' });
       request.onerror = () => {
-        database = undefined;
         reject(request.error ?? new Error('No se pudo abrir el bloqueo de planes.'));
       };
       request.onsuccess = () => {
@@ -41,6 +52,10 @@ function openDatabase() {
         };
         resolve(db);
       };
+    });
+    database = opening;
+    opening.catch(() => {
+      if (database === opening) database = undefined;
     });
   }
   return database;
@@ -101,14 +116,50 @@ function assertOwner(owner: string) {
   }));
 }
 
+/**
+ * Adquisición acotada por el deadline: un `indexedDB.open` bloqueado (por ejemplo
+ * por un `deleteDatabase` pendiente) deja la promesa de `acquire` sin resolver, y
+ * sin esta carrera el plazo de `lockWaitMs` no se aplicaría nunca. Si la
+ * adquisición llega tarde y otorgó el lease, se libera para no retenerlo hasta
+ * su vencimiento natural.
+ */
+function acquireBefore(owner: string, deadline: number): Promise<boolean> {
+  return new Promise((resolve, reject) => {
+    let settled = false;
+    const timer = setTimeout(() => {
+      settled = true;
+      reject(new OfflinePlanLockLostError());
+    }, Math.max(0, deadline - Date.now()));
+    acquire(owner).then(acquired => {
+      clearTimeout(timer);
+      if (settled) {
+        if (acquired) void release(owner).catch(() => {});
+        return;
+      }
+      settled = true;
+      resolve(acquired);
+    }, error => {
+      clearTimeout(timer);
+      if (!settled) {
+        settled = true;
+        reject(error);
+      }
+    });
+  });
+}
+
 export async function withOfflinePlanLock<T>(action: (fence: () => Promise<void>) => Promise<T>): Promise<T> {
   const locks = typeof navigator === 'undefined'
     ? undefined
     : (navigator as Navigator & { locks?: WebLockManager }).locks;
   if (locks) return locks.request(lockName, () => action(async () => {}));
 
-  const owner = crypto.randomUUID();
-  while (!(await acquire(owner))) await new Promise(resolve => setTimeout(resolve, lockPollMs));
+  const owner = createUuid();
+  const deadline = Date.now() + lockWaitMs;
+  while (!(await acquireBefore(owner, deadline))) {
+    if (Date.now() >= deadline) throw new OfflinePlanLockLostError();
+    await new Promise(resolve => setTimeout(resolve, lockPollMs));
+  }
   try {
     return await action(() => assertOwner(owner));
   } finally {

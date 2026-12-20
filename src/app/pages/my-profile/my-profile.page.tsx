@@ -27,6 +27,7 @@ import {
   PLAN_QUERY_SUGGESTIONS,
 } from '../../data/plan-options';
 import {
+  clearPlanPreferences,
   countPlanFilters,
   loadPlanPreferences,
   normalizePlanQuery,
@@ -75,12 +76,19 @@ export default function MyProfilePage() {
   const router = useIonRouter();
   const [filters, setFilters] = useState<Filters>({});
   const [query, setQuery] = useState('');
+  const [storageError, setStorageError] = useState('');
+  const [hasSavedPreferences, setHasSavedPreferences] = useState(false);
 
   // Ionic cachea la página: se recargan las preferencias guardadas cada vez que se entra.
   useIonViewWillEnter(() => {
-    const { query: savedQuery, ...savedFilters } = loadPlanPreferences() ?? {};
+    const saved = loadPlanPreferences();
+    const { query: savedQuery, ...savedFilters } = saved ?? {};
     setFilters(savedFilters);
     setQuery(savedQuery ?? '');
+    setHasSavedPreferences(
+      saved !== null && (countPlanFilters(saved) > 0 || normalizePlanQuery(saved.query) !== undefined),
+    );
+    setStorageError('');
   });
 
   const filterCount = countPlanFilters(filters);
@@ -100,12 +108,25 @@ export default function MyProfilePage() {
   }
 
   function clearAll() {
+    // Limpiar borra la clave persistida, aunque no se pulse «Descubrir mi plan».
+    // Si el almacenamiento rechaza el borrado, no se presenta el formulario como limpio.
+    if (!clearPlanPreferences()) {
+      setStorageError('No se pudieron borrar las preferencias guardadas en este dispositivo. Revisa el almacenamiento e inténtalo de nuevo.');
+      return;
+    }
+    setStorageError('');
     setFilters({});
     setQuery('');
+    setHasSavedPreferences(false);
   }
 
   function discoverPlan() {
-    savePlanPreferences({ ...filters, query });
+    if (!savePlanPreferences({ ...filters, query })) {
+      setStorageError('No se pudieron guardar las preferencias en este dispositivo. Revisa el almacenamiento e inténtalo de nuevo.');
+      return;
+    }
+    setStorageError('');
+    setHasSavedPreferences(hasSelection);
     router.push('/plan', 'forward');
   }
 
@@ -211,7 +232,8 @@ export default function MyProfilePage() {
               ))}
             </div>
             <p className={styles.hint}>
-              Usamos tu texto para ordenar las recomendaciones por parecido con cada lugar.
+              Guardamos este texto en este dispositivo y lo enviamos a la búsqueda semántica para
+              ordenar tus recomendaciones. «Limpiar» lo borra también del almacenamiento local.
             </p>
           </section>
         </div>
@@ -219,13 +241,14 @@ export default function MyProfilePage() {
 
       <IonFooter className={styles.footer}>
         <div className={styles.actionBar}>
+          {storageError && <p className={styles.hint} role="alert">{storageError}</p>}
           <div className={styles.actionSummary}>
             <p className={styles.summaryText} aria-live="polite">{summary}</p>
             <IonButton
               fill="clear"
               size="small"
               className={styles.clear}
-              disabled={!hasSelection}
+              disabled={!hasSelection && !hasSavedPreferences}
               onClick={clearAll}
             >
               Limpiar

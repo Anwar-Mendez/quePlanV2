@@ -9,14 +9,26 @@ solo cuando el usuario pulsa un control de ubicación.
 - La pantalla `/test` se abre por URL (Mapa ya no tiene enlace a ella).
   «Usar mi ubicación (GPS)» muestra el progreso, las coordenadas aproximadas
   y la precisión, o un mensaje si se deniega el permiso o se agota el tiempo.
-- En Android, Capacitor solicita ubicación aproximada. En web, el navegador
-  gestiona el permiso al pedir la posición. La consulta de posición tiene
-  un límite de 15 segundos.
+- En `/test` se solicita ubicación aproximada (`precise = false`); Mapa pide
+  ubicación precisa (`precise = true`) para centrar la vista y Plan usa la lectura
+  para ordenar candidatos en el dispositivo. En web, el navegador gestiona el
+  permiso al pedir la posición. Cada intento de lectura tiene un límite de
+  30 segundos; si la lectura precisa se agota por falta de señal o de tiempo,
+  se hace un intento adicional de ubicación aproximada, así que los dos intentos
+  suman hasta 60 segundos de lectura antes de mostrar el error. Ese límite no
+  incluye el diálogo de permisos: en nativo la app espera primero la respuesta del
+  usuario (`requestPermissions`) y solo después inicia el temporizador de lectura,
+  por lo que si el usuario tarda en responder, el error puede aparecer más tarde
+  de esos 60 segundos. Ninguno de los dos límites es un máximo para la acción
+  completa.
 - El catálogo funciona con o sin permiso y mantiene sus filtros disponibles.
   «Elegir zona en el mapa» permite centrar el mapa en Cancún, Playa del Carmen,
   Tulum o Chetumal. Esta elección cambia el área visible del mapa.
 - Las coordenadas se muestran durante la sesión. No se guardan ni se envían
-  a Supabase, y no se usan para ordenar o filtrar los resultados.
+  a Supabase. Plan las usa solo en memoria para reordenar por cercanía los
+  candidatos ya cargados (sin repetir la consulta híbrida); los filtros del
+  catálogo no incluyen latitud ni longitud. Al centrar el mapa en el GPS se
+  solicitan teselas de OpenStreetMap de la zona aproximada y la pantalla lo avisa.
 
 ## Android
 Instala dependencias con `npm ci` después de que el lockfile del plugin

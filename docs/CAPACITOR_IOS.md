@@ -2,9 +2,11 @@
 
 ## Alcance y estado
 
-QuéPlan! usa Ionic React y Capacitor 8.5.3 para preparar iOS sin crear una
-segunda base de código. La carpeta `ios/` se genera localmente o en CI con el
-CLI oficial; no está versionada en esta etapa, igual que `android/`.
+QuéPlan! usa Ionic React y Capacitor 8.6.3 para preparar iOS sin crear una
+segunda base de código. La carpeta `ios/` está versionada en el repositorio;
+`android/` se genera localmente o en CI con el CLI oficial. `npm run ios:sync`
+regenera `ios/App/CapApp-SPM/Package.swift` y el `config.xml` que Xcode espera
+en Recursos, además de copiar la web compilada.
 
 **Importante:** generar y compilar una app para el simulador NO prueba que abra
 en un iPhone real ni que sus permisos funcionen correctamente. Tampoco se
@@ -15,14 +17,14 @@ y aprovisionamiento Apple adecuados.
 
 - macOS, Xcode 26 o superior, herramientas de línea de comandos de Xcode.
 - Node.js 22 o superior; `npm ci`.
-- Capacitor core, Android e iOS 8.5.3 según `package-lock.json`.
+- Capacitor core, Android, iOS y CLI 8.6.3 según `package.json` y `package-lock.json`; los plugins mantienen sus versiones compatibles: `@capacitor/geolocation` con rango declarado `^8.2.4` y versión bloqueada en el lockfile 8.2.6, `@capacitor/network` 8.0.1, `@capacitor/preferences` 8.0.1 y `@capacitor/app` 8.1.2.
 - iOS 15 o superior como mínimo de Capacitor 8.
 - Capacitor 8 usa Swift Package Manager de forma predeterminada.
 
 ## Generar y abrir iOS (en una Mac)
 
 ```bash
-git switch catalogo-filtros-supabase2
+git switch main
 npm ci
 npm run ios:init     # Solo primera vez: crea ios/ y configura permisos
 npm run ios:open     # Abre el proyecto nativo en Xcode
@@ -43,8 +45,13 @@ Si `ios/` ya existe, usar `npm run ios:sync` en lugar de `ios:init`.
 
 Después de `cap sync ios`, el script
 `scripts/configure-ios-location.mjs` revisa `ios/App/App/Info.plist`
-y agrega cuando faltan las claves requeridas por
-`@capacitor/geolocation`:
+y agrega las claves requeridas por `@capacitor/geolocation` cuando faltan.
+También reemplaza entradas con valor vacío (`<string/>`) por la descripción de
+QuéPlan!, pero conserva las descripciones no vacías que ya existan. Si una
+clave aparece sin un `<string>` reconocible, el script falla en lugar de dejar
+el plist inválido.
+
+Claves requeridas:
 
 - `NSLocationWhenInUseUsageDescription`
 - `NSLocationAlwaysAndWhenInUseUsageDescription`
@@ -63,10 +70,14 @@ plutil -lint ios/App/App/Info.plist
 
 Archivo: `.github/workflows/ios-catalog-ci.yml`
 
-El workflow utiliza `macos-26` y Xcode, instala dependencias con `npm ci`,
-genera la plataforma iOS, verifica las claves del plist y ejecuta
-`xcodebuild` para un destino genérico de simulador sin firma.
-Si pasa, publica `queplan-ios-simulator-app`.
+El workflow utiliza `macos-26-intel` y Xcode, instala dependencias con `npm ci`,
+sincroniza la plataforma iOS, verifica que las claves del plist tengan un valor
+no vacío y ejecuta `xcodebuild` para un destino genérico de simulador sin firma.
+Se dispara en PRs y pushes a `main` que cambian `ios/**`, la configuración de
+Capacitor, dependencias o `src/app/services/geolocation.service.ts` (el filtro
+`paths` no incluye `src/app/pages/map/map.page.tsx`: un cambio solo en el manejador
+de ubicación del mapa no lanza este workflow). Si pasa, publica
+`queplan-ios-simulator-app`.
 
 El artefacto es una **.app de simulador**, NO un archivo IPA ni una
 aplicación instalable en un iPhone físico. El registro de GitHub Actions

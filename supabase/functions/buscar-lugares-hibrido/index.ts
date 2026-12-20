@@ -63,13 +63,18 @@ async function rpc(name: string, args: unknown) {
   if (!r.ok) throw new RpcError(r.status);
   return await r.json();
 }
-const ipv4 = /^(?:\d{1,3}\.){3}\d{1,3}$/;
+// Sin ceros a la izquierda ni grupos vacíos: evita que una misma IP tenga varios hashes.
+const ipv4 = /^(?:0|[1-9]\d{0,2})(?:\.(?:0|[1-9]\d{0,2})){3}$/;
 const hexGroup = /^[0-9a-f]{1,4}$/;
 // Agrupa IPv6 por prefijo /64 con grupos normalizados: rotar el sufijo o el
 // relleno con ceros no multiplica la cuota del cliente.
 export function addressGroup(value: string): string | null {
   const address = value.trim().toLowerCase();
-  if (ipv4.test(address)) return address;
+  if (ipv4.test(address)) {
+    const octets = address.split(".");
+    if (octets.some((octet) => Number(octet) > 255)) return null;
+    return octets.map((octet) => String(Number(octet))).join(".");
+  }
   if (!address.includes(":")) return null;
   const parts = address.split("::");
   if (parts.length > 2) return null;
@@ -120,8 +125,13 @@ export function clientAddress(req: Request): string | null {
   return advertised && isPublicGroup(advertised) ? advertised : null;
 }
 export function requireQuotaSalt(salt: string): string {
-  if (salt.trim().length === 0)
+  const length = salt.trim().length;
+  if (length === 0)
     throw new Error("QUOTA_HASH_SALT ausente: no se escribe estado de cuota");
+  if (length < 32)
+    throw new Error(
+      "QUOTA_HASH_SALT debe tener al menos 32 caracteres: no se escribe estado de cuota",
+    );
   return salt;
 }
 export async function clientHash(
@@ -142,18 +152,65 @@ export async function clientHash(
     (byte) => byte.toString(16).padStart(2, "0"),
   ).join("");
 }
+type QuotaWindow = {
+  client: string | null;
+  minuto: string;
+  dia: string;
+  clienteMinuto: string | null;
+  clienteDia: string | null;
+};
 // 0 concede la reserva; un valor positivo indica Retry-After en segundos.
-async function reserve(client: string | null): Promise<number> {
+// También devuelve las ventanas cobradas para no descontar cargos de otras.
+async function reserve(
+  client: string | null,
+): Promise<{ retryAfter: number; window: QuotaWindow | null }> {
   try {
-    const delay: unknown = await rpc("reservar_busqueda_hibrida_con_reintento", {
+    const rows: unknown = await rpc("reservar_busqueda_hibrida_detallada", {
       p_cliente_hash: client,
     });
+    if (
+      !Array.isArray(rows) || rows.length !== 1 || rows[0] === null ||
+      typeof rows[0] !== "object"
+    )
+      throw new Error("invalid quota response");
+    const row = rows[0] as Record<string, unknown>;
+    const delay = row.demora;
     if (typeof delay !== "number" || !Number.isSafeInteger(delay) || delay < 0)
       throw new Error("invalid quota response");
-    return delay;
+    if (delay > 0) return { retryAfter: delay, window: null };
+    if (typeof row.minuto !== "string" || typeof row.dia !== "string")
+      throw new Error("invalid quota response");
+    return {
+      retryAfter: 0,
+      window: {
+        client,
+        minuto: row.minuto,
+        dia: row.dia,
+        clienteMinuto: typeof row.cliente_minuto === "string"
+          ? row.cliente_minuto
+          : null,
+        clienteDia: typeof row.cliente_dia === "string"
+          ? row.cliente_dia
+          : null,
+      },
+    };
   } catch (error) {
     // Compatibilidad de despliegue: solo 404 de la nueva RPC permite usar la
     // anterior. Nunca repetir una reserva por error transitorio o respuesta inválida.
+    if (!(error instanceof RpcError) || error.status !== 404) throw error;
+    console.error("quota rpc missing", "reservar_busqueda_hibrida_detallada");
+  }
+  // Despliegue mixto: la RPC que informa la espera calculada en la base puede
+  // seguir disponible aunque falte la reserva detallada. Usarla evita un 60 fijo
+  // cuando la ventana agotada dura hasta la medianoche UTC.
+  try {
+    const retry: unknown = await rpc("reservar_busqueda_hibrida_con_reintento", {
+      p_cliente_hash: client,
+    });
+    if (typeof retry !== "number" || !Number.isSafeInteger(retry) || retry < 0)
+      throw new Error("invalid quota response");
+    return { retryAfter: retry, window: null };
+  } catch (error) {
     if (!(error instanceof RpcError) || error.status !== 404) throw error;
     console.error("quota rpc missing", "reservar_busqueda_hibrida_con_reintento");
   }
@@ -162,8 +219,9 @@ async function reserve(client: string | null): Promise<number> {
       const perClient: unknown = await rpc("reservar_busqueda_hibrida_cliente", {
         p_cliente_hash: client,
       });
-      if (typeof perClient !== "boolean") throw new Error("invalid quota response");
-      return perClient ? 0 : 60;
+      if (typeof perClient !== "boolean")
+        throw new Error("invalid quota response");
+      return { retryAfter: perClient ? 0 : 60, window: null };
     } catch (error) {
       if (!(error instanceof RpcError) || error.status !== 404) throw error;
       console.error("quota rpc missing", "reservar_busqueda_hibrida_cliente");
@@ -171,7 +229,34 @@ async function reserve(client: string | null): Promise<number> {
   }
   const global: unknown = await rpc("reservar_busqueda_hibrida", {});
   if (typeof global !== "boolean") throw new Error("invalid quota response");
-  return global ? 0 : 60;
+  return { retryAfter: global ? 0 : 60, window: null };
+}
+// La reserva se hace antes del trabajo costoso; si la búsqueda falla después, se
+// devuelve solo la ventana cobrada. El cargo global se conserva cuando ya se
+// inició trabajo (inferencia o consulta al catálogo): la cuota global acota el
+// trabajo iniciado, no solo las solicitudes admitidas.
+// Un fallo al liberar no oculta el error original.
+async function releaseQuota(
+  quota: QuotaWindow,
+  workStarted: boolean,
+): Promise<void> {
+  try {
+    const released: unknown = await rpc("liberar_busqueda_hibrida_cliente", {
+      p_cliente_hash: quota.client,
+      p_minuto: quota.minuto,
+      p_dia: quota.dia,
+      p_cliente_minuto: quota.clienteMinuto,
+      p_cliente_dia: quota.clienteDia,
+      p_devolver_global: !workStarted,
+    });
+    if (typeof released !== "boolean")
+      console.error("quota release invalid response");
+  } catch (error) {
+    console.error(
+      "quota release failed",
+      error instanceof RpcError ? error.status : "unknown",
+    );
+  }
 }
 const slugs: Record<string, readonly string[]> = {
   category: [
@@ -190,6 +275,9 @@ Deno.serve(async (req) => {
     return new Response(null, { status: 204, headers: cors(req) });
   if (req.method !== "POST")
     return reply(req, 405, { error: "method" }, { Allow: "POST, OPTIONS" });
+  // Identifica la reserva vigente para poder devolverla si el trabajo falla.
+  let quota: QuotaWindow | null = null;
+  let workStarted = false;
   try {
     const reader = req.body?.getReader();
     if (!reader) return reply(req, 400, { error: "body" });
@@ -266,9 +354,10 @@ Deno.serve(async (req) => {
     const rankingV2 = input.rankingVersion === 2;
     const client = await clientHash(req);
     if (!client) console.error("quota client unresolved");
-    const retryAfter = await reserve(client);
-    if (retryAfter > 0)
-      return reply(req, 429, { error: "quota" }, { "Retry-After": String(retryAfter) });
+    const reservation = await reserve(client);
+    if (reservation.retryAfter > 0)
+      return reply(req, 429, { error: "quota" }, { "Retry-After": String(reservation.retryAfter) });
+    quota = reservation.window;
     const query =
       typeof input.query === "string"
         ? input.query.normalize("NFC").trim()
@@ -285,7 +374,10 @@ Deno.serve(async (req) => {
       .replaceAll("-", " ");
     let vector: number[] | null = null;
     let inferenceFailed = false;
-    if (context)
+    if (context) {
+      // La inferencia se intenta: aunque falle, el trabajo ya se inició y el cargo
+      // global se conserva.
+      workStarted = true;
       try {
         const v = Array.from(
           (await session.run(context, {
@@ -303,6 +395,10 @@ Deno.serve(async (req) => {
       } catch {
         inferenceFailed = true;
       }
+    }
+    // Sin contexto no hay inferencia, pero la consulta al catálogo también es
+    // trabajo iniciado: su cargo global no se devuelve si luego falla.
+    workStarted = true;
     const result = await rpc("buscar_lugares_hibrido", {
       p_embedding: vector,
       p_categoria_slug: input.category ?? null,
@@ -313,7 +409,10 @@ Deno.serve(async (req) => {
       p_presupuesto_max: input.maxBudget ?? null,
       p_limite: rankingV2 ? 50 : (input.limit ?? 10),
     });
-    if (inferenceFailed && result.modo === "catalogo")
+    if (
+      inferenceFailed &&
+      (result.modo === "catalogo" || result.modo === "vacio")
+    )
       result.motivo_fallback = "inferencia_no_disponible";
     return reply(
       req,
@@ -323,6 +422,9 @@ Deno.serve(async (req) => {
         : result,
     );
   } catch (error) {
+    // Un 503, timeout o fallo de PostgREST no debe consumir la reserva del cliente;
+    // el cargo global solo se devuelve si el fallo ocurrió antes de iniciar trabajo.
+    if (quota) await releaseQuota(quota, workStarted);
     console.error(
       "hybrid search failed",
       error instanceof Error ? error.message : "unknown",

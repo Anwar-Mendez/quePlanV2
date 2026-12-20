@@ -30,7 +30,7 @@ La [revisión del 10 de diciembre](auditorias/2026-12-01/REMEDIACION.md#2-polít
 
 - `public.buscar_lugares` (V1) y `public.reclamar_trabajo_embedding` (v1) se conservan deliberadamente por compatibilidad con clientes/workers publicados. No son código muerto; ahora v1 está acotada a trabajos legacy.
 - En la revisión manual no se identificaron variables sin usar en las funciones SQL ni en las Edge Functions. `ranking.mjs` y `probar_sincronizacion_embeddings.sql` usan todas sus variables.
-- `supabase/scripts/encolar_embeddings.sql` y `programar_embeddings.sql` siguen llevando la URL del proyecto concreto; es una limitación operativa documentada, no un error de ejecución para este entorno. La programación con `cron.schedule` es idempotente por nombre (probado: dos ejecuciones dejan un solo job).
+- `supabase/scripts/encolar_embeddings.sql` y `programar_embeddings.sql` ya no llevan la URL del proyecto: exigen `SET queplan.project_ref = 'tu-ref'` en la sesión. `programar_embeddings.sql` desprograma el job antes de recrearlo, así que reejecutarlo no duplica ni falla.
 
 ## Verificación de la auditoría inicial
 
@@ -57,7 +57,7 @@ La [revisión del 10 de diciembre](auditorias/2026-12-01/REMEDIACION.md#2-polít
 - Se prepararon dos veces los cuatro lotes y se publicaron en el catálogo de prueba, con 30 activos de 31 registros. Los lotes 1 y 2 rechazaron por separado un UUID ocupado y un nombre duplicado bajo otro UUID.
 - Pasaron `npm run typecheck`, `npm run build`, el smoke de ranking y la validación de `config.toml`. Vite mantuvo el aviso por el tamaño del chunk principal.
 - Las consultas de solo lectura confirmaron que RLS se aplica en `lugares` e `imagenes_lugar`. La política de lectura de `lugares` exige `activo = true`; la de `imagenes_lugar` permite la lectura pública.
-- Las migraciones `20261130205900` y `20261130210000` siguen pendientes en Supabase FK. Los nombres de las migraciones locales `20261020000000` y `20261102000000` aparecen en el historial remoto con las versiones `20261020020849` y `20261129234917`. El remoto también registra `20261020010139_crear_esquema_mvp_queplan` y `20261028140341_enable_pg_net_for_image_storage_import`, que faltan en el repositorio. Hay que contrastar el SQL y reconciliar el historial antes de ejecutar `supabase db push`.
+- Las migraciones `20261130205900` y `20261130210000` siguen pendientes en Supabase FK. Los nombres de las migraciones locales `20261020000000` y `20261102000000` aparecen en el historial remoto con las versiones `20261020020849` y `20261129234917`. El remoto también registra `20261020010139_crear_esquema_mvp_queplan` y `20261028140341_enable_pg_net_for_image_storage_import`, que faltaban en el repositorio en ese momento; se recuperaron del historial remoto el 10 de diciembre (véase [REMEDIACION.md](auditorias/2026-12-01/REMEDIACION.md)). Antes de ejecutar `supabase db push`, contrasta el SQL y concilia el historial con el entorno enlazado.
 
 ## Observaciones pendientes
 

@@ -1,9 +1,11 @@
 import { access, readFile, writeFile } from 'node:fs/promises';
 import { constants } from 'node:fs';
 import { isAbsolute, join } from 'node:path';
+import { loadEnv } from 'vite';
 
 const buildGradle = 'android/app/build.gradle';
 const keystoreProperties = 'android/keystore.properties';
+const buildEnvFiles = ['dist/queplan-build-env.json', 'android/app/src/main/assets/public/queplan-build-env.json'];
 const marker = '// QuePlan: firma de release (generado por scripts/configure-android-release.mjs)';
 
 async function exists(path) {
@@ -15,8 +17,103 @@ async function exists(path) {
   }
 }
 
+/**
+ * Une líneas continuadas como Java `Properties.load`: una barra invertida
+ * impar al final continúa en la línea siguiente, cuya sangría se ignora.
+ */
+function joinContinuations(text) {
+  const result = [];
+  let current = '';
+  let continuing = false;
+  // Properties.load acepta CR, LF y CRLF; el espacio en blanco es espacio,
+  // tabulador y form feed (\f).
+  for (const line of text.split(/\r\n|\r|\n/)) {
+    // Un comentario de Java Properties ocupa una sola línea física: su barra
+    // final no arrastra la propiedad siguiente hacia el comentario.
+    if (!continuing && /^[ \t\f]*[#!]/.test(line)) {
+      result.push(line);
+      continue;
+    }
+    current = continuing ? current + line.replace(/^[ \t\f]+/, '') : line;
+    const trailingBackslashes = current.match(/\\+$/)?.[0].length ?? 0;
+    if (trailingBackslashes % 2 === 1) {
+      current = current.slice(0, -1);
+      continuing = true;
+      continue;
+    }
+    result.push(current);
+    current = '';
+    continuing = false;
+  }
+  if (continuing) result.push(current);
+  return result.join('\n');
+}
+
+/**
+ * Deshace los escapes de Java Properties (`\uXXXX`, `\\`, `\:`, `\ `) para
+ * comprobar la ruta que Gradle deriva, no el texto crudo del archivo.
+ */
+function unescapeProperty(value) {
+  return value.replace(/\\(u[0-9a-fA-F]{4}|.)/g, (_, escape) => {
+    if (escape.length === 5 && escape[0] === 'u')
+      return String.fromCharCode(parseInt(escape.slice(1), 16));
+    switch (escape) {
+      case 't': return '\t';
+      case 'n': return '\n';
+      case 'r': return '\r';
+      case 'f': return '\f';
+      default: return escape;
+    }
+  });
+}
+
+/**
+ * Divide una línea lógica como `Properties.load`: la clave llega hasta el
+ * primer `=`, `:` o espacio sin escapar, y el valor va después del separador.
+ * Devuelve null en comentarios y líneas vacías.
+ */
+function parseProperty(line) {
+  if (/^[ \t\f]*([#!]|$)/.test(line)) return null;
+  const match = line.match(/^[ \t\f]*((?:\\.|[^ \t\f:=])+)(?:[ \t\f]*[=:][ \t\f]*|[ \t\f]+)?(.*)$/);
+  return match ? [match[1], match[2]] : null;
+}
+
+// Misma resolución de Vite para un build de producción: archivos por prioridad,
+// última asignación, expansión de referencias y prevalencia del proceso (incluso vacía).
+const effectiveEnv = loadEnv('production', process.cwd());
+
 if (!(await exists('android'))) {
   throw new Error('No existe android/. Ejecuta primero npm run android:init.');
+}
+
+// Un valor de plantilla compilaría un APK que apunta a un proyecto inexistente.
+// Se comprueba el valor efectivo que Vite empaquetaría, no solo el de .env.
+const placeholders = [];
+for (const name of ['VITE_SUPABASE_URL', 'VITE_SUPABASE_PUBLISHABLE_KEY']) {
+  const value = effectiveEnv[name];
+  if (value !== undefined && /TU_[A-Z_]+/.test(value)) placeholders.push(name);
+}
+if (placeholders.length > 0) {
+  throw new Error(`El entorno de compilación conserva valores de ejemplo en ${placeholders.join(', ')}: sustitúyelos por la URL y la clave publicable del proyecto antes de compilar el release.`);
+}
+
+// La preparación completa valida antes de compilar para no copiar un bundle inválido.
+if (process.argv.includes('--check-env')) process.exit(0);
+
+// La huella viaja con dist/ y con los assets que Capacitor copia. Exigir ambas evita
+// aprobar un bundle anterior después de cambiar el entorno o de repetir solo el build.
+for (const path of buildEnvFiles) {
+  let stamp;
+  try {
+    stamp = JSON.parse(await readFile(path, 'utf8'));
+  } catch {
+    throw new Error(`Falta la huella de compilación en ${path}: ejecuta npm run android:sync antes de preparar el release.`);
+  }
+  for (const name of ['VITE_SUPABASE_URL', 'VITE_SUPABASE_PUBLISHABLE_KEY']) {
+    if (stamp?.[name] !== (effectiveEnv[name] ?? null)) {
+      throw new Error(`La compilación web y los assets de Android no corresponden al entorno actual (${path}): ejecuta npm run android:sync y repite la preparación del release.`);
+    }
+  }
 }
 
 let gradle = await readFile(buildGradle, 'utf8');
@@ -52,18 +149,38 @@ android {`;
     }
 $1`);
 
+  // No confiar en que los reemplazos coincidieron: una plantilla distinta debe fallar.
+  if (!gradle.includes(marker) || !/\bsigningConfigs\s*\{/.test(gradle) ||
+      !/signingConfig signingConfigs\.release/.test(gradle)) {
+    throw new Error('No se pudo insertar la configuración de firma: la plantilla de android/app/build.gradle no contiene signingConfigs/buildTypes reconocibles.');
+  }
+
   await writeFile(buildGradle, gradle);
 }
 
 const hasKeystore = await exists(keystoreProperties);
 if (hasKeystore) {
-  const properties = await readFile(keystoreProperties, 'utf8');
+  // Properties.load(InputStream) decodifica los bytes como ISO-8859-1, no como UTF-8:
+  // se lee igual para comprobar la misma ruta que Gradle abrirá.
+  const properties = joinContinuations(await readFile(keystoreProperties, 'latin1'));
   const required = ['storeFile', 'storePassword', 'keyAlias', 'keyPassword'];
-  const missing = required.filter(key => !new RegExp(`^${key}\\s*=`, 'm').test(properties));
-  if (missing.length > 0) {
-    throw new Error(`android/keystore.properties no define: ${missing.join(', ')}.`);
+  // Gradle (`Properties.load`) decodifica la clave y se queda con su última
+  // aparición: la forma escapada (`store\u0046ile`) y la literal compiten por el
+  // mismo valor, con cualquier separador (`=`, `:` o espacio).
+  const values = Object.fromEntries(required.map(key => [key, '']));
+  for (const line of properties.split('\n')) {
+    const entry = parseProperty(line);
+    if (!entry) continue;
+    const key = unescapeProperty(entry[0]);
+    // Java conserva el espacio final del valor (también el escapado): no se recorta,
+    // así que la ruta comprobada es la misma que Gradle usará para firmar.
+    if (required.includes(key)) values[key] = entry[1];
   }
-  const storeFile = properties.match(/^storeFile\s*=\s*(.+)$/m)?.[1]?.trim();
+  const missing = required.filter(key => !values[key]);
+  if (missing.length > 0) {
+    throw new Error(`android/keystore.properties no define o deja vacío: ${missing.join(', ')}.`);
+  }
+  const storeFile = unescapeProperty(values.storeFile ?? '');
   const storePath = storeFile && (isAbsolute(storeFile) ? storeFile : join('android', storeFile));
   if (!storePath || !(await exists(storePath))) {
     throw new Error('El storeFile de android/keystore.properties no existe o no es accesible.');

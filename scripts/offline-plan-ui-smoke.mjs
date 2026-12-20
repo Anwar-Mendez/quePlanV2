@@ -129,6 +129,16 @@ try {
   await page.reload({ waitUntil: 'domcontentloaded' });
   await place.waitFor();
   assert.equal(requests.length, 3);
+
+  // Descartar un reintento fallido no debe ocultar el resultado válido anterior del mismo contexto.
+  await setConnectivity(true);
+  failNext = true;
+  await submit.click();
+  await dismiss.waitFor();
+  await dismiss.click();
+  await place.waitFor();
+  await plan.getByText('Dentro de tu presupuesto', { exact: true }).waitFor();
+  assert.equal(requests.length, 4);
   assert.deepEqual(errors, []);
   console.log('Plan offline: persistencia, reconexión, respuesta del catálogo y descarte verificados.');
 } finally {

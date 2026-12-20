@@ -853,6 +853,27 @@ test('Un resultado antiguo no desaloja resultados más nuevos cuando el caché e
   assert.ok(!persisted.results.some(saved => saved.requestId === requestId));
 });
 
+test('Un fallo síncrono al abrir IndexedDB no inutiliza el bloqueo para siempre', async t => {
+  const vite = await createServer({
+    server: { middlewareMode: true, ws: false, watch: null, hmr: false },
+    optimizeDeps: { noDiscovery: true },
+  });
+  t.after(() => vite.close());
+  const fakeIndexedDb = createFakeIndexedDb();
+  const open = fakeIndexedDb.open;
+  let attempts = 0;
+  fakeIndexedDb.open = () => {
+    attempts += 1;
+    if (attempts === 1) throw new Error('SecurityError');
+    return open();
+  };
+  forceIndexedDbFallback(t, fakeIndexedDb);
+  const { withOfflinePlanLock } = await vite.ssrLoadModule('/src/app/services/offline-plan-lock.ts');
+
+  await assert.rejects(withOfflinePlanLock(async () => 'no'), /SecurityError/);
+  assert.equal(await withOfflinePlanLock(async () => 'guardado'), 'guardado');
+});
+
 test('El fallo al liberar el bloqueo de respaldo no invalida la escritura completada', async t => {
   const vite = await createServer({
     server: { middlewareMode: true, ws: false, watch: null, hmr: false },
@@ -935,4 +956,421 @@ test('Un lease vencido no permite pisar el guardado de otra pestaña y conserva 
     persisted.requests.map(request => request.filters).sort((left, right) => left.company.localeCompare(right.company)),
     [firstFilters, secondFilters].sort((left, right) => left.company.localeCompare(right.company)),
   );
+});
+
+test('La cola llena rechaza una solicitud nueva sin expulsar fallidas', async t => {
+  const vite = await createServer({
+    server: { middlewareMode: true, ws: false, watch: null, hmr: false },
+    optimizeDeps: { noDiscovery: true },
+  });
+  t.after(() => vite.close());
+  const { OfflinePlanQueue } = await vite.ssrLoadModule('/src/app/services/offline-plan-queue.ts');
+  const now = Date.now();
+  // La cola programa un vencimiento de 24 h por solicitud: con temporizadores
+  // reales el proceso de prueba no terminaría.
+  t.mock.timers.enable({ apis: ['setTimeout'], now });
+  const requests = Array.from({ length: 10 }, (_, index) => ({
+    requestId: crypto.randomUUID(),
+    sequence: index + 1,
+    createdAt: now,
+    nextAttemptAt: now,
+    attempts: 5,
+    status: 'failed',
+    error: 'La solicitud se detuvo. Puedes descartarla y volver a solicitarla.',
+    filters: { audience: 'turista', company: 'solo', intention: 'explorar', maxBudget: index },
+  }));
+  let disk = JSON.stringify({ version: 1, nextSequence: 10, requests, results: [] });
+  const queue = new OfflinePlanQueue({
+    load: async () => disk,
+    save: async value => { disk = value; },
+    send: async () => { throw new Error('No debe enviarse sin conexión.'); },
+  });
+  await assert.rejects(
+    queue.submit({ audience: 'turista', company: 'solo', intention: 'explorar', maxBudget: 99 }),
+    /La cola está llena/,
+  );
+  const persisted = JSON.parse(disk);
+  assert.equal(persisted.nextSequence, 10, 'el rechazo no debe consumir una secuencia');
+  assert.equal(persisted.requests.length, 10);
+  assert.deepEqual(persisted.requests.map(request => request.requestId), requests.map(request => request.requestId));
+  assert.ok(!persisted.requests.some(request => request.filters.maxBudget === 99));
+  assert.equal(persisted.dismissed, undefined, 'el rechazo no debe crear tombstones');
+});
+
+
+test('La cola reintenta un aborto sin reason provocado por su propio deadline', async t => {
+  const vite = await createServer({
+    server: { middlewareMode: true, ws: false, watch: null, hmr: false },
+    optimizeDeps: { noDiscovery: true },
+  });
+  t.after(() => vite.close());
+  const { OfflinePlanQueue } = await vite.ssrLoadModule('/src/app/services/offline-plan-queue.ts');
+  const { HybridSearchError } = await vite.ssrLoadModule('/src/app/services/hybrid-search.service.ts');
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: Date.now() });
+  const flush = () => new Promise(resolve => setImmediate(resolve));
+  const filters = { audience: 'turista', company: 'solo', intention: 'explorar', maxBudget: 0 };
+  let disk = null;
+  let sends = 0;
+  const io = {
+    load: async () => disk,
+    save: async value => { disk = value; },
+    send: async () => {
+      sends += 1;
+      if (sends === 1) {
+        // Simula un WebView que pierde el reason: el transporte reporta "aborted".
+        await new Promise(resolve => setTimeout(resolve, 60_000));
+        throw new HybridSearchError('Búsqueda cancelada.', 'aborted');
+      }
+      return { modo: 'vacio', version_ranking: 2, resultados: [], motivo_fallback: null };
+    },
+  };
+  const queue = new OfflinePlanQueue(io);
+  await queue.submit(filters);
+  queue.setConnected(true);
+  await flush();
+  assert.equal(sends, 1);
+  t.mock.timers.tick(60_000);
+  for (let index = 0; index < 6; index += 1) await flush();
+  assert.equal(JSON.parse(disk).requests[0]?.status, 'pending', 'no debe quedar como failed');
+  t.mock.timers.tick(6_000);
+  for (let index = 0; index < 6; index += 1) await flush();
+  assert.equal(sends, 2);
+  assert.equal(queue.getSnapshot().requests.length, 0);
+  assert.ok(queue.getSnapshot().latest, 'el segundo envío debe guardar el resultado');
+});
+
+test('Un drenaje sin entregas limpia el aviso de contención y conserva otros avisos', async t => {
+  const vite = await createServer({
+    server: { middlewareMode: true, ws: false, watch: null, hmr: false },
+    optimizeDeps: { noDiscovery: true },
+  });
+  t.after(() => vite.close());
+  const { OfflinePlanQueue } = await vite.ssrLoadModule('/src/app/services/offline-plan-queue.ts');
+  const { OfflinePlanLockLostError } = await vite.ssrLoadModule('/src/app/services/offline-plan-lock.ts');
+  const now = Date.now();
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now });
+  const disk = { value: JSON.stringify({ version: 1, nextSequence: 0, requests: [], results: [] }) };
+  // serialize() reintenta dos veces el lock perdido: hacen falta tres fallos
+  // para que el aviso de contención llegue a la UI.
+  let lockFailures = 3;
+  const queue = new OfflinePlanQueue({
+    load: async () => disk.value,
+    save: async value => { disk.value = value; },
+    send: async () => { throw new Error('No debe enviarse sin solicitudes.'); },
+    runExclusive: async action => {
+      if (lockFailures-- > 0) throw new OfflinePlanLockLostError();
+      return action(async () => {});
+    },
+  });
+  queue.setConnected(true);
+  await settle();
+  assert.equal(queue.getSnapshot().notice, 'Otra pestaña está actualizando tus planes. Se reintentará.');
+
+  // El reintento toma el lock y drena sin ninguna entrega que guardar.
+  queue.wake();
+  await settle();
+  assert.equal(queue.getSnapshot().notice, null, 'el aviso de contención debe quedar limpio');
+
+  // Un aviso ajeno (caducidad) no se borra por drenar sin entregas.
+  queue.report('Los datos de planes de hace más de 24 horas caducaron.');
+  queue.wake();
+  await settle();
+  assert.equal(queue.getSnapshot().notice, 'Los datos de planes de hace más de 24 horas caducaron.');
+});
+
+test('Un dismiss repetido conserva el descarte explícito después de rechazar la cola llena', async t => {
+  const vite = await createServer({
+    server: { middlewareMode: true, ws: false, watch: null, hmr: false },
+    optimizeDeps: { noDiscovery: true },
+  });
+  t.after(() => vite.close());
+  const { OfflinePlanQueue } = await vite.ssrLoadModule('/src/app/services/offline-plan-queue.ts');
+  const now = Date.now();
+  t.mock.timers.enable({ apis: ['setTimeout'], now });
+  const requests = Array.from({ length: 10 }, (_, index) => ({
+    requestId: crypto.randomUUID(),
+    sequence: index + 1,
+    createdAt: now,
+    nextAttemptAt: now,
+    attempts: 5,
+    status: 'failed',
+    error: 'La solicitud se detuvo. Puedes descartarla y volver a solicitarla.',
+    filters: { audience: 'turista', company: 'solo', intention: 'explorar', maxBudget: index },
+  }));
+  const disk = { value: JSON.stringify({ version: 1, nextSequence: 10, requests, results: [] }) };
+  const queue = new OfflinePlanQueue({
+    load: async () => disk.value,
+    save: async value => { disk.value = value; },
+    send: async () => { throw new Error('No debe enviarse sin conexión.'); },
+  });
+  const removed = requests[0].requestId;
+  await assert.rejects(
+    queue.submit({ audience: 'turista', company: 'solo', intention: 'explorar', maxBudget: 99 }),
+    /La cola está llena/,
+  );
+
+  // La fallida sigue disponible para que el usuario la descarte expresamente.
+  await queue.dismiss(removed);
+  await queue.dismiss(removed);
+  const persisted = JSON.parse(disk.value);
+  assert.equal(persisted.requests.length, 9);
+  assert.ok(!persisted.requests.some(request => request.filters.maxBudget === 99));
+  assert.equal(persisted.dismissed.length, 1, 'repetir dismiss no debe borrar la evidencia vigente');
+  assert.ok(persisted.dismissed.some(entry => entry.requestId === removed));
+});
+
+const seedFullQueue = (now, ambiguous) => Array.from({ length: 10 }, (_, index) => ({
+  requestId: crypto.randomUUID(),
+  sequence: index + 1,
+  createdAt: now,
+  nextAttemptAt: now,
+  attempts: 5,
+  // 'sending' con el lease vencido se restaura como fallida conservando el intento:
+  // otra pestaña puede tener ya el resultado de ese envío.
+  status: ambiguous ? 'sending' : 'failed',
+  ...(ambiguous ? { attemptId: crypto.randomUUID(), leaseExpiresAt: now - 1000 } : { error: 'sin cupo' }),
+  filters: { audience: 'turista', company: 'solo', intention: 'explorar', maxBudget: index },
+}));
+
+test('La cola llena no pierde el resultado final pendiente de otra pestaña', async t => {
+  const vite = await createServer({
+    server: { middlewareMode: true, ws: false, watch: null, hmr: false },
+    optimizeDeps: { noDiscovery: true },
+  });
+  t.after(() => vite.close());
+  const { OfflinePlanQueue } = await vite.ssrLoadModule('/src/app/services/offline-plan-queue.ts');
+  const { ATTEMPT_LEASE_MS, MAX_ATTEMPTS } = await vite.ssrLoadModule('/src/app/services/offline-plan-state.ts');
+  const now = Date.parse('2026-12-13T12:00:00Z');
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now });
+  const requestId = crypto.randomUUID();
+  const filters = { audience: 'residente', company: 'amigos', intention: 'explorar' };
+  const result = { modo: 'vacio', version_ranking: 2, resultados: [], motivo_fallback: null };
+  const fillers = Array.from({ length: 9 }, (_, index) => ({
+    requestId: crypto.randomUUID(), sequence: index + 2, createdAt: now, nextAttemptAt: now,
+    attempts: MAX_ATTEMPTS, status: 'sending', attemptId: crypto.randomUUID(),
+    leaseExpiresAt: now + ATTEMPT_LEASE_MS,
+    filters: { audience: 'turista', company: 'solo', intention: 'explorar', maxBudget: index },
+  }));
+  let disk = JSON.stringify({
+    version: 1, nextSequence: 10, results: [],
+    requests: [{
+      requestId, sequence: 1, filters, createdAt: now, nextAttemptAt: now,
+      attempts: MAX_ATTEMPTS - 1, status: 'pending',
+    }, ...fillers],
+  });
+  let failedResultWrite = false;
+  const oldTab = new OfflinePlanQueue({
+    load: async () => disk,
+    save: async value => {
+      if (!failedResultWrite && JSON.parse(value).results.length > 0) {
+        failedResultWrite = true;
+        throw new Error('Escritura temporalmente no disponible');
+      }
+      disk = value;
+    },
+    send: async () => result,
+  });
+
+  oldTab.setConnected(true);
+  await settle();
+  assert.equal(failedResultWrite, true);
+  const sending = JSON.parse(disk).requests.find(request => request.requestId === requestId);
+  assert.equal(sending.status, 'sending');
+  assert.equal(sending.attempts, MAX_ATTEMPTS);
+  assert.ok(sending.attemptId);
+
+  t.mock.timers.setTime(now + ATTEMPT_LEASE_MS + 1);
+  // Una pestaña anterior reescribe la fallida sin lease, pero conserva attemptId.
+  const predecessor = JSON.parse(disk);
+  const target = predecessor.requests.find(request => request.requestId === requestId);
+  Object.assign(target, {
+    status: 'failed', error: 'La solicitud se detuvo. Puedes descartarla y volver a solicitarla.',
+  });
+  delete target.leaseExpiresAt;
+  disk = JSON.stringify(predecessor);
+
+  const updatedTab = new OfflinePlanQueue({
+    load: async () => disk,
+    save: async value => { disk = value; },
+    send: async () => { throw new Error('No debe enviarse sin conexión.'); },
+  });
+  let submissionError;
+  try {
+    await updatedTab.submit({ audience: 'turista', company: 'solo', intention: 'explorar', maxBudget: 99 });
+  } catch (error) {
+    submissionError = error;
+  }
+  await settle();
+
+  // La respuesta ya recibida por la primera pestaña todavía debe poder guardarse.
+  oldTab.setConnected(false);
+  await settle();
+  const persisted = JSON.parse(disk);
+  assert.deepEqual({
+    rejected: submissionError instanceof Error && /La cola está llena/.test(submissionError.message),
+    resultSaved: persisted.results.some(saved => saved.requestId === requestId),
+    targetDismissed: persisted.dismissed?.some(entry => entry.requestId === requestId) ?? false,
+  }, { rejected: true, resultSaved: true, targetDismissed: false });
+});
+
+test('Los descartes vigentes no bloquean descartes ni el reuso de un cupo libre', async t => {
+  const vite = await createServer({
+    server: { middlewareMode: true, ws: false, watch: null, hmr: false },
+    optimizeDeps: { noDiscovery: true },
+  });
+  t.after(() => vite.close());
+  const { OfflinePlanQueue } = await vite.ssrLoadModule('/src/app/services/offline-plan-queue.ts');
+  const now = Date.now();
+  t.mock.timers.enable({ apis: ['setTimeout'], now });
+  const markerCount = 50;
+  const dismissed = Array.from({ length: markerCount }, () => ({
+    requestId: crypto.randomUUID(), dismissedAt: now,
+  }));
+  const requests = seedFullQueue(now, false);
+  const disk = { value: JSON.stringify({ version: 1, nextSequence: 10, requests, results: [], dismissed }) };
+  const queue = new OfflinePlanQueue({
+    load: async () => disk.value,
+    save: async value => { disk.value = value; },
+    send: async () => { throw new Error('No debe enviarse sin conexión.'); },
+  });
+  const newFilters = { audience: 'turista', company: 'solo', intention: 'explorar', maxBudget: 99 };
+
+  await assert.rejects(queue.submit(newFilters), /La cola está llena/);
+  const afterReject = JSON.parse(disk.value);
+  assert.equal(afterReject.requests.length, 10);
+  assert.equal(afterReject.dismissed.length, markerCount, 'el rechazo conserva todas las marcas vigentes');
+
+  await queue.dismiss(requests[1].requestId);
+  const afterDismiss = JSON.parse(disk.value);
+  assert.equal(afterDismiss.requests.length, 9);
+  assert.equal(afterDismiss.dismissed.length, markerCount + 1, 'el descarte explícito tampoco se bloquea');
+  assert.ok(afterDismiss.dismissed.some(entry => entry.requestId === requests[1].requestId));
+
+  const id = await queue.submit(newFilters);
+  const persisted = JSON.parse(disk.value);
+  assert.equal(persisted.requests.length, 10);
+  assert.ok(persisted.requests.some(request => request.requestId === id));
+  assert.equal(persisted.dismissed.length, markerCount + 1, 'reusar el cupo no crea ni borra descartes');
+});
+
+test('El bloqueo rechaza al vencer el plazo aunque IndexedDB quede bloqueado', async t => {
+  const vite = await createServer({
+    server: { middlewareMode: true, ws: false, watch: null, hmr: false },
+    optimizeDeps: { noDiscovery: true },
+  });
+  t.after(() => vite.close());
+  const fakeIndexedDb = createFakeIndexedDb();
+  // `open` bloqueado: nunca dispara onsuccess ni onerror (deleteDatabase pendiente).
+  fakeIndexedDb.open = () => ({ result: undefined, onupgradeneeded: null, onsuccess: null, onerror: null });
+  forceIndexedDbFallback(t, fakeIndexedDb);
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: Date.now() });
+  const { withOfflinePlanLock } = await vite.ssrLoadModule('/src/app/services/offline-plan-lock.ts');
+
+  let settled = false;
+  const pending = withOfflinePlanLock(async () => 'no debe ejecutarse');
+  void pending.catch(() => { settled = true; });
+  t.mock.timers.tick(10_000);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(settled, true, 'la adquisición debe fallar al vencer lockWaitMs, no esperar para siempre');
+  await pending.catch(error => assert.equal(error.name, 'OfflinePlanLockLostError'));
+});
+
+test('La identidad del intento final sobrevive mientras caduca su lease', async t => {
+  const vite = await createServer({
+    server: { middlewareMode: true, ws: false, watch: null, hmr: false },
+    optimizeDeps: { noDiscovery: true },
+  });
+  t.after(() => vite.close());
+  const { OfflinePlanQueue } = await vite.ssrLoadModule('/src/app/services/offline-plan-queue.ts');
+  const now = Date.now();
+  t.mock.timers.enable({ apis: ['setTimeout'], now });
+  const disk = { value: JSON.stringify({ version: 1, nextSequence: 10, requests: seedFullQueue(now, true), results: [] }) };
+  const queue = new OfflinePlanQueue({
+    load: async () => disk.value,
+    save: async value => { disk.value = value; },
+    send: async () => { throw new Error('No debe enviarse sin conexión.'); },
+  });
+  const filters = { audience: 'turista', company: 'solo', intention: 'explorar' };
+
+  // Primera restauración: 'sending' con lease vencido pasa a 'failed' y se persiste.
+  await assert.rejects(queue.submit({ ...filters, maxBudget: 1 }), /La cola está llena/);
+  const afterFirst = JSON.parse(disk.value);
+  assert.ok(afterFirst.requests.every(request => request.status === 'failed'));
+
+  // Segunda restauración: attemptId sigue autorizando la entrega; el lease de una
+  // fallida ya confirmada es obsoleto y no debe persistirse entre versiones.
+  await assert.rejects(queue.submit({ ...filters, maxBudget: 2 }), /La cola está llena/);
+  const persisted = JSON.parse(disk.value);
+  assert.equal(persisted.requests.length, 10, 'ninguna solicitud con intento en vuelo debe salir');
+  assert.equal(persisted.dismissed, undefined, 'no debe escribirse ningún tombstone');
+  assert.ok(persisted.requests.every(request => request.attemptId !== undefined),
+    'la identidad del intento final debe sobrevivir a cada refresh');
+  assert.ok(persisted.requests.every(request => request.leaseExpiresAt === undefined),
+    'una fallida confirmada no debe conservar un lease obsoleto');
+});
+
+test('Restaurar conserva los descartes hasta su TTL aunque excedan el umbral', async t => {
+  const vite = await createServer({
+    server: { middlewareMode: true, ws: false, watch: null, hmr: false },
+    optimizeDeps: { noDiscovery: true },
+  });
+  t.after(() => vite.close());
+  const { OfflinePlanQueue } = await vite.ssrLoadModule('/src/app/services/offline-plan-queue.ts');
+  const { PLAN_TTL } = await vite.ssrLoadModule('/src/app/services/offline-plan-state.ts');
+  const now = Date.now();
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now });
+  const legacy = Array.from({ length: 60 }, () => ({
+    requestId: crypto.randomUUID(), dismissedAt: now,
+  }));
+  const requests = seedFullQueue(now, false);
+  const disk = { value: JSON.stringify({ version: 1, nextSequence: 10, requests, results: [], dismissed: legacy }) };
+  const queue = new OfflinePlanQueue({
+    load: async () => disk.value,
+    save: async value => { disk.value = value; },
+    send: async () => { throw new Error('No debe enviarse sin conexión.'); },
+  });
+
+  queue.wake();
+  await settle();
+  const persisted = JSON.parse(disk.value);
+  assert.equal(persisted.dismissed.length, 60, 'los descartes vigentes no se recortan por cantidad');
+  for (const entry of legacy) {
+    assert.ok(persisted.dismissed.some(item => item.requestId === entry.requestId));
+  }
+
+  t.mock.timers.setTime(now + PLAN_TTL);
+  queue.wake();
+  await settle();
+  assert.equal(JSON.parse(disk.value).dismissed?.length ?? 0, 0,
+    'todos los descartes caducan 24 horas después de su propia fecha');
+});
+
+test('Completar una entrega conserva los avisos que no resuelve', async t => {
+  const vite = await createServer({
+    server: { middlewareMode: true, ws: false, watch: null, hmr: false },
+    optimizeDeps: { noDiscovery: true },
+  });
+  t.after(() => vite.close());
+  const { OfflinePlanQueue } = await vite.ssrLoadModule('/src/app/services/offline-plan-queue.ts');
+  const now = Date.parse('2026-12-13T12:00:00Z');
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now });
+  for (const notice of [
+    'Los datos de planes de hace más de 24 horas caducaron.',
+    'Se descartaron datos de planes vencidos o ilegibles.',
+  ]) {
+    const filters = { audience: 'residente', company: 'amigos', intention: 'explorar' };
+    const disk = { value: JSON.stringify({ version: 1, nextSequence: 1, results: [], requests: [{
+      requestId: crypto.randomUUID(), sequence: 1, filters, createdAt: now, nextAttemptAt: now,
+      attempts: 0, status: 'pending',
+    }] }) };
+    const queue = new OfflinePlanQueue({
+      load: async () => disk.value,
+      save: async value => { disk.value = value; },
+      send: async () => ({ version_ranking: 2, modo: 'vacio', motivo_fallback: null, resultados: [] }),
+    });
+    queue.report(notice);
+    queue.setConnected(true);
+    await settle();
+    assert.equal(queue.getSnapshot().notice, notice, 'la entrega no deshace la caducidad ni el descarte');
+  }
 });

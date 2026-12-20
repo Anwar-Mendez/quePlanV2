@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import {
   IonButton,
   IonContent,
@@ -13,7 +13,11 @@ import BrandLogo from '../../components/brand-logo/brand-logo';
 import RecommendationResults from '../../components/recommendation-results/recommendation-results';
 import SurpriseCard, { type SurprisePlace } from '../../components/surprise-card/surprise-card';
 import { toCatalogCardPlace } from '../../data/catalog-adapter';
-import type { CatalogPlace } from '../../services/catalog.service';
+import {
+  getConnectivitySnapshot,
+  refreshConnectivity,
+  subscribeConnectivity,
+} from '../../services/connectivity.service';
 import {
   describePlanFilters,
   loadPlanPreferences,
@@ -21,7 +25,11 @@ import {
   toCatalogFilters,
   type PlanPreferences,
 } from '../../services/plan-preferences.service';
-import { loadPlanRecommendations, type PlanRecommendations } from '../../services/plan-recommendations.service';
+import {
+  applyPlanLocation,
+  loadPlanRecommendations,
+  type PlanRecommendations,
+} from '../../services/plan-recommendations.service';
 import { buildSurpriseReason, pickSurprisePlace } from '../../services/surprise.service';
 import { describeLocationError, getDeviceLocation, type DeviceLocation } from '../../services/geolocation.service';
 import CatalogPlanRequest from './catalog-plan-request';
@@ -29,18 +37,35 @@ import styles from './what-plan.module.css';
 
 type PlanStatus = 'loading' | 'error' | 'ready';
 
+const OFFLINE_PLAN_MESSAGE = 'Sin conexión. Guarda la solicitud para enviarla cuando vuelvas a tener red.';
+const RECONNECTED_PLAN_MESSAGE = 'Conexión restablecida. Pulsa Reintentar para buscar tu plan.';
+
 export default function WhatPlanPage() {
   const router = useIonRouter();
   const [preferences, setPreferences] = useState<PlanPreferences | null>(null);
   const [status, setStatus] = useState<PlanStatus>('loading');
-  const [data, setData] = useState<PlanRecommendations | null>(null);
+  const [base, setBase] = useState<PlanRecommendations | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [retryKey, setRetryKey] = useState(0);
-  const [surprise, setSurprise] = useState<CatalogPlace | null>(null);
+  const [excludedSurpriseId, setExcludedSurpriseId] = useState<string | null>(null);
   const [location, setLocation] = useState<DeviceLocation | null>(null);
+  const online = useSyncExternalStore(subscribeConnectivity, getConnectivitySnapshot);
   const [locating, setLocating] = useState(false);
+  const [retrying, setRetrying] = useState(false);
   const [locationError, setLocationError] = useState('');
   const locationPending = useRef(false);
+
+  async function retryPlan() {
+    if (retrying) return;
+    setRetrying(true);
+    try {
+      // El evento `online` pudo no llegar al WebView: releer antes de reintentar.
+      await refreshConnectivity();
+    } finally {
+      setRetrying(false);
+      setRetryKey((value) => value + 1);
+    }
+  }
 
   async function activateLocation() {
     if (locationPending.current) return;
@@ -73,21 +98,21 @@ export default function WhatPlanPage() {
     const controller = new AbortController();
     setStatus('loading');
     setError(null);
-    setData(null);
-    setSurprise(null);
+    setBase(null);
+    setExcludedSurpriseId(null);
     // Sin red no se gasta una llamada: la cola persistente permite guardar el plan.
-    if (typeof navigator !== 'undefined' && !navigator.onLine) {
+    if (!online) {
       setStatus('error');
-      setError('Sin conexión. Guarda la solicitud para enviarla cuando vuelvas a tener red.');
+      setError(OFFLINE_PLAN_MESSAGE);
       return () => controller.abort();
     }
     // Diferido: en StrictMode el primer montaje se cancela antes de gastar cuota híbrida.
     const timer = window.setTimeout(() => {
-      loadPlanRecommendations(toCatalogFilters(preferences), controller.signal, location)
+      // La ubicación no forma parte de la petición: se aplica después, en el dispositivo.
+      loadPlanRecommendations(toCatalogFilters(preferences), controller.signal)
         .then((result) => {
           if (controller.signal.aborted) return;
-          setData(result);
-          setSurprise(pickSurprisePlace(result.pool, result.recommendations.resultados.map(({ id }) => id)));
+          setBase(result);
           setStatus('ready');
         })
         .catch((cause: unknown) => {
@@ -100,18 +125,44 @@ export default function WhatPlanPage() {
       window.clearTimeout(timer);
       controller.abort();
     };
-  }, [preferences, retryKey, location]);
+  }, [preferences, retryKey]);
 
+  // Al reconectar no se consulta sola (gastaría cuota híbrida): solo se avisa de
+  // que el reintento manual ya puede funcionar. Al perder la red se retracta ese
+  // aviso para no invitar a reintentar sin conexión. Otros errores no se tocan.
+  useEffect(() => {
+    setError((current) => {
+      if (online && current === OFFLINE_PLAN_MESSAGE) return RECONNECTED_PLAN_MESSAGE;
+      if (!online && current === RECONNECTED_PLAN_MESSAGE) return OFFLINE_PLAN_MESSAGE;
+      return current;
+    });
+  }, [online]);
+
+  // Cambiar la ubicación solo reordena candidatos ya cargados; no repite la consulta híbrida.
+  const data = useMemo(
+    () => (base && preferences ? applyPlanLocation(base, toCatalogFilters(preferences), location) : null),
+    [base, preferences, location],
+  );
   const recommendedIds = useMemo(
     () => data?.recommendations.resultados.map(({ id }) => id) ?? [],
     [data],
   );
+  const surprise = useMemo(
+    () => (data ? pickSurprisePlace(data.pool, recommendedIds, excludedSurpriseId) : null),
+    [data, recommendedIds, excludedSurpriseId],
+  );
   const surpriseCard = useMemo(() => (surprise ? toCatalogCardPlace(surprise) : null), [surprise]);
+  // Sin otra alternativa fuera de recomendaciones no se ofrece «Sorpréndeme otra vez».
+  const nextSurprise = useMemo(
+    () => (data && surprise ? pickSurprisePlace(data.pool, recommendedIds, surprise.id) : null),
+    [data, recommendedIds, surprise],
+  );
 
   const openPlace = (place: SurprisePlace) => router.push(`/places/${place.id}`, 'forward');
   const editPreferences = () => router.push('/profile', 'forward');
   const shuffleSurprise = () => {
-    if (data && surprise) setSurprise(pickSurprisePlace(data.pool, recommendedIds, surprise.id));
+    if (!surprise || !nextSurprise) return;
+    setExcludedSurpriseId(surprise.id);
   };
 
   const filterLabels = preferences ? describePlanFilters(preferences) : [];
@@ -133,7 +184,7 @@ export default function WhatPlanPage() {
           <p className={styles.feedbackText} role="alert">
             No pudimos cargar tus recomendaciones. {error}
           </p>
-          <IonButton size="small" onClick={() => setRetryKey((value) => value + 1)}>
+          <IonButton size="small" disabled={retrying} onClick={retryPlan}>
             Reintentar
           </IonButton>
         </div>
@@ -170,6 +221,7 @@ export default function WhatPlanPage() {
                 reason={buildSurpriseReason(preferences)}
                 onViewPlace={openPlace}
                 onShuffle={shuffleSurprise}
+                canShuffle={Boolean(nextSurprise)}
               />
             )}
 

@@ -13,7 +13,7 @@ La aplicación actual utiliza la RPC `public.buscar_lugares_v2`, que filtra por 
 
 **Estado al 30 de noviembre de 2026:** el catálogo tiene 30 lugares activos (31 registros; el Planetario Ka’Yok’ permanece inactivo por remodelación). Los 24 lugares de los lotes 1–4 se publicaron con scripts operativos de `supabase/scripts/`; no forman parte de las migraciones ni de un seed automático. La verificación de producción se hizo con la publishable key y devolvió 30 activos. La búsqueda por texto se realiza localmente sobre los primeros 50 resultados del MVP y NO es una búsqueda exhaustiva de un catálogo más grande.
 
-El presupuesto se expresa en MXN enteros **por persona**, como estimación. Si existe máximo solicitado, `precio_max_mxn` debe ser menor o igual al máximo; el mínimo solicitado descarta lugares cuyo máximo esté por debajo del mínimo. Un lugar más barato en su límite inferior puede coincidir. Cualquier filtro presupuestario excluye rangos con alguno de sus extremos desconocido. Sin presupuesto, esos lugares sí aparecen. La aplicación rechaza valores negativos, decimales, fuera de rango e intervalos invertidos; la RPC devuelve cero filas para rangos negativos o invertidos. Se muestran precios estimados, sin calificaciones ni distancias ficticias. El catálogo de producción contiene únicamente lugares reales; no existe la bandera `es_demostracion`. La ubicación de Cancún no representa una lectura GPS.
+El presupuesto se expresa en MXN enteros **por persona**, como estimación. Si existe máximo solicitado, `precio_max_mxn` debe ser menor o igual al máximo; el mínimo solicitado descarta lugares cuyo máximo esté por debajo del mínimo. Un lugar más barato en su límite inferior puede coincidir. V2 aplica esa regla; la RPC V1 conservada para clientes publicados usa la regla histórica `precio_min_mxn <= p_presupuesto_max`, así que ambas versiones pueden devolver resultados distintos con el mismo presupuesto. Cualquier filtro presupuestario excluye rangos con alguno de sus extremos desconocido. Sin presupuesto, esos lugares sí aparecen. La aplicación rechaza valores negativos, decimales, fuera de rango e intervalos invertidos; la RPC devuelve cero filas para rangos negativos o invertidos. Se muestran precios estimados, sin calificaciones ni distancias ficticias. El catálogo de producción contiene únicamente lugares reales; no existe la bandera `es_demostracion`. La ubicación de Cancún no representa una lectura GPS.
 
 ## Contrato para frontend y recomendador
 
@@ -51,7 +51,9 @@ El 10 de diciembre de 2026 se conciliaron en el repo las ocho migraciones regist
 
 La migración `20261129234917_eliminar_lugares_demostracion.sql` elimina los tres registros DEMO identificados por UUID y la columna `es_demostracion`, y recrea la RPC sin ese campo. `20261129234928_contrato_catalogo_v2.sql` añade V2 y conserva V1. Ambas constan como aplicadas en Supabase FK.
 
-El esquema base recuperado incluye las nueve tablas y las políticas de propietario de las cuentas. Los 24 lugares de los lotes 1–4 se publicaron aparte con los scripts operativos `supabase/scripts/preparar_catalogo_lote_*`, `completar_datos_lote_*` y `publicar_catalogo_lote_*`. Revisa las guardas de portada, coordenadas, categoría y etiqueta antes de publicar un lote.
+El esquema base recuperado incluye las nueve tablas y las políticas de propietario de las cuentas. Los 24 lugares de los lotes 1–4 se publicaron aparte con los scripts operativos `supabase/scripts/preparar_catalogo_lote_*`, `completar_datos_lote_*` y `publicar_catalogo_lote_*`. Revisa las guardas de portada, coordenadas, categoría y etiqueta antes de publicar un lote. El repositorio no incluye un seed versionado de las 5 categorías, las etiquetas base ni los 6 lugares iniciales: en una base limpia deben existir antes de ejecutar los lotes.
+
+Las migraciones `20261218120000_restringir_politicas_catalogo_activo.sql` y `20261218120500_asegurar_bucket_imagenes_lugares.sql` limitan las relaciones e imágenes visibles a lugares activos y crean o actualizan el bucket con sus límites de tamaño y tipos. Los objetos ya almacenados en el bucket deben retirarse operativamente si se despublica un lugar.
 
 ## Procedencia y colaboración
 
@@ -59,6 +61,8 @@ La base de la consulta SQL y del seed se creó originalmente durante el trabajo 
 
 ## Pruebas
 
-Los tests web de CI instalan, compilan y verifican el catálogo contra Supabase. Se registra aparte la compilación nativa Android; la validación detallada del emulador debe distinguir fallos de conectividad de la app de fallos del inspector de accesibilidad WebView.
+Los tests web de CI instalan y compilan la app, pero **un check verde de PR no valida el catálogo contra Supabase real**: las pantallas se verifican con respuestas simuladas de la RPC y de la Edge Function, y los pasos que consultan Supabase real se omiten cuando no hay secretos (por ejemplo, en PRs de forks) sin usar nunca el proyecto de producción como respaldo. La validación del catálogo real es una prueba manual que exige los secretos de QA (`VITE_SUPABASE_URL` y `VITE_SUPABASE_PUBLISHABLE_KEY` de un proyecto QA) y una ejecución manual del workflow; sus enlaces y resultados se registran aparte.
 
-El smoke test comprueba la respuesta real V2, datos de ubicación/portada, slugs, el límite presupuestario estricto, estado vacío, restablecimiento y la regresión de navegación del mapa. Ejecutar CI y revisar resultados antes del merge.
+Se registra también aparte la compilación nativa Android; la validación detallada del emulador debe distinguir fallos de conectividad de la app de fallos del inspector de accesibilidad WebView.
+
+El smoke de catálogo real comprueba la respuesta V2, datos de ubicación/portada, slugs, el límite presupuestario estricto, estado vacío, restablecimiento y la regresión de navegación del mapa, y está acoplado a nombres y datos concretos del proyecto QA: no es una prueba portable ni se ejecuta en cada PR. Ejecutar CI y revisar resultados antes del merge, sin presentarlos como validación del catálogo real.

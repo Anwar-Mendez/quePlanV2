@@ -19,9 +19,12 @@ import { searchHybrid, type HybridPlace, type HybridResult } from './hybrid-sear
 export interface PlanRecommendations {
   recommendations: HybridResult;
   pool: CatalogPlace[];
+  /** Candidatos híbridos completos (hasta 50) para reordenar en el dispositivo sin otra consulta. */
+  hybrid: HybridResult | null;
 }
 
 const RECOMMENDATION_LIMIT = 3;
+const HYBRID_CANDIDATE_LIMIT = 50;
 const PLAN_REQUEST_TIMEOUT_MS = 10_000;
 
 function labelFor(options: ReadonlyArray<readonly [string, string]>, slug: string | undefined): string | null {
@@ -81,12 +84,41 @@ function catalogFallback(places: CatalogPlace[], filters: CatalogFilters): Hybri
   };
 }
 
+/** Ordena localmente por cercanía si hay ubicación; si no, conserva el orden del servidor. */
+function rankHybrid(hybrid: HybridResult, filters: CatalogFilters, location?: DeviceLocation | null): HybridResult {
+  const ordered = location
+    ? rankByProximity(hybrid.resultados, location, filters.query)
+    : hybrid.resultados;
+  return { ...hybrid, resultados: ordered.slice(0, RECOMMENDATION_LIMIT) };
+}
+
+/** Arma las recomendaciones de respaldo con el catálogo V2, aplicando cercanía solo en el dispositivo. */
+function buildCatalogPlan(
+  places: CatalogPlace[],
+  filters: CatalogFilters,
+  location?: DeviceLocation | null,
+): HybridResult {
+  const fallback = catalogFallback(places, filters);
+  if (!location) return fallback;
+  const candidates: HybridPlace[] = places.map((place) => ({
+    ...place,
+    similitud: null,
+    score: null,
+    razones: buildFilterReasons(place, filters),
+  }));
+  return {
+    ...fallback,
+    resultados: rankByProximity(candidates, location, filters.query).slice(0, RECOMMENDATION_LIMIT),
+  };
+}
+
 /**
  * Plan: búsqueda híbrida (ranking V2 con motivos) y catálogo V2 en paralelo.
+ * La híbrida se pide con hasta 50 candidatos para poder reordenar en el
+ * dispositivo al activar o quitar la ubicación sin gastar otra consulta.
  * El texto libre solo va a la híbrida: `searchCatalog` lo filtraría en local y vaciaría el pool
  * con palabras semánticas («mar»), así que V2 se consulta sin `query`.
  * Si la híbrida falla (cuota, red, respuesta), las recomendaciones salen del catálogo V2.
- * Cada llamada consume cuota global de la híbrida: el llamador debe evitar repetirla sin cambios.
  */
 export async function loadPlanRecommendations(
   filters: CatalogFilters,
@@ -104,7 +136,7 @@ export async function loadPlanRecommendations(
     controller.abort(new DOMException('La búsqueda agotó el tiempo de espera.', 'TimeoutError'));
   }, PLAN_REQUEST_TIMEOUT_MS);
   const [hybrid, catalog] = await Promise.allSettled([
-    searchHybrid(filters, location ? 50 : RECOMMENDATION_LIMIT, controller.signal),
+    searchHybrid(filters, HYBRID_CANDIDATE_LIMIT, controller.signal),
     searchCatalog(structured, controller.signal),
   ]).finally(() => {
     clearTimeout(timeout);
@@ -116,19 +148,31 @@ export async function loadPlanRecommendations(
   }
 
   if (hybrid.status === 'fulfilled') {
-    const pool: CatalogPlace[] = catalog.status === 'fulfilled' ? catalog.value : hybrid.value.resultados;
-    if (!location || hybrid.value.resultados.length === 0) return { recommendations: hybrid.value, pool };
-    const resultados = rankByProximity(hybrid.value.resultados, location, filters.query).slice(0, RECOMMENDATION_LIMIT);
-    return { recommendations: { ...hybrid.value, resultados }, pool };
+    const candidates = hybrid.value;
+    const pool: CatalogPlace[] = catalog.status === 'fulfilled' ? catalog.value : candidates.resultados;
+    return { recommendations: rankHybrid(candidates, filters, location), pool, hybrid: candidates };
   }
   if (catalog.status === 'fulfilled') {
-    if (!location) return { recommendations: catalogFallback(catalog.value, filters), pool: catalog.value };
-    const candidates: HybridPlace[] = catalog.value.map(place => ({
-      ...place, similitud: null, score: null, razones: buildFilterReasons(place, filters),
-    }));
-    const resultados = rankByProximity(candidates, location, filters.query).slice(0, RECOMMENDATION_LIMIT);
-    return { recommendations: { ...catalogFallback(catalog.value, filters), resultados }, pool: catalog.value };
+    return { recommendations: buildCatalogPlan(catalog.value, filters, location), pool: catalog.value, hybrid: null };
   }
   if (controller.signal.aborted) throw controller.signal.reason;
   throw catalog.reason instanceof Error ? catalog.reason : new Error('No se pudieron cargar tus recomendaciones.');
+}
+
+/**
+ * Reordena las recomendaciones ya cargadas al activar o quitar la ubicación.
+ * No hace peticiones de red ni consume cuota.
+ */
+export function applyPlanLocation(
+  base: PlanRecommendations,
+  filters: CatalogFilters,
+  location?: DeviceLocation | null,
+): PlanRecommendations {
+  if (base.hybrid) {
+    return { ...base, recommendations: rankHybrid(base.hybrid, filters, location) };
+  }
+  return {
+    ...base,
+    recommendations: buildCatalogPlan(base.pool, filters, location),
+  };
 }

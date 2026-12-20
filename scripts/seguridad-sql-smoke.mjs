@@ -12,6 +12,7 @@ const cuotaPorCliente = await file("supabase/migrations/20261201090000_cuota_bus
 const bucketImagenes = await file("supabase/migrations/20261201091000_endurecer_bucket_imagenes_lugares.sql");
 const atomicQuota = await file("supabase/migrations/20261210195743_asegurar_reserva_atomica_cuotas.sql");
 const retryQuota = await file("supabase/migrations/20261210211500_informar_reintento_cuota_hibrida.sql");
+const compensacion = await file("supabase/migrations/20261219120000_compensar_cuota_hibrida.sql");
 const verificarCuentas = await file("supabase/scripts/verificar_politicas_cuentas.sql");
 const verificarBucket = await file("supabase/scripts/verificar_bucket_imagenes.sql");
 
@@ -22,11 +23,12 @@ const clienteB = "b".repeat(64);
 // 20261130023845_busqueda_vectorial_hibrida.sql, que la nueva migración consume.
 await sql(`
   CREATE ROLE anon; CREATE ROLE authenticated; CREATE ROLE service_role;
+  CREATE TABLE public.lugares (id uuid PRIMARY KEY, activo boolean NOT NULL);
   CREATE SCHEMA auth;
   CREATE FUNCTION auth.uid() RETURNS uuid LANGUAGE sql STABLE AS $$ SELECT NULL::uuid $$;
   CREATE SCHEMA storage;
   CREATE TABLE storage.buckets (
-    id text PRIMARY KEY, public boolean NOT NULL DEFAULT false,
+    id text PRIMARY KEY, name text, public boolean NOT NULL DEFAULT false,
     file_size_limit bigint, allowed_mime_types text[]
   );
   CREATE TABLE storage.objects (
@@ -56,6 +58,7 @@ await sql(`
 await sql(cuotaPorCliente);
 await sql(atomicQuota);
 await sql(retryQuota);
+await sql(compensacion);
 
 test("la migración de cuota corta en 6 solicitudes por minuto y cliente", async () => {
   await sql("BEGIN");
@@ -96,8 +99,10 @@ test("una reserva atrasada no retrocede la ventana ni reinicia el contador", asy
   const atrasado = "d".repeat(64);
   await sql(`INSERT INTO public.cuota_busqueda_cliente (cliente_hash, minuto, dia, solicitudes_minuto, solicitudes_dia)
     VALUES ('${atrasado}', date_trunc('minute', now()) + interval '5 minutes', (now() AT TIME ZONE 'UTC')::date, 5, 1)`);
-  const reserva = await one(`SELECT public.reservar_busqueda_hibrida_cliente('${atrasado}') AS ok`);
-  assert.equal(reserva.ok, true);
+  const reserva = await one(`SELECT * FROM public.reservar_busqueda_hibrida_detallada('${atrasado}')`);
+  assert.equal(reserva.demora, 0);
+  // La ventana del cliente devuelta debe ser la vigente que se incrementó.
+  assert.ok(new Date(reserva.cliente_minuto).getTime() > Date.now() + 60000);
   const fila = await one(
     `SELECT minuto, solicitudes_minuto FROM public.cuota_busqueda_cliente WHERE cliente_hash = '${atrasado}'`,
   );
@@ -109,14 +114,171 @@ test("la cuota por cliente es privada y solo la usa service_role", async () => {
   const filas = await sql(`
     SELECT r.rolname,
            has_function_privilege(r.rolname, 'public.reservar_busqueda_hibrida_cliente(text)', 'EXECUTE') AS exec,
+           has_function_privilege(r.rolname, 'public.liberar_busqueda_hibrida_cliente(text,timestamptz,date,timestamptz,date,boolean)', 'EXECUTE') AS liberar,
            has_table_privilege(r.rolname, 'public.cuota_busqueda_cliente', 'SELECT') AS sel
       FROM (VALUES ('anon'), ('authenticated'), ('service_role')) AS r(rolname)`);
   const roles = Object.fromEntries(filas.map((fila) => [fila.rolname, fila]));
   assert.equal(roles.anon.exec, false);
   assert.equal(roles.authenticated.exec, false);
+  assert.equal(roles.anon.liberar, false);
+  assert.equal(roles.authenticated.liberar, false);
+  assert.equal(roles.service_role.liberar, true);
   assert.equal(roles.anon.sel, false);
   assert.equal(roles.service_role.exec, true);
   assert.equal(roles.service_role.sel, true);
+});
+
+test("la compensación devuelve la reserva cobrada sin dejar contadores en cero", async () => {
+  await sql("BEGIN");
+  try {
+    await sql(`DELETE FROM public.cuota_busqueda_cliente;
+      DELETE FROM public.cuota_busqueda_hibrida;
+      INSERT INTO public.cuota_busqueda_hibrida
+      VALUES (true, date_trunc('minute', now()), (now() AT TIME ZONE 'UTC')::date, 10, 100);
+      INSERT INTO public.cuota_busqueda_cliente
+      VALUES ('${clienteA}', date_trunc('minute', now()), (now() AT TIME ZONE 'UTC')::date, 2, 20);`);
+
+    const reserva = await one(`SELECT * FROM public.reservar_busqueda_hibrida_detallada('${clienteA}')`);
+    assert.equal(reserva.demora, 0);
+
+    const liberado = await one(`SELECT public.liberar_busqueda_hibrida_cliente(
+      '${clienteA}',
+      (SELECT minuto FROM public.cuota_busqueda_hibrida WHERE id),
+      (SELECT dia FROM public.cuota_busqueda_hibrida WHERE id),
+      (SELECT minuto FROM public.cuota_busqueda_cliente WHERE cliente_hash = '${clienteA}'),
+      (SELECT dia FROM public.cuota_busqueda_cliente WHERE cliente_hash = '${clienteA}')
+    ) AS ok`);
+    assert.equal(liberado.ok, true);
+    assert.deepEqual(await one("SELECT solicitudes_minuto, solicitudes_dia FROM public.cuota_busqueda_hibrida"), {
+      solicitudes_minuto: 10, solicitudes_dia: 100,
+    });
+    assert.deepEqual(await one("SELECT solicitudes_minuto, solicitudes_dia FROM public.cuota_busqueda_cliente"), {
+      solicitudes_minuto: 2, solicitudes_dia: 20,
+    });
+  } finally {
+    await sql("ROLLBACK");
+  }
+});
+
+test("la devolución descuenta el día aunque el minuto ya haya cambiado", async () => {
+  await sql("BEGIN");
+  try {
+    await sql(`DELETE FROM public.cuota_busqueda_cliente;
+      DELETE FROM public.cuota_busqueda_hibrida;
+      INSERT INTO public.cuota_busqueda_hibrida
+      VALUES (true, date_trunc('minute', now()), (now() AT TIME ZONE 'UTC')::date, 5, 50);`);
+
+    // El minuto cobrado ya pasó, pero el día UTC sigue vigente.
+    const liberado = await one(`SELECT public.liberar_busqueda_hibrida_cliente(
+      NULL,
+      date_trunc('minute', now()) - interval '3 minutes',
+      (now() AT TIME ZONE 'UTC')::date,
+      NULL, NULL
+    ) AS ok`);
+    assert.equal(liberado.ok, true);
+    assert.deepEqual(await one("SELECT solicitudes_minuto, solicitudes_dia FROM public.cuota_busqueda_hibrida"), {
+      solicitudes_minuto: 5, solicitudes_dia: 49,
+    });
+  } finally {
+    await sql("ROLLBACK");
+  }
+});
+
+test("la devolución descuenta el minuto aunque el día haya cambiado", async () => {
+  await sql("BEGIN");
+  try {
+    await sql(`DELETE FROM public.cuota_busqueda_cliente;
+      DELETE FROM public.cuota_busqueda_hibrida;
+      INSERT INTO public.cuota_busqueda_hibrida
+      VALUES (true, date_trunc('minute', now()), (now() AT TIME ZONE 'UTC')::date, 5, 50);`);
+
+    // Medianoche UTC: el día cobrado ya terminó, el minuto sigue siendo el mismo.
+    const liberado = await one(`SELECT public.liberar_busqueda_hibrida_cliente(
+      NULL,
+      date_trunc('minute', now()),
+      (now() AT TIME ZONE 'UTC')::date - 1,
+      NULL, NULL
+    ) AS ok`);
+    assert.equal(liberado.ok, true);
+    assert.deepEqual(await one("SELECT solicitudes_minuto, solicitudes_dia FROM public.cuota_busqueda_hibrida"), {
+      solicitudes_minuto: 4, solicitudes_dia: 50,
+    });
+  } finally {
+    await sql("ROLLBACK");
+  }
+});
+
+test("conservar el cargo global no impide devolver la reserva del cliente", async () => {
+  await sql("BEGIN");
+  try {
+    await sql(`DELETE FROM public.cuota_busqueda_cliente;
+      DELETE FROM public.cuota_busqueda_hibrida;
+      INSERT INTO public.cuota_busqueda_hibrida
+      VALUES (true, date_trunc('minute', now()), (now() AT TIME ZONE 'UTC')::date, 5, 50);
+      INSERT INTO public.cuota_busqueda_cliente
+      VALUES ('${clienteA}', date_trunc('minute', now()), (now() AT TIME ZONE 'UTC')::date, 2, 20);`);
+
+    // La inferencia ya se ejecutó: el cargo global cuenta el trabajo iniciado.
+    const liberado = await one(`SELECT public.liberar_busqueda_hibrida_cliente(
+      '${clienteA}',
+      date_trunc('minute', now()),
+      (now() AT TIME ZONE 'UTC')::date,
+      date_trunc('minute', now()),
+      (now() AT TIME ZONE 'UTC')::date,
+      false
+    ) AS ok`);
+    assert.equal(liberado.ok, true);
+    assert.deepEqual(await one("SELECT solicitudes_minuto, solicitudes_dia FROM public.cuota_busqueda_hibrida"), {
+      solicitudes_minuto: 5, solicitudes_dia: 50,
+    });
+    assert.deepEqual(await one("SELECT solicitudes_minuto, solicitudes_dia FROM public.cuota_busqueda_cliente"), {
+      solicitudes_minuto: 1, solicitudes_dia: 19,
+    });
+  } finally {
+    await sql("ROLLBACK");
+  }
+});
+
+test("la compensación no descuenta una ventana distinta de la cobrada", async () => {
+  await sql("BEGIN");
+  try {
+    await sql(`DELETE FROM public.cuota_busqueda_cliente;
+      DELETE FROM public.cuota_busqueda_hibrida;
+      INSERT INTO public.cuota_busqueda_hibrida
+      VALUES (true, date_trunc('minute', now()), (now() AT TIME ZONE 'UTC')::date, 2, 2);
+      INSERT INTO public.cuota_busqueda_cliente
+      VALUES ('${clienteA}', date_trunc('minute', now()), (now() AT TIME ZONE 'UTC')::date, 2, 2);`);
+
+    // La ventana global es de hace 5 minutos y el día anterior; la del cliente sigue vigente.
+    const parcial = await one(`SELECT public.liberar_busqueda_hibrida_cliente(
+      '${clienteA}',
+      date_trunc('minute', now()) - interval '5 minutes',
+      (now() AT TIME ZONE 'UTC')::date - 1,
+      date_trunc('minute', now()),
+      (now() AT TIME ZONE 'UTC')::date
+    ) AS ok`);
+    assert.equal(parcial.ok, true, 'solo debe devolver la ventana del cliente');
+    assert.deepEqual(await one("SELECT solicitudes_minuto, solicitudes_dia FROM public.cuota_busqueda_hibrida"), {
+      solicitudes_minuto: 2, solicitudes_dia: 2,
+    });
+    assert.deepEqual(await one("SELECT solicitudes_minuto FROM public.cuota_busqueda_cliente"), {
+      solicitudes_minuto: 1,
+    });
+
+    const ninguna = await one(`SELECT public.liberar_busqueda_hibrida_cliente(
+      '${clienteA}',
+      date_trunc('minute', now()) - interval '5 minutes',
+      (now() AT TIME ZONE 'UTC')::date - 1,
+      date_trunc('minute', now()) - interval '5 minutes',
+      (now() AT TIME ZONE 'UTC')::date - 1
+    ) AS ok`);
+    assert.equal(ninguna.ok, false);
+    assert.deepEqual(await one("SELECT solicitudes_minuto, solicitudes_dia FROM public.cuota_busqueda_hibrida"), {
+      solicitudes_minuto: 2, solicitudes_dia: 2,
+    });
+  } finally {
+    await sql("ROLLBACK");
+  }
 });
 
 test("la reserva atómica conserva los límites de ambas cuotas", async (t) => {
@@ -412,6 +574,18 @@ test("la migración del bucket fija tamaño y tipos de imagen", async () => {
   assert.deepEqual([...bucket.allowed_mime_types], ["image/jpeg", "image/png", "image/webp"]);
 });
 
+test("la migración del bucket lo crea si falta y vuelve a aplicar los límites", async () => {
+  const asegurarBucket = await file("supabase/migrations/20261218120500_asegurar_bucket_imagenes_lugares.sql");
+  await sql("DELETE FROM storage.buckets WHERE id = 'imagenes-lugares'");
+  await sql(asegurarBucket);
+  const bucket = await one(`SELECT public, file_size_limit, allowed_mime_types
+    FROM storage.buckets WHERE id = 'imagenes-lugares'`);
+  assert.equal(bucket.public, true);
+  assert.equal(Number(bucket.file_size_limit), 5242880);
+  assert.deepEqual([...bucket.allowed_mime_types], ["image/jpeg", "image/png", "image/webp"]);
+  await sql(verificarBucket);
+});
+
 test("la verificación del bucket rechaza tipos distintos de JPEG, PNG y WebP", async () => {
   await sql(`UPDATE storage.buckets SET allowed_mime_types = ARRAY['image/jpeg', 'image/svg+xml']
     WHERE id = 'imagenes-lugares'`);
@@ -497,6 +671,150 @@ test("la verificación del bucket rechaza escritura de clientes", async () => {
   await sql(`CREATE POLICY objetos_escritura ON storage.objects FOR INSERT TO anon
     WITH CHECK (bucket_id = 'imagenes-lugares')`);
   await assert.rejects(() => sql(verificarBucket), /permite escritura de clientes/);
+});
+
+test("las políticas de catálogo ocultan imágenes y relaciones de lugares inactivos", async () => {
+  const catalogoActivo = await file("supabase/migrations/20261218120000_restringir_politicas_catalogo_activo.sql");
+  await sql(`
+    CREATE TABLE public.lugar_categoria (lugar_id uuid NOT NULL, categoria_id uuid NOT NULL);
+    CREATE TABLE public.lugar_etiqueta (lugar_id uuid NOT NULL, etiqueta_id uuid NOT NULL);
+    CREATE TABLE public.imagenes_lugar (id uuid PRIMARY KEY, lugar_id uuid NOT NULL, ruta_storage text NOT NULL);
+    ALTER TABLE public.lugar_categoria ENABLE ROW LEVEL SECURITY;
+    ALTER TABLE public.lugar_etiqueta ENABLE ROW LEVEL SECURITY;
+    ALTER TABLE public.imagenes_lugar ENABLE ROW LEVEL SECURITY;
+    CREATE POLICY lugar_categoria_publica ON public.lugar_categoria FOR SELECT TO anon, authenticated USING (true);
+    CREATE POLICY lugar_etiqueta_publica ON public.lugar_etiqueta FOR SELECT TO anon, authenticated USING (true);
+    CREATE POLICY imagenes_publicas ON public.imagenes_lugar FOR SELECT TO anon, authenticated USING (true);
+    GRANT USAGE ON SCHEMA public TO anon;
+    GRANT SELECT ON public.lugares, public.lugar_categoria, public.lugar_etiqueta, public.imagenes_lugar TO anon;
+    INSERT INTO public.lugares VALUES
+      ('11111111-1111-4111-8111-111111111111', true),
+      ('22222222-2222-4222-8222-222222222222', false);
+    INSERT INTO public.lugar_categoria VALUES
+      ('11111111-1111-4111-8111-111111111111', gen_random_uuid()),
+      ('22222222-2222-4222-8222-222222222222', gen_random_uuid());
+    INSERT INTO public.lugar_etiqueta VALUES
+      ('11111111-1111-4111-8111-111111111111', gen_random_uuid()),
+      ('22222222-2222-4222-8222-222222222222', gen_random_uuid());
+    INSERT INTO public.imagenes_lugar VALUES
+      (gen_random_uuid(), '11111111-1111-4111-8111-111111111111', 'activo.webp'),
+      (gen_random_uuid(), '22222222-2222-4222-8222-222222222222', 'inactivo.webp');
+  `);
+  const antes = await sql("SELECT policyname, qual FROM pg_policies WHERE schemaname = 'public' AND tablename IN ('lugar_categoria', 'lugar_etiqueta', 'imagenes_lugar')");
+  assert.ok(antes.every((policy) => policy.qual === "true"));
+  await sql(catalogoActivo);
+  try {
+    await sql("SET ROLE anon");
+    const visibles = await one(`SELECT
+      (SELECT count(*)::int FROM public.lugar_categoria) AS categorias,
+      (SELECT count(*)::int FROM public.lugar_etiqueta) AS etiquetas,
+      (SELECT count(*)::int FROM public.imagenes_lugar) AS imagenes`);
+    assert.deepEqual(visibles, { categorias: 1, etiquetas: 1, imagenes: 1 });
+  } finally {
+    await sql("RESET ROLE");
+  }
+});
+
+test("la reprogramación transitoria solo actúa con una concesión vigente", async (t) => {
+  // Esquema mínimo de la cola que consume 20261219121000_reintentar_trabajos_transitorios.
+  const reintentosWorker = await file("supabase/migrations/20261219121000_reintentar_trabajos_transitorios.sql");
+  await sql(`
+    CREATE TABLE public.cola_embeddings (
+      lugar_id uuid PRIMARY KEY REFERENCES public.lugares(id) ON DELETE CASCADE,
+      revision uuid NOT NULL DEFAULT gen_random_uuid(),
+      intentos integer NOT NULL DEFAULT 0,
+      siguiente_en timestamptz NOT NULL DEFAULT now(),
+      cambiado_en timestamptz NOT NULL DEFAULT now()
+    );
+    CREATE TABLE public.trabajos_embeddings (
+      id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+      lugar_id uuid NOT NULL REFERENCES public.lugares(id) ON DELETE CASCADE,
+      token_hash text NOT NULL UNIQUE,
+      revision_sync uuid,
+      estado text NOT NULL DEFAULT 'pendiente',
+      creado_en timestamptz NOT NULL DEFAULT now(),
+      vence_en timestamptz NOT NULL DEFAULT (now() + interval '10 minutes'),
+      terminado_en timestamptz,
+      error_codigo text
+    );
+  `);
+  await sql(reintentosWorker);
+
+  const lugarId = "33333333-3333-4333-8333-333333333333";
+  const jobId = "44444444-4444-4444-8444-444444444444";
+  const preparar = (venceEn) => sql(`
+    DELETE FROM public.trabajos_embeddings;
+    DELETE FROM public.cola_embeddings;
+    INSERT INTO public.lugares (id, activo) VALUES ('${lugarId}', true) ON CONFLICT (id) DO NOTHING;
+    INSERT INTO public.cola_embeddings (lugar_id, intentos, siguiente_en)
+    VALUES ('${lugarId}', 5, now());
+    INSERT INTO public.trabajos_embeddings
+      (id, lugar_id, token_hash, revision_sync, estado, vence_en)
+    VALUES ('${jobId}', '${lugarId}', '${"e".repeat(64)}', gen_random_uuid(), 'procesando', ${venceEn});
+  `);
+  const cola = () => one(`SELECT intentos, reintentos_transitorios FROM public.cola_embeddings
+    WHERE lugar_id = '${lugarId}'`);
+
+  await t.test("con lease vigente cierra el trabajo y devuelve el intento", async () => {
+    await sql("BEGIN");
+    try {
+      await preparar("now() + interval '5 minutes'");
+      const resultado = await one(`SELECT public.reprogramar_trabajo_embedding('${jobId}') AS ok`);
+      assert.equal(resultado.ok, true);
+      assert.deepEqual(await one(`SELECT estado, error_codigo FROM public.trabajos_embeddings WHERE id = '${jobId}'`), {
+        estado: "error", error_codigo: "transient",
+      });
+      assert.deepEqual(await cola(), { intentos: 4, reintentos_transitorios: 1 });
+    } finally {
+      await sql("ROLLBACK");
+    }
+  });
+
+  await t.test("con el lease vencido no cierra el trabajo ni toca la cola", async () => {
+    await sql("BEGIN");
+    try {
+      await preparar("now() - interval '1 minute'");
+      const resultado = await one(`SELECT public.reprogramar_trabajo_embedding('${jobId}') AS ok`);
+      assert.equal(resultado.ok, false, "un worker sin concesión no puede reprogramar");
+      assert.deepEqual(await one(`SELECT estado, error_codigo FROM public.trabajos_embeddings WHERE id = '${jobId}'`), {
+        estado: "procesando", error_codigo: null,
+      });
+      assert.deepEqual(await cola(), { intentos: 5, reintentos_transitorios: 0 });
+    } finally {
+      await sql("ROLLBACK");
+    }
+  });
+
+  await t.test("no devuelve intentos si el lease vence mientras espera el lock", async () => {
+    // now() congela el inicio de la transacción: la espera debe medirse con el
+    // reloj real, no con el instante en que empezó la transacción.
+    await sql("BEGIN");
+    try {
+      await preparar("now() + interval '2 seconds'");
+      await sql("SELECT pg_sleep(2.5)");
+      const resultado = await one(`SELECT public.reprogramar_trabajo_embedding('${jobId}') AS ok`);
+      assert.equal(resultado.ok, false, "el lease ya venció en reloj real aunque now() no haya avanzado");
+      assert.deepEqual(await cola(), { intentos: 5, reintentos_transitorios: 0 });
+    } finally {
+      await sql("ROLLBACK");
+    }
+  });
+
+  await t.test("devuelve como máximo tres intentos por revisión", async () => {
+    await sql("BEGIN");
+    try {
+      await preparar("now() + interval '5 minutes'");
+      for (let intento = 0; intento < 4; intento += 1) {
+        await sql(`UPDATE public.trabajos_embeddings SET estado = 'procesando',
+          terminado_en = NULL, vence_en = now() + interval '5 minutes' WHERE id = '${jobId}'`);
+        const resultado = await one(`SELECT public.reprogramar_trabajo_embedding('${jobId}') AS ok`);
+        assert.equal(resultado.ok, true);
+      }
+      assert.deepEqual(await cola(), { intentos: 2, reintentos_transitorios: 4 });
+    } finally {
+      await sql("ROLLBACK");
+    }
+  });
 });
 
 test.after(async () => {

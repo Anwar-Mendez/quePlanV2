@@ -2,6 +2,7 @@ import type { CatalogFilters } from './catalog.service';
 import { HybridSearchError, type HybridResult } from './hybrid-search.service';
 import { OfflinePlanLockLostError } from './offline-plan-lock';
 import { ATTEMPT_LEASE_MS, MAX_ATTEMPTS, MAX_REQUESTS, PLAN_TTL, normalizePlan, restorePlans, type PendingPlan, type PlanResult, type StoredPlans } from './offline-plan-state';
+import { createUuid } from './uuid';
 
 interface QueueDependencies {
   load(): Promise<string | null>;
@@ -32,6 +33,7 @@ type ActiveAttempt = PendingPlan & { attemptId: string; leaseExpiresAt: number }
 
 const backoff = [5000, 15000, 60000, 120000];
 const storageFailure = 'No se pudo acceder al almacenamiento de planes. Revisa el espacio disponible.';
+const lockContentionNotice = 'Otra pestaña está actualizando tus planes. Se reintentará.';
 const sameFilters = (left: CatalogFilters, right: CatalogFilters) => JSON.stringify(left) === JSON.stringify(right);
 const stableJson = (value: unknown): string => {
   if (Array.isArray(value)) return `[${value.map(stableJson).join(',')}]`;
@@ -153,9 +155,12 @@ export class OfflinePlanQueue {
     const id = await this.serialize(async () => {
       const existing = this.state.requests.find(r => r.status !== 'failed' && JSON.stringify(filters) === JSON.stringify(r.filters));
       if (existing) return existing.requestId;
+      // Una pestaña anterior puede conservar el resultado final de una fallida y no
+      // mantiene la misma evidencia de descarte: no se expulsa nada automáticamente.
       if (this.state.requests.length >= MAX_REQUESTS) throw new Error('La cola está llena. Revisa las solicitudes pendientes.');
       const sequence = this.state.nextSequence + 1;
-      const request: PendingPlan = { requestId: crypto.randomUUID(), sequence, createdAt: Date.now(), nextAttemptAt: Date.now(),
+      const now = Date.now();
+      const request: PendingPlan = { requestId: createUuid(), sequence, createdAt: now, nextAttemptAt: now,
         attempts: 0, filters, status: 'pending' };
       await this.commit({ ...this.state, nextSequence: sequence, requests: [...this.state.requests, request] });
       return request.requestId;
@@ -169,8 +174,10 @@ export class OfflinePlanQueue {
       const failed = this.state.requests.some(r => r.requestId === id && r.status === 'failed');
       const now = Date.now();
       const requests = this.state.requests.filter(r => r.requestId !== id || r.status !== 'failed');
+      // Solo se reemplaza el tombstone cuando esta pestaña descarta la fallida: si
+      // otra pestaña ya la descartó, su evidencia debe sobrevivir a este dismiss.
       const dismissed = (this.state.dismissed ?? []).filter(entry =>
-        entry.requestId !== id && entry.dismissedAt + PLAN_TTL > now);
+        entry.dismissedAt + PLAN_TTL > now && (!failed || entry.requestId !== id));
       if (failed) dismissed.push({ requestId: id, dismissedAt: now });
       const next: StoredPlans = { ...this.state, requests };
       if (dismissed.length) next.dismissed = dismissed;
@@ -190,14 +197,20 @@ export class OfflinePlanQueue {
     const pending = this.connected && this.state.requests.find(r => r.status === 'pending' && r.nextAttemptAt <= Date.now());
     if (!pending) return null;
     const sending: ActiveAttempt = { ...pending, status: 'sending', attempts: pending.attempts + 1, error: undefined,
-      attemptId: crypto.randomUUID(), leaseExpiresAt: Date.now() + ATTEMPT_LEASE_MS };
+      attemptId: createUuid(), leaseExpiresAt: Date.now() + ATTEMPT_LEASE_MS };
     await this.replace(sending);
     return sending;
   }
 
   private async deliver(request: ActiveAttempt) {
     const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(new DOMException('Tiempo agotado', 'TimeoutError')), 60000);
+    // En WebViews que no conservan `reason`, el transporte no puede distinguir
+    // este deadline de una cancelación: la cola sí sabe que lo provocó ella.
+    let timedOut = false;
+    const timeout = setTimeout(() => {
+      timedOut = true;
+      controller.abort(new DOMException('Tiempo agotado', 'TimeoutError'));
+    }, 60000);
     try {
       const result = await this.io.send(request.filters, controller.signal);
       this.delivered = { kind: 'success', requestId: request.requestId, sequence: request.sequence,
@@ -207,7 +220,8 @@ export class OfflinePlanQueue {
       // Un 429 aplaza la solicitud: no es un fallo de transporte ni consume
       // uno de los cinco intentos. La caducidad original de 24 h sigue vigente.
       const quotaDeferred = failure?.status === 429;
-      const retry = quotaDeferred || (failure?.retryable && request.attempts < MAX_ATTEMPTS);
+      const retryable = failure?.retryable || (timedOut && failure?.kind === 'aborted');
+      const retry = quotaDeferred || (retryable && request.attempts < MAX_ATTEMPTS);
       const delay = quotaDeferred
         ? Math.max(60000, failure?.retryAfterMs ?? 0)
         : Math.max(backoff[Math.min(request.attempts - 1, backoff.length - 1)] + Math.random() * 1000,
@@ -228,7 +242,9 @@ export class OfflinePlanQueue {
 
   private finishDelivery() {
     this.delivered = undefined;
-    if (this.notice === storageFailure) {
+    // Solo se resuelven los avisos de almacenamiento recuperado y contención;
+    // caducidad y descarte siguen siendo ciertos aunque otra entrega termine bien.
+    if (this.notice === storageFailure || this.notice === lockContentionNotice) {
       this.notice = null;
       this.publish();
     }
@@ -236,7 +252,15 @@ export class OfflinePlanQueue {
 
   private async saveDelivery() {
     const delivery = this.delivered;
-    if (!delivery) return;
+    if (!delivery) {
+      // Se pudo tomar el lock y drenar: el aviso de contención ya no aplica, aunque
+      // no haya ninguna entrega que guardar. Los demás avisos se conservan.
+      if (this.notice === lockContentionNotice) {
+        this.notice = null;
+        this.publish();
+      }
+      return;
+    }
 
     if (delivery.kind === 'success') {
       const request = this.state.requests.find(item => item.requestId === delivery.requestId);
@@ -281,6 +305,7 @@ export class OfflinePlanQueue {
   private schedule() {
     const deadlines = this.state.requests.map(r => r.createdAt + PLAN_TTL);
     for (const result of this.state.results) deadlines.push(result.createdAt + PLAN_TTL);
+    for (const entry of this.state.dismissed ?? []) deadlines.push(entry.dismissedAt + PLAN_TTL);
     if (this.connected) {
       for (const r of this.state.requests) if (r.status === 'pending') deadlines.push(r.nextAttemptAt);
     }
@@ -300,8 +325,10 @@ export class OfflinePlanQueue {
       let request;
       while ((request = await this.serialize(() => this.take()))) await this.deliver(request);
       this.schedule();
-    } catch {
-      this.report(storageFailure);
+    } catch (error) {
+      this.report(error instanceof OfflinePlanLockLostError
+        ? lockContentionNotice
+        : storageFailure);
       this.timer = setTimeout(() => this.wake(), 60000);
     } finally { this.running = false; }
   }

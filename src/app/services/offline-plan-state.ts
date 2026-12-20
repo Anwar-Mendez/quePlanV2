@@ -117,13 +117,15 @@ export function restorePlans(raw: string | null, now = Date.now()) {
       const activeAttempt = row.status === 'sending' && attemptId !== undefined &&
         leaseExpiresAt !== undefined && leaseExpiresAt > now && leaseExpiresAt <= now + PLAN_TTL;
       const failed = row.status === 'failed' || (row.attempts === MAX_ATTEMPTS && !activeAttempt);
-      const keepFinalAttemptId = row.status === 'sending' && failed && attemptId !== undefined;
+      // attemptId conserva siempre la identidad de entrega. El lease solo acompaña
+      // al envío activo o a la primera restauración de su vencimiento.
+      const retainFinalLease = row.status === 'sending' && failed && attemptId !== undefined;
       // Un reloj alterado o un valor corrupto no debe dejar la cola esperando fuera de la ventana útil.
       const nextAttemptAt = row.nextAttemptAt <= now + PLAN_TTL * 2 ? row.nextAttemptAt : now;
       state.requests.push({ requestId: row.requestId, sequence, filters, createdAt: Math.min(row.createdAt as number, now), attempts: row.attempts,
         nextAttemptAt, status: activeAttempt ? 'sending' : failed ? 'failed' : 'pending',
         attemptId,
-        leaseExpiresAt: activeAttempt || keepFinalAttemptId ? leaseExpiresAt : undefined,
+        leaseExpiresAt: activeAttempt || retainFinalLease ? leaseExpiresAt : undefined,
         error: failed ? 'La solicitud se detuvo. Puedes descartarla y volver a solicitarla.' : undefined });
     }
 
@@ -140,6 +142,9 @@ export function restorePlans(raw: string | null, now = Date.now()) {
         requestId: entry.requestId, dismissedAt: Math.min(entry.dismissedAt, now),
       }];
     }
+    // La evidencia vigente no se recorta por cantidad: borrarla antes de su TTL
+    // permitiría guardar una respuesta que el usuario ya descartó. Cada marca caduca
+    // 24 horas después de su propia fecha de descarte.
     state.nextSequence = nextSequence;
   } catch { discarded = true; }
   return { state, discarded };

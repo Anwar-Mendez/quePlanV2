@@ -5,6 +5,14 @@ const url = Deno.env.get("SUPABASE_URL");
 const key = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
 const session = new Supabase.ai.Session(model);
 const json = (status: number, body: unknown) => Response.json(body, { status });
+class DatabaseError extends Error {
+  readonly status: number;
+  constructor(status: number) {
+    super("database");
+    this.name = "DatabaseError";
+    this.status = status;
+  }
+}
 async function db(path: string, body?: unknown, method = "POST", prefer = "") {
   if (!url || !key) throw new Error("configuration");
   const response = await fetch(url + "/rest/v1/" + path, {
@@ -18,9 +26,17 @@ async function db(path: string, body?: unknown, method = "POST", prefer = "") {
     body: body === undefined ? undefined : JSON.stringify(body),
     signal: AbortSignal.timeout(20000),
   });
-  if (!response.ok) throw new Error("database");
+  // Se conserva la categoría "database" para los códigos persistidos; el estado
+  // HTTP queda aparte solo para el log interno.
+  if (!response.ok) throw new DatabaseError(response.status);
   const text = await response.text();
-  return text.trim() ? JSON.parse(text) : null;
+  if (!text.trim()) return null;
+  try {
+    return JSON.parse(text);
+  } catch {
+    // No propagar el cuerpo de la respuesta dentro del mensaje de la excepción.
+    throw new Error("invalid_response");
+  }
 }
 async function sha(value: string) {
   const bytes = await crypto.subtle.digest(
@@ -47,6 +63,14 @@ function sourceText(row: Record<string, unknown>) {
     "Categorías: " + list(row.categorias),
     "Etiquetas: " + list(row.etiquetas),
   ].join("\n");
+}
+// Un fallo de red, una inferencia caída o un 5xx de PostgREST son transitorios:
+// se reprograman con su propio cupo en vez de gastar uno de los cinco intentos.
+function isTransient(err: unknown, code: string): boolean {
+  if (code === "inference" || code === "processing") return true;
+  if (code !== "database") return false;
+  if (!(err instanceof DatabaseError)) return true;
+  return err.status === 408 || err.status === 429 || err.status >= 500;
 }
 Deno.serve(async (req: Request) => {
   if (req.method !== "POST") return json(405, { error: "method" });
@@ -118,10 +142,14 @@ Deno.serve(async (req: Request) => {
       "inference",
     ];
     const error = allowed.includes(msg) ? msg : "processing";
+    // Solo categorías acotadas: nunca se registra el texto crudo de una excepción.
+    const diagnostic = err instanceof DatabaseError
+      ? `database_${err.status}`
+      : error;
     if (job) {
-      try {
-        await db(
-          "trabajos_embeddings?id=eq." + job.id + "&estado=eq.procesando",
+      const close = () =>
+        db(
+          "trabajos_embeddings?id=eq." + job!.id + "&estado=eq.procesando",
           {
             estado: "error",
             error_codigo: error,
@@ -129,11 +157,31 @@ Deno.serve(async (req: Request) => {
           },
           "PATCH",
         );
+      try {
+        if (isTransient(err, error)) {
+          const requeued: unknown = await db(
+            "rpc/reprogramar_trabajo_embedding",
+            { p_job: job.id },
+          );
+          if (requeued !== true) throw new Error("requeue");
+        } else {
+          await close();
+        }
       } catch {
-        /* expiring jobs can be retried */
+        // Si la reprogramación no está disponible, se cierra como error normal.
+        try {
+          await close();
+        } catch {
+          /* expiring jobs can be retried */
+        }
       }
     }
-    console.error("embedding job failed", job?.id ?? "unclaimed", error);
+    console.error(
+      "embedding job failed",
+      job?.id ?? "unclaimed",
+      error,
+      diagnostic === error ? "" : diagnostic,
+    );
     return json(500, { error });
   }
 });

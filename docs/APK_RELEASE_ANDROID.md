@@ -64,9 +64,18 @@ chmod 600 android/keystore.properties
 git check-ignore -v android/keystore.properties   # debe imprimir una regla de .gitignore
 ```
 
-No subas el `.jks`, el `.properties` ni captures con contraseñas. El script de
-release solo comprueba que las claves existan y que el archivo `storeFile` sea
-accesible; nunca imprime su contenido.
+No subas el `.jks`, el `.properties` ni capturas con contraseñas. El script de
+release comprueba que las claves existan con valor no vacío y que el archivo
+`storeFile` sea accesible; si una clave se repite, usa la última aparición como
+Gradle y desescapa la ruta (`\uXXXX`, `\\`, `\:`) antes de comprobarla. Nunca
+imprime el contenido de las contraseñas.
+
+Gradle carga este archivo con `Properties.load(InputStream)`, que decodifica los
+bytes como ISO-8859-1 y no como UTF-8; la preparación lee el archivo con la misma
+codificación para comprobar la ruta que Gradle abrirá. Si la ruta del keystore
+contiene caracteres no ASCII (por ejemplo una `ñ` en tu usuario), escríbelos con
+su escape Java (`\u00F1`) en lugar del carácter literal: el archivo queda en ASCII
+puro y ambos lados derivan la misma ruta, sin renombrar el keystore.
 
 ## 3. Preparar y compilar
 
@@ -74,6 +83,10 @@ Desde la raíz del repositorio:
 
 ```bash
 cp .env.example .env          # solo claves públicas; .env está ignorado
+# Editar .env ANTES de compilar: sustituir los dos placeholders por los valores
+# reales del proyecto que debe usar el APK (QA o producción, nunca el compartido).
+#   VITE_SUPABASE_URL=https://<tu-proyecto>.supabase.co
+#   VITE_SUPABASE_PUBLISHABLE_KEY=sb_publishable_...
 npm ci
 npm run android:init          # primera vez: crea android/
 npm run android:release:prepare
@@ -81,10 +94,24 @@ cd android
 ./gradlew --no-daemon clean assembleRelease
 ```
 
-`android:release:prepare` ejecuta `android:sync` (build web + `cap sync` +
-permisos) y luego `scripts/configure-android-release.mjs`, que añade la firma
-condicional a `android/app/build.gradle`. Si `android/` ya existe, puedes usar
-`npm run android:sync` antes del script.
+`android:release:prepare` valida primero el entorno con
+`scripts/configure-android-release.mjs --check-env` y solo después ejecuta
+`android:sync` (build web + `cap sync` + permisos). Se detiene antes de copiar assets
+si el valor efectivo conserva los valores de ejemplo (`TU_PROYECTO`,
+`TU_CLAVE_PUBLICABLE`): un APK compilado así apuntaría a un proyecto inexistente.
+Usa `loadEnv` de Vite, con la misma prioridad de archivos y del proceso, la última
+asignación y la expansión de referencias como `TU_PROJECT=qa-project` y
+`VITE_SUPABASE_URL=https://${TU_PROJECT}.supabase.co`. Una variable del proceso cuenta
+incluso vacía: se valida el valor que Vite empaquetaría, no el texto crudo de la línea.
+
+Después de sincronizar, el script de firma compara `dist/queplan-build-env.json` y
+`android/app/src/main/assets/public/queplan-build-env.json` con el entorno actual.
+Si la URL o la clave publicable efectivas cambian después de `android:sync`, la
+preparación se detiene en vez de aprobar assets anteriores. La comparación no detecta
+cambios de código que conservan esos dos valores; después de cualquier cambio de
+código o entorno, repite `npm run android:release:prepare` completo. No uses el script
+de firma por separado para validar una sincronización anterior. Por último añade la
+firma condicional a `android/app/build.gradle`.
 
 Rutas del artefacto:
 
