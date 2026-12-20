@@ -94,20 +94,23 @@ cd android
 ./gradlew --no-daemon clean assembleRelease
 ```
 
-`android:release:prepare` se detiene si el valor efectivo conserva los valores de
-ejemplo (`TU_PROYECTO`, `TU_CLAVE_PUBLICABLE`): un APK compilado así apuntaría a un
-proyecto inexistente. Resuelve el mismo entorno de producción que Vite (entorno del
-proceso, `.env.production.local`, `.env.production`, `.env.local` y `.env`, en ese
-orden de prioridad), así que unos valores reales en `.env.production` o en el proceso
-tienen prioridad sobre los placeholders de `.env`; si el valor efectivo sigue siendo
-una plantilla, la preparación se rechaza. Dentro de un mismo archivo manda la última
-asignación de la variable, como en dotenv, y una variable del proceso cuenta incluso
-vacía: se valida el valor que Vite empaquetaría, no el texto crudo de la línea.
+`android:release:prepare` valida primero el entorno con
+`scripts/configure-android-release.mjs --check-env` y solo después ejecuta
+`android:sync` (build web + `cap sync` + permisos). Se detiene antes de copiar assets
+si el valor efectivo conserva los valores de ejemplo (`TU_PROYECTO`,
+`TU_CLAVE_PUBLICABLE`): un APK compilado así apuntaría a un proyecto inexistente.
+Usa `loadEnv` de Vite, con la misma prioridad de archivos y del proceso, la última
+asignación y la expansión de referencias como `TU_PROJECT=qa-project` y
+`VITE_SUPABASE_URL=https://${TU_PROJECT}.supabase.co`. Una variable del proceso cuenta
+incluso vacía: se valida el valor que Vite empaquetaría, no el texto crudo de la línea.
 
-`android:release:prepare` ejecuta `android:sync` (build web + `cap sync` +
-permisos) y luego `scripts/configure-android-release.mjs`, que añade la firma
-condicional a `android/app/build.gradle`. Si `android/` ya existe, puedes usar
-`npm run android:sync` antes del script.
+Después de sincronizar, el script de firma compara `dist/queplan-build-env.json` y
+`android/app/src/main/assets/public/queplan-build-env.json` con el entorno actual.
+Si el entorno o el build cambió después de `android:sync`, la preparación se detiene
+en vez de aprobar assets anteriores. Ante ese error, o después de corregir `.env`,
+repite `npm run android:release:prepare` completo; no uses el script de firma por
+separado para validar una sincronización anterior. Por último añade la firma
+condicional a `android/app/build.gradle`.
 
 Rutas del artefacto:
 

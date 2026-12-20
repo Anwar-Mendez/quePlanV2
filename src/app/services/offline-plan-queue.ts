@@ -116,7 +116,7 @@ export class OfflinePlanQueue {
       try {
         await this.refresh();
         const now = Date.now();
-        const requests = this.state.requests.filter(r => r.createdAt + PLAN_TTL > now);
+        const requests = this.state.requests.filter(r => (r.dismissedAt ?? r.createdAt) + PLAN_TTL > now);
         const results = this.state.results.filter(r => r.createdAt + PLAN_TTL > now);
         if (requests.length !== this.state.requests.length || results.length !== this.state.results.length) {
           this.notice = 'Los datos de planes de hace más de 24 horas caducaron.';
@@ -209,7 +209,7 @@ export class OfflinePlanQueue {
         // Sin cupo para otro tombstone el descarte se registra en la propia fila:
         // la acción del usuario nunca se bloquea y saveDelivery sigue rechazando una
         // respuesta tardía mediante dismissedAt. La fila queda inerte (no se envía ni
-        // ocupa cupo de la cola) hasta que caduque con el TTL de la solicitud.
+        // ocupa cupo de la cola) hasta 24 horas después del descarte.
         await this.commit({
           ...this.state,
           requests: this.state.requests.map(r => r.requestId === id ? { ...r, dismissedAt: now } : r),
@@ -280,9 +280,9 @@ export class OfflinePlanQueue {
 
   private finishDelivery() {
     this.delivered = undefined;
-    // Un envío completado deja el aviso anterior sin vigencia (incluido el de
-    // bloqueo perdido); no debe quedar pegado en la UI.
-    if (this.notice) {
+    // Solo se resuelven los avisos de almacenamiento recuperado y contención;
+    // caducidad y descarte siguen siendo ciertos aunque otra entrega termine bien.
+    if (this.notice === storageFailure || this.notice === lockContentionNotice) {
       this.notice = null;
       this.publish();
     }
@@ -346,7 +346,7 @@ export class OfflinePlanQueue {
   }
 
   private schedule() {
-    const deadlines = this.state.requests.map(r => r.createdAt + PLAN_TTL);
+    const deadlines = this.state.requests.map(r => (r.dismissedAt ?? r.createdAt) + PLAN_TTL);
     for (const result of this.state.results) deadlines.push(result.createdAt + PLAN_TTL);
     if (this.connected) {
       for (const r of this.state.requests) if (r.status === 'pending') deadlines.push(r.nextAttemptAt);

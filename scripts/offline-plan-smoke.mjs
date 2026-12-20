@@ -1425,7 +1425,7 @@ test('Restaurar no descarta solicitudes activas por filas descartadas en sitio',
     optimizeDeps: { noDiscovery: true },
   });
   t.after(() => vite.close());
-  const { restorePlans, MAX_REQUESTS } = await vite.ssrLoadModule('/src/app/services/offline-plan-state.ts');
+  const { restorePlans, MAX_DISMISSED, MAX_REQUESTS } = await vite.ssrLoadModule('/src/app/services/offline-plan-state.ts');
   const now = Date.parse('2026-12-13T12:00:00Z');
   const row = (index, extra = {}) => ({
     requestId: crypto.randomUUID(), sequence: index + 1, createdAt: now, nextAttemptAt: now,
@@ -1449,4 +1449,82 @@ test('Restaurar no descarta solicitudes activas por filas descartadas en sitio',
   }), now);
   assert.equal(overCapacity.discarded, true);
   assert.equal(overCapacity.state.requests.filter(item => item.dismissedAt === undefined).length, MAX_REQUESTS);
+
+  // Al compactar filas inertes, la evidencia de la fila expulsada pasa a los tombstones.
+  const evidenceId = crypto.randomUUID();
+  const fullInert = Array.from({ length: MAX_REQUESTS + MAX_DISMISSED }, (_, index) =>
+    row(200 + index, { dismissedAt: now }));
+  const compacted = restorePlans(JSON.stringify({
+    version: 1, nextSequence: 400,
+    requests: [...fullInert, row(300, { requestId: evidenceId, dismissedAt: now })], results: [],
+  }), now);
+  assert.equal(compacted.state.requests.length, MAX_REQUESTS + MAX_DISMISSED);
+  assert.ok(compacted.state.dismissed?.some(entry => entry.requestId === evidenceId),
+    'la compactación no debe perder un descarte vigente');
+});
+
+test('El descarte en sitio conserva 24 horas desde dismissedAt al restaurar y serializar', async t => {
+  const vite = await createServer({
+    server: { middlewareMode: true, ws: false, watch: null, hmr: false },
+    optimizeDeps: { noDiscovery: true },
+  });
+  t.after(() => vite.close());
+  const { OfflinePlanQueue } = await vite.ssrLoadModule('/src/app/services/offline-plan-queue.ts');
+  const { PLAN_TTL } = await vite.ssrLoadModule('/src/app/services/offline-plan-state.ts');
+  const now = Date.parse('2026-12-13T12:00:00Z');
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now });
+  const requestId = crypto.randomUUID();
+  const filters = { audience: 'residente', company: 'amigos', intention: 'explorar' };
+  const createdAt = now - PLAN_TTL - 1000;
+  const dismissedAt = now - 1000;
+  let disk = JSON.stringify({ version: 1, nextSequence: 2, results: [], requests: [{
+    requestId, sequence: 1, filters, createdAt, nextAttemptAt: now,
+    attempts: 5, status: 'failed', dismissedAt,
+  }] });
+  const queue = new OfflinePlanQueue({
+    load: async () => disk,
+    save: async value => { disk = value; },
+    send: async () => { throw new Error('No debe enviarse sin conexión'); },
+  });
+
+  await queue.submit({ ...filters, maxBudget: 99 });
+  let persisted = JSON.parse(disk);
+  assert.ok(persisted.requests.some(request => request.requestId === requestId && request.dismissedAt === dismissedAt),
+    'la fila debe seguir protegida aunque createdAt ya haya caducado');
+
+  t.mock.timers.setTime(dismissedAt + PLAN_TTL);
+  await queue.submit({ ...filters, maxBudget: 100 });
+  persisted = JSON.parse(disk);
+  assert.ok(!persisted.requests.some(request => request.requestId === requestId),
+    'la protección inerte caduca 24 horas después del descarte');
+});
+
+test('Completar una entrega conserva los avisos que no resuelve', async t => {
+  const vite = await createServer({
+    server: { middlewareMode: true, ws: false, watch: null, hmr: false },
+    optimizeDeps: { noDiscovery: true },
+  });
+  t.after(() => vite.close());
+  const { OfflinePlanQueue } = await vite.ssrLoadModule('/src/app/services/offline-plan-queue.ts');
+  const now = Date.parse('2026-12-13T12:00:00Z');
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now });
+  for (const notice of [
+    'Los datos de planes de hace más de 24 horas caducaron.',
+    'Se descartaron datos de planes vencidos o ilegibles.',
+  ]) {
+    const filters = { audience: 'residente', company: 'amigos', intention: 'explorar' };
+    const disk = { value: JSON.stringify({ version: 1, nextSequence: 1, results: [], requests: [{
+      requestId: crypto.randomUUID(), sequence: 1, filters, createdAt: now, nextAttemptAt: now,
+      attempts: 0, status: 'pending',
+    }] }) };
+    const queue = new OfflinePlanQueue({
+      load: async () => disk.value,
+      save: async value => { disk.value = value; },
+      send: async () => ({ version_ranking: 2, modo: 'vacio', motivo_fallback: null, resultados: [] }),
+    });
+    queue.report(notice);
+    queue.setConnected(true);
+    await settle();
+    assert.equal(queue.getSnapshot().notice, notice, 'la entrega no deshace la caducidad ni el descarte');
+  }
 });

@@ -23,6 +23,7 @@ const clienteB = "b".repeat(64);
 // 20261130023845_busqueda_vectorial_hibrida.sql, que la nueva migración consume.
 await sql(`
   CREATE ROLE anon; CREATE ROLE authenticated; CREATE ROLE service_role;
+  CREATE TABLE public.lugares (id uuid PRIMARY KEY, activo boolean NOT NULL);
   CREATE SCHEMA auth;
   CREATE FUNCTION auth.uid() RETURNS uuid LANGUAGE sql STABLE AS $$ SELECT NULL::uuid $$;
   CREATE SCHEMA storage;
@@ -675,7 +676,6 @@ test("la verificación del bucket rechaza escritura de clientes", async () => {
 test("las políticas de catálogo ocultan imágenes y relaciones de lugares inactivos", async () => {
   const catalogoActivo = await file("supabase/migrations/20261218120000_restringir_politicas_catalogo_activo.sql");
   await sql(`
-    CREATE TABLE public.lugares (id uuid PRIMARY KEY, activo boolean NOT NULL);
     CREATE TABLE public.lugar_categoria (lugar_id uuid NOT NULL, categoria_id uuid NOT NULL);
     CREATE TABLE public.lugar_etiqueta (lugar_id uuid NOT NULL, etiqueta_id uuid NOT NULL);
     CREATE TABLE public.imagenes_lugar (id uuid PRIMARY KEY, lugar_id uuid NOT NULL, ruta_storage text NOT NULL);

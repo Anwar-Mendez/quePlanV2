@@ -78,6 +78,7 @@ export default function TestPage() {
     setHybridError(null);
     try {
       const result = await searchHybrid(filters, 3, controller.signal);
+      if (controller.signal.aborted) throw controller.signal.reason;
       if (hybridRequest.current === controller) setHybrid(result);
     } catch (cause: unknown) {
       if (hybridRequest.current === controller) {

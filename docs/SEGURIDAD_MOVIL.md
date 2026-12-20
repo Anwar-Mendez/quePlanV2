@@ -56,7 +56,7 @@ explícita (**Ver mi ubicación** o **Usar mi ubicación (GPS)**); no hay
 | `queplan-theme` | `localStorage` | `light` o `dark`. | Ninguna. |
 | `queplan.offline.catalog.v1` | `@capacitor/preferences` | Hasta 10 respuestas públicas del catálogo, TTL 24 h. Incluye coordenadas de lugares (dato público del negocio), no del usuario. | Baja. |
 | `queplan.offline.places.v1` | `@capacitor/preferences` | Hasta 50 fichas públicas, TTL 24 h. | Baja. |
-| `queplan.offline-plans.v1` | `@capacitor/preferences` | Solicitudes y resultados de planes, TTL 24 h. | Filtros estructurados; sin texto libre ni GPS. |
+| `queplan.offline-plans.v2` | `@capacitor/preferences` | Solicitudes y resultados de planes, TTL 24 h; migra y retira la clave `.v1` al primer uso. | Filtros estructurados; sin texto libre ni GPS. |
 
 Comprobaciones realizadas:
 

@@ -29,9 +29,13 @@
           "const template = /tu[-_](proyecto|clave)/i.test(base) || /tu[-_](proyecto|clave)/i.test(key);",
           "const validUrl = /^https:\\/\\/[a-z0-9-]+\\.supabase\\.co$/.test(base);",
           "const validKey = /^sb_publishable_[A-Za-z0-9_-]+$/.test(key);",
-          "// Sin configuración válida se falla la ejecución entera (no se omiten solicitudes):",
-          "// así una plantilla o el proyecto compartido no pueden pasar desapercibidos.",
-          "if (template || !validUrl || !validKey) { pm.execution.setNextRequest(null); throw new Error('Configura supabase_url y publishable_key del proyecto QA: no uses plantillas, el proyecto compartido ni claves privadas.'); }"
+          "// Sin configuración válida se registra un fallo y no se envía la solicitud",
+          "// actual ni ninguna posterior: una plantilla no puede pasar desapercibida.",
+          "if (template || !validUrl || !validKey) {",
+          "  pm.test('Configuración QA válida', function () { pm.expect(template || !validUrl || !validKey, 'Configura supabase_url y publishable_key del proyecto QA: no uses plantillas, el proyecto compartido ni claves privadas.').to.eql(false); });",
+          "  pm.execution.setNextRequest(null);",
+          "  pm.execution.skipRequest();",
+          "}"
         ]
       }
     }

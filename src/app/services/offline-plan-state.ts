@@ -7,8 +7,8 @@ export const PLAN_TTL = 24 * 60 * 60 * 1000;
 export const ATTEMPT_LEASE_MS = 90 * 1000;
 export const MAX_REQUESTS = 10;
 export const MAX_ATTEMPTS = 5;
-// Cota de los tombstones de descarte: acota el almacenamiento y evita que una
-// cola saturada de descartes permita expulsar solicitudes con resultado en vuelo.
+// Umbral para guardar nuevos descartes como tombstones directos. La evidencia
+// migrada desde filas inertes nunca se recorta antes de su TTL.
 export const MAX_DISMISSED = 50;
 export interface PendingPlan {
   requestId: string;
@@ -20,7 +20,7 @@ export interface PendingPlan {
   status: 'pending' | 'sending' | 'failed';
   attemptId?: string;
   leaseExpiresAt?: number;
-  /** Descarte registrado en la propia fila cuando no hay cupo para un tombstone. */
+  /** Descarte en la fila cuando no hay cupo; conserva la protección durante PLAN_TTL. */
   dismissedAt?: number;
   error?: string;
 }
@@ -112,14 +112,22 @@ export function restorePlans(raw: string | null, now = Date.now()) {
     let activeRequests = 0;
     for (const row of data.requests) {
       const filters = isRecord(row) && normalizePlan(row.filters);
-      const dismissedAt = isRecord(row) && isUint(row.dismissedAt) ? row.dismissedAt : undefined;
+      const dismissedAt = isRecord(row) && isUint(row.dismissedAt) ? Math.min(row.dismissedAt, now) : undefined;
+      const retainedAt = dismissedAt ?? (isRecord(row) ? row.createdAt : undefined);
       const overCapacity = dismissedAt === undefined
         ? activeRequests >= MAX_REQUESTS
         : state.requests.length >= MAX_REQUESTS + MAX_DISMISSED;
-      if (!isRecord(row) || !filters || !uuid(row.requestId) || !fresh(row.createdAt, now) ||
+      if (!isRecord(row) || !filters || !uuid(row.requestId) || !isUint(row.createdAt) || !fresh(retainedAt, now) ||
           !isUint(row.attempts) || row.attempts > MAX_ATTEMPTS || !isUint(row.nextAttemptAt) ||
           !['pending','sending','failed'].includes(String(row.status)) ||
           overCapacity || state.requests.some(item => item.requestId === row.requestId)) {
+        // Compactar una fila inerte no puede borrar su protección: la marca vigente
+        // pasa a la lista de tombstones, que admite evidencia por encima del umbral.
+        if (overCapacity && dismissedAt !== undefined && dismissedAt + PLAN_TTL > now &&
+            isRecord(row) && uuid(row.requestId) &&
+            !state.dismissed?.some(entry => entry.requestId === row.requestId)) {
+          state.dismissed = [...(state.dismissed ?? []), { requestId: row.requestId, dismissedAt }];
+        }
         discarded = true;
         continue;
       }
@@ -157,9 +165,9 @@ export function restorePlans(raw: string | null, now = Date.now()) {
         requestId: entry.requestId, dismissedAt: Math.min(entry.dismissedAt, now),
       }];
     }
-    // No se recortan descartes heredados que excedan MAX_DISMISSED: borrarlos antes
-    // de su TTL permitiría guardar una respuesta que el usuario ya descartó. La cota
-    // solo limita descartes nuevos; los heredados caducan por su propia fecha.
+    // No se recortan descartes heredados o migrados desde filas inertes que excedan
+    // MAX_DISMISSED: borrarlos antes de su TTL permitiría guardar una respuesta que
+    // el usuario ya descartó. Todos caducan por su propia fecha de descarte.
     state.nextSequence = nextSequence;
   } catch { discarded = true; }
   return { state, discarded };

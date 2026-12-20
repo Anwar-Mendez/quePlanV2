@@ -1,9 +1,11 @@
 import { access, readFile, writeFile } from 'node:fs/promises';
 import { constants } from 'node:fs';
 import { isAbsolute, join } from 'node:path';
+import { loadEnv } from 'vite';
 
 const buildGradle = 'android/app/build.gradle';
 const keystoreProperties = 'android/keystore.properties';
+const buildEnvFiles = ['dist/queplan-build-env.json', 'android/app/src/main/assets/public/queplan-build-env.json'];
 const marker = '// QuePlan: firma de release (generado por scripts/configure-android-release.mjs)';
 
 async function exists(path) {
@@ -76,44 +78,9 @@ function parseProperty(line) {
   return match ? [match[1], match[2]] : null;
 }
 
-/**
- * Valor efectivo de una variable de .env como lo lee dotenv: sin comillas y sin
- * el comentario en línea. Se valida el valor, no la línea cruda, para no rechazar
- * una URL válida cuyo comentario mencione un placeholder.
- */
-function envValue(env, name) {
-  // dotenv aplica la última asignación de una clave repetida en el mismo archivo:
-  // debe validarse la que Vite empaquetaría, no una anterior que la oculte.
-  const line = env.split(/\r\n|\r|\n/).filter(entry => entry.startsWith(`${name}=`)).at(-1);
-  if (line === undefined) return undefined;
-  const raw = line.slice(name.length + 1).trim();
-  const quote = raw[0];
-  if (quote === '"' || quote === "'") {
-    const end = raw.indexOf(quote, 1);
-    return end === -1 ? raw.slice(1) : raw.slice(1, end);
-  }
-  return raw.split('#')[0].trim();
-}
-
-/**
- * Valor efectivo de una variable pública como lo resuelve Vite en un build de
- * producción, de mayor a menor prioridad: entorno del proceso,
- * `.env.production.local`, `.env.production`, `.env.local` y `.env`.
- * Una variable del proceso prevalece siempre, incluso vacía: es el valor que Vite
- * empaquetaría, así que la comprobación debe usar exactamente ese.
- */
-const ENV_FILES = ['.env.production.local', '.env.production', '.env.local', '.env'];
-
-async function effectiveEnvValue(name) {
-  const fromProcess = process.env[name];
-  if (fromProcess !== undefined) return fromProcess;
-  for (const file of ENV_FILES) {
-    if (!(await exists(file))) continue;
-    const value = envValue(await readFile(file, 'utf8'), name);
-    if (value !== undefined) return value;
-  }
-  return undefined;
-}
+// Misma resolución de Vite para un build de producción: archivos por prioridad,
+// última asignación, expansión de referencias y prevalencia del proceso (incluso vacía).
+const effectiveEnv = loadEnv('production', process.cwd());
 
 if (!(await exists('android'))) {
   throw new Error('No existe android/. Ejecuta primero npm run android:init.');
@@ -123,11 +90,30 @@ if (!(await exists('android'))) {
 // Se comprueba el valor efectivo que Vite empaquetaría, no solo el de .env.
 const placeholders = [];
 for (const name of ['VITE_SUPABASE_URL', 'VITE_SUPABASE_PUBLISHABLE_KEY']) {
-  const value = await effectiveEnvValue(name);
+  const value = effectiveEnv[name];
   if (value !== undefined && /TU_[A-Z_]+/.test(value)) placeholders.push(name);
 }
 if (placeholders.length > 0) {
   throw new Error(`El entorno de compilación conserva valores de ejemplo en ${placeholders.join(', ')}: sustitúyelos por la URL y la clave publicable del proyecto antes de compilar el release.`);
+}
+
+// La preparación completa valida antes de compilar para no copiar un bundle inválido.
+if (process.argv.includes('--check-env')) process.exit(0);
+
+// La huella viaja con dist/ y con los assets que Capacitor copia. Exigir ambas evita
+// aprobar un bundle anterior después de cambiar el entorno o de repetir solo el build.
+for (const path of buildEnvFiles) {
+  let stamp;
+  try {
+    stamp = JSON.parse(await readFile(path, 'utf8'));
+  } catch {
+    throw new Error(`Falta la huella de compilación en ${path}: ejecuta npm run android:sync antes de preparar el release.`);
+  }
+  for (const name of ['VITE_SUPABASE_URL', 'VITE_SUPABASE_PUBLISHABLE_KEY']) {
+    if (stamp?.[name] !== (effectiveEnv[name] ?? null)) {
+      throw new Error(`La compilación web y los assets de Android no corresponden al entorno actual (${path}): ejecuta npm run android:sync y repite la preparación del release.`);
+    }
+  }
 }
 
 let gradle = await readFile(buildGradle, 'utf8');

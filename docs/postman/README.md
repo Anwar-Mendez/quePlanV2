@@ -5,7 +5,7 @@ Tarjeta: https://trello.com/c/rznG3vCR. Responsable: Francisco. QA: Bryan.
 ## Importar y ejecutar en Postman
 
 1. Importar `queplan-rest.postman_collection.json` y `queplan-public.postman_environment.json`.
-2. Seleccionar el entorno QuéPlan! — público y completar **las dos** variables con el proyecto QA: `supabase_url` con su URL (por ejemplo `https://abcdwxyz.supabase.co`) y `publishable_key` con la clave publicable (Dashboard → API Keys). El entorno importado trae el placeholder `https://TU-PROYECTO-QA.supabase.co`, no el proyecto compartido de la app; mientras siga ahí (o falte la clave), el script previo **hace fallar la ejecución** en la primera solicitud con un error explícito, en lugar de omitirlas y terminar con éxito. No usar service_role, secret key ni JWT de un usuario.
+2. Seleccionar el entorno QuéPlan! — público y completar **las dos** variables con el proyecto QA: `supabase_url` con su URL (por ejemplo `https://abcdwxyz.supabase.co`) y `publishable_key` con la clave publicable (Dashboard → API Keys). El entorno importado trae el placeholder `https://TU-PROYECTO-QA.supabase.co`, no el proyecto compartido de la app; mientras siga ahí (o falte la clave), el script previo **registra una aserción fallida** y no envía la solicitud actual ni las siguientes: la ejecución termina con fallo, no con éxito. No usar service_role, secret key ni JWT de un usuario.
 3. Ejecutar la colección completa en orden con Collection Runner. El GET inicial guarda el ID real de un lugar para la ficha. Verificar resultados en Tests y exportar evidencia sin secretos.
 4. La colección contiene 13 solicitudes y aserciones sobre HTTP, datos y permisos. Las operaciones PATCH/DELETE negativas usan id=is.null (PK NOT NULL) de modo que no coinciden con ningún lugar aun si el permiso estuviera mal configurado. No probar altas o PUT con permisos administrativos en producción.
 
@@ -23,7 +23,7 @@ npx --yes newman@6.2.3 run docs/postman/queplan-rest.postman_collection.json \
   -r cli,junit --reporter-junit-export artifacts/postman/rest.xml
 ```
 
-El comando toma `VITE_SUPABASE_URL` y `VITE_SUPABASE_PUBLISHABLE_KEY` del entorno ya exportado; si faltan, `--env-var` las deja vacías y el script previo de la colección hace fallar la ejecución en vez de usar el placeholder importado. No uses el proyecto compartido de la app. Si el entorno de Postman apunta a otra URL, `supabase_url` la sobreescribe. Se consumen tres búsquedas válidas de la cuota global de la Edge Function; evitar repetir sin necesidad. El segundo POST simula el reenvío del mismo contexto; no acredita persistencia nativa ni entrega exactamente una vez. Para comprobar eso se requiere Android e integración de Anwar/Abad.
+El comando toma `VITE_SUPABASE_URL` y `VITE_SUPABASE_PUBLISHABLE_KEY` del entorno ya exportado; si faltan, `--env-var` las deja vacías y el script previo registra el fallo sin enviar solicitudes ni usar el placeholder importado. No uses el proyecto compartido de la app. Si el entorno de Postman apunta a otra URL, `supabase_url` la sobreescribe. Se consumen tres búsquedas válidas de la cuota global de la Edge Function; evitar repetir sin necesidad. El segundo POST simula el reenvío del mismo contexto; no acredita persistencia nativa ni entrega exactamente una vez. Para comprobar eso se requiere Android e integración de Anwar/Abad.
 
 ## CRUD autorizado aislado
 
