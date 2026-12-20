@@ -93,26 +93,39 @@ function envValue(env, name) {
   return raw.split('#')[0].trim();
 }
 
+/**
+ * Valor efectivo de una variable pública como lo resuelve Vite en un build de
+ * producción, de mayor a menor prioridad: entorno del proceso,
+ * `.env.production.local`, `.env.production`, `.env.local` y `.env`.
+ * Un valor vacío del proceso cuenta como no configurado, para que variables
+ * heredadas del entorno no invaliden la comprobación de los archivos.
+ */
+const ENV_FILES = ['.env.production.local', '.env.production', '.env.local', '.env'];
+
+async function effectiveEnvValue(name) {
+  const fromProcess = process.env[name];
+  if (fromProcess !== undefined && fromProcess.trim() !== '') return fromProcess;
+  for (const file of ENV_FILES) {
+    if (!(await exists(file))) continue;
+    const value = envValue(await readFile(file, 'utf8'), name);
+    if (value !== undefined) return value;
+  }
+  return undefined;
+}
+
 if (!(await exists('android'))) {
   throw new Error('No existe android/. Ejecuta primero npm run android:init.');
 }
 
-// Un .env copiado de .env.example sin editar compilaría un APK que apunta a un
-// proyecto inexistente. Solo se rechazan los placeholders: las variables pueden
-// venir del entorno del proceso y .env puede no existir.
-if (await exists('.env')) {
-  const env = await readFile('.env', 'utf8');
-  const placeholders = ['VITE_SUPABASE_URL', 'VITE_SUPABASE_PUBLISHABLE_KEY']
-    .filter(name => {
-      // Vite da prioridad a las variables del proceso sobre .env: si el entorno
-      // ya trae un valor real, el placeholder del archivo no llega al paquete.
-      const effective = process.env[name];
-      if (effective && !/TU_[A-Z_]+/.test(effective)) return false;
-      return /TU_[A-Z_]+/.test(envValue(env, name) ?? '');
-    });
-  if (placeholders.length > 0) {
-    throw new Error(`.env conserva valores de ejemplo en ${placeholders.join(', ')}: sustitúyelos por la URL y la clave publicable del proyecto antes de compilar el release.`);
-  }
+// Un valor de plantilla compilaría un APK que apunta a un proyecto inexistente.
+// Se comprueba el valor efectivo que Vite empaquetaría, no solo el de .env.
+const placeholders = [];
+for (const name of ['VITE_SUPABASE_URL', 'VITE_SUPABASE_PUBLISHABLE_KEY']) {
+  const value = await effectiveEnvValue(name);
+  if (value !== undefined && /TU_[A-Z_]+/.test(value)) placeholders.push(name);
+}
+if (placeholders.length > 0) {
+  throw new Error(`El entorno de compilación conserva valores de ejemplo en ${placeholders.join(', ')}: sustitúyelos por la URL y la clave publicable del proyecto antes de compilar el release.`);
 }
 
 let gradle = await readFile(buildGradle, 'utf8');
@@ -169,7 +182,9 @@ if (hasKeystore) {
     const entry = parseProperty(line);
     if (!entry) continue;
     const key = unescapeProperty(entry[0]);
-    if (required.includes(key)) values[key] = entry[1].trim();
+    // Java conserva el espacio final del valor (también el escapado): no se recorta,
+    // así que la ruta comprobada es la misma que Gradle usará para firmar.
+    if (required.includes(key)) values[key] = entry[1];
   }
   const missing = required.filter(key => !values[key]);
   if (missing.length > 0) {

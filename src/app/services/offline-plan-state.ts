@@ -120,13 +120,16 @@ export function restorePlans(raw: string | null, now = Date.now()) {
       const activeAttempt = row.status === 'sending' && attemptId !== undefined &&
         leaseExpiresAt !== undefined && leaseExpiresAt > now && leaseExpiresAt <= now + PLAN_TTL;
       const failed = row.status === 'failed' || (row.attempts === MAX_ATTEMPTS && !activeAttempt);
-      const keepFinalAttemptId = row.status === 'sending' && failed && attemptId !== undefined;
+      // La marca de intento final se conserva aunque la fila ya quedó guardada como
+      // 'failed': otra pestaña puede tener el resultado de ese envío y la cola
+      // no debe expulsarla. Un fallo confirmado no tiene lease y sigue siendo expulsable.
+      const retainLease = attemptId !== undefined && leaseExpiresAt !== undefined && (activeAttempt || failed);
       // Un reloj alterado o un valor corrupto no debe dejar la cola esperando fuera de la ventana útil.
       const nextAttemptAt = row.nextAttemptAt <= now + PLAN_TTL * 2 ? row.nextAttemptAt : now;
       state.requests.push({ requestId: row.requestId, sequence, filters, createdAt: Math.min(row.createdAt as number, now), attempts: row.attempts,
         nextAttemptAt, status: activeAttempt ? 'sending' : failed ? 'failed' : 'pending',
         attemptId,
-        leaseExpiresAt: activeAttempt || keepFinalAttemptId ? leaseExpiresAt : undefined,
+        leaseExpiresAt: retainLease ? leaseExpiresAt : undefined,
         error: failed ? 'La solicitud se detuvo. Puedes descartarla y volver a solicitarla.' : undefined });
     }
 
@@ -143,10 +146,9 @@ export function restorePlans(raw: string | null, now = Date.now()) {
         requestId: entry.requestId, dismissedAt: Math.min(entry.dismissedAt, now),
       }];
     }
-    // Se conservan los descartes más recientes si un estado antiguo excede la cota.
-    if (state.dismissed && state.dismissed.length > MAX_DISMISSED) {
-      state.dismissed = state.dismissed.slice(-MAX_DISMISSED);
-    }
+    // No se recortan descartes heredados que excedan MAX_DISMISSED: borrarlos antes
+    // de su TTL permitiría guardar una respuesta que el usuario ya descartó. La cota
+    // solo limita descartes nuevos; los heredados caducan por su propia fecha.
     state.nextSequence = nextSequence;
   } catch { discarded = true; }
   return { state, discarded };

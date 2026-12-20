@@ -24,9 +24,14 @@
       "script": {
         "type": "text/javascript",
         "exec": [
-          "const base = pm.variables.get('supabase_url');",
-          "const key = pm.variables.get('publishable_key');",
-          "if (!/^https:\\/\\/[a-z0-9-]+\\.supabase\\.co$/.test(base) || !/^sb_publishable_[A-Za-z0-9_-]+$/.test(key)) { pm.execution.skipRequest(); throw new Error('Configura URL Supabase HTTPS y publishable key, nunca una clave privada.'); }"
+          "const base = pm.variables.get('supabase_url') || '';",
+          "const key = pm.variables.get('publishable_key') || '';",
+          "const template = /tu[-_](proyecto|clave)/i.test(base) || /tu[-_](proyecto|clave)/i.test(key);",
+          "const validUrl = /^https:\\/\\/[a-z0-9-]+\\.supabase\\.co$/.test(base);",
+          "const validKey = /^sb_publishable_[A-Za-z0-9_-]+$/.test(key);",
+          "// Sin configuración válida se falla la ejecución entera (no se omiten solicitudes):",
+          "// así una plantilla o el proyecto compartido no pueden pasar desapercibidos.",
+          "if (template || !validUrl || !validKey) { pm.execution.setNextRequest(null); throw new Error('Configura supabase_url y publishable_key del proyecto QA: no uses plantillas, el proyecto compartido ni claves privadas.'); }"
         ]
       }
     }

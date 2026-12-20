@@ -266,7 +266,7 @@ test("un despliegue mixto conserva la espera calculada por la RPC anterior", asy
   assert.equal(calls.length, 2);
 });
 
-test("un fallo después de reservar devuelve solo las ventanas cobradas", async (t) => {
+test("un fallo del catálogo devuelve las ventanas del cliente y conserva el cargo global", async (t) => {
   let released = null;
   t.mock.method(globalThis, "fetch", async (url, init) => {
     const target = String(url);
@@ -292,7 +292,9 @@ test("un fallo después de reservar devuelve solo las ventanas cobradas", async 
     p_dia: "2026-12-20",
     p_cliente_minuto: "2026-12-20T00:01:00Z",
     p_cliente_dia: "2026-12-20",
-    p_devolver_global: true,
+    // Sin contexto no hubo inferencia, pero el RPC del catálogo sí se llamó:
+    // ese trabajo iniciado sigue contando en la cuota global.
+    p_devolver_global: false,
   });
   assert.match(released.p_cliente_hash, /^[0-9a-f]{64}$/);
 });

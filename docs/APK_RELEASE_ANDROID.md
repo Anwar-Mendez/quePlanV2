@@ -87,10 +87,13 @@ cd android
 ./gradlew --no-daemon clean assembleRelease
 ```
 
-`android:release:prepare` se detiene si `.env` conserva los valores de ejemplo
-(`TU_PROYECTO`, `TU_CLAVE_PUBLICABLE`): un APK compilado así apuntaría a un
-proyecto inexistente. Si las variables vienen del entorno del proceso en lugar
-de `.env`, la comprobación no aplica.
+`android:release:prepare` se detiene si el valor efectivo conserva los valores de
+ejemplo (`TU_PROYECTO`, `TU_CLAVE_PUBLICABLE`): un APK compilado así apuntaría a un
+proyecto inexistente. Resuelve el mismo entorno de producción que Vite (entorno del
+proceso, `.env.production.local`, `.env.production`, `.env.local` y `.env`, en ese
+orden de prioridad), así que unos valores reales en `.env.production` o en el proceso
+tienen prioridad sobre los placeholders de `.env`; si el valor efectivo sigue siendo
+una plantilla, la preparación se rechaza.
 
 `android:release:prepare` ejecuta `android:sync` (build web + `cap sync` +
 permisos) y luego `scripts/configure-android-release.mjs`, que añade la firma

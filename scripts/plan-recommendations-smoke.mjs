@@ -105,3 +105,37 @@ test('Plan conserva el resultado híbrido completo aunque el WebView pierda el r
   assert.equal(result.recommendations.modo, 'hibrido');
   assert.equal(result.recommendations.resultados[0].nombre, 'Café de prueba');
 });
+
+test('Plan aprovecha el cuerpo V2 completo si la híbrida falla y el WebView pierde el reason', async t => {
+  process.env.VITE_SUPABASE_URL = 'https://catalog.example.invalid';
+  process.env.VITE_SUPABASE_PUBLISHABLE_KEY = 'clave-de-prueba';
+  const vite = await createServer({
+    server: { middlewareMode: true, ws: false, watch: null, hmr: false },
+    optimizeDeps: { noDiscovery: true },
+  });
+  t.after(() => vite.close());
+  const originalFetch = globalThis.fetch;
+  t.after(() => { globalThis.fetch = originalFetch; });
+  const reasonDescriptor = Object.getOwnPropertyDescriptor(AbortSignal.prototype, 'reason');
+  Object.defineProperty(AbortSignal.prototype, 'reason', { configurable: true, get: () => undefined });
+  t.after(() => Object.defineProperty(AbortSignal.prototype, 'reason', reasonDescriptor));
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: Date.now() });
+  globalThis.fetch = async (input) => {
+    const url = String(input);
+    if (url.includes('/functions/v1/buscar-lugares-hibrido')) {
+      return new Response('no disponible', { status: 503 });
+    }
+    // El cuerpo V2 válido termina de llegar después del deadline de 10 s.
+    await new Promise(resolve => setTimeout(resolve, 10_000));
+    return Response.json([place]);
+  };
+  const { loadPlanRecommendations } = await vite.ssrLoadModule('/src/app/services/plan-recommendations.service.ts');
+  const pending = loadPlanRecommendations({});
+  await new Promise(resolve => setImmediate(resolve));
+  t.mock.timers.tick(10_000);
+  const result = await pending;
+  assert.equal(result.hybrid, null);
+  assert.equal(result.recommendations.modo, 'catalogo');
+  assert.equal(result.recommendations.resultados.length, 1);
+  assert.equal(result.recommendations.resultados[0].nombre, 'Café de prueba');
+});

@@ -416,7 +416,11 @@ test('Android release: rechaza un .env que conserva los placeholders de ejemplo'
   await writeFile(join(root, 'android/app/build.gradle'), GRADLE_TEMPLATE);
   await writeFile(join(root, '.env'),
     'VITE_SUPABASE_URL=https://TU_PROYECTO.supabase.co\nVITE_SUPABASE_PUBLISHABLE_KEY=TU_CLAVE_PUBLICABLE\n');
-  const result = run(scripts.androidRelease, root);
+  // CI exporta estos secretos en el job: se limpian para que no prevalezcan sobre
+  // los placeholders del fixture y la prueba siga comprobando el rechazo.
+  const result = run(scripts.androidRelease, root, {
+    VITE_SUPABASE_URL: '', VITE_SUPABASE_PUBLISHABLE_KEY: '',
+  });
   assert.notEqual(result.status, 0);
   assert.match(result.stderr, /VITE_SUPABASE_URL/);
   assert.match(result.stderr, /VITE_SUPABASE_PUBLISHABLE_KEY/);
@@ -524,4 +528,59 @@ test('Android release: el entorno del proceso prevalece sobre los placeholders d
     VITE_SUPABASE_PUBLISHABLE_KEY: 'sb_publishable_qa',
   });
   assert.equal(result.status, 0, result.stderr);
+});
+
+test('Android release: .env.production con valores reales prevalece sobre .env', async t => {
+  const root = await workspace(t);
+  await mkdir(join(root, 'android/app'), { recursive: true });
+  await writeFile(join(root, 'android/app/build.gradle'), GRADLE_TEMPLATE);
+  await writeFile(join(root, '.env'),
+    'VITE_SUPABASE_URL=https://TU_PROYECTO.supabase.co\nVITE_SUPABASE_PUBLISHABLE_KEY=TU_CLAVE_PUBLICABLE\n');
+  await writeFile(join(root, '.env.production'),
+    'VITE_SUPABASE_URL=https://qa-project.supabase.co\nVITE_SUPABASE_PUBLISHABLE_KEY=sb_publishable_qa\n');
+  const result = run(scripts.androidRelease, root, {
+    VITE_SUPABASE_URL: '', VITE_SUPABASE_PUBLISHABLE_KEY: '',
+  });
+  assert.equal(result.status, 0, result.stderr);
+});
+
+test('Android release: rechaza placeholders en .env.production aunque .env sea válido', async t => {
+  const root = await workspace(t);
+  await mkdir(join(root, 'android/app'), { recursive: true });
+  await writeFile(join(root, 'android/app/build.gradle'), GRADLE_TEMPLATE);
+  await writeFile(join(root, '.env'),
+    'VITE_SUPABASE_URL=https://qa-project.supabase.co\nVITE_SUPABASE_PUBLISHABLE_KEY=sb_publishable_qa\n');
+  await writeFile(join(root, '.env.production'),
+    'VITE_SUPABASE_URL=https://TU_PROYECTO.supabase.co\nVITE_SUPABASE_PUBLISHABLE_KEY=sb_publishable_qa\n');
+  const result = run(scripts.androidRelease, root, {
+    VITE_SUPABASE_URL: '', VITE_SUPABASE_PUBLISHABLE_KEY: '',
+  });
+  assert.notEqual(result.status, 0);
+  assert.match(result.stderr, /VITE_SUPABASE_URL/);
+  assert.doesNotMatch(result.stderr, /VITE_SUPABASE_PUBLISHABLE_KEY/);
+});
+
+test('Android release: no recorta el espacio final de storeFile como haría Gradle', async t => {
+  const root = await workspace(t);
+  await mkdir(join(root, 'android/app'), { recursive: true });
+  await writeFile(join(root, 'android/app/build.gradle'), GRADLE_TEMPLATE);
+  // Java Properties conserva el espacio final: Gradle buscaría "keystore.jks " y fallaría.
+  await writeFile(join(root, 'android/keystore.properties'),
+    'storeFile=keystore.jks \nstorePassword=secreto\nkeyAlias=queplan\nkeyPassword=secreto\n');
+  await writeFile(join(root, 'android/keystore.jks'), 'fake');
+  const result = run(scripts.androidRelease, root);
+  assert.notEqual(result.status, 0, 'debe comprobar la misma ruta que usará Gradle');
+  assert.match(result.stderr, /storeFile/);
+});
+
+test('Android release: tampoco recorta un espacio final escapado en storeFile', async t => {
+  const root = await workspace(t);
+  await mkdir(join(root, 'android/app'), { recursive: true });
+  await writeFile(join(root, 'android/app/build.gradle'), GRADLE_TEMPLATE);
+  await writeFile(join(root, 'android/keystore.properties'),
+    'storeFile=keystore.jks\\ \nstorePassword=secreto\nkeyAlias=queplan\nkeyPassword=secreto\n');
+  await writeFile(join(root, 'android/keystore.jks'), 'fake');
+  const result = run(scripts.androidRelease, root);
+  assert.notEqual(result.status, 0);
+  assert.match(result.stderr, /storeFile/);
 });

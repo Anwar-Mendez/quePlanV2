@@ -8,7 +8,7 @@ import { build, preview } from 'vite';
 const host = '127.0.0.1';
 const port = 4173;
 const outDir = await mkdtemp(join(tmpdir(), 'queplan-smoke-'));
-const suites = ['home', 'plan', 'profile', 'place-detail', 'hardware-back', 'geolocation', 'offline-plan-ui'];
+const suites = ['home', 'plan', 'profile', 'place-detail', 'hardware-back', 'geolocation', 'offline-plan-ui', 'search-field'];
 let server;
 try {
   process.env.VITE_SUPABASE_URL = 'https://catalog.example.invalid';

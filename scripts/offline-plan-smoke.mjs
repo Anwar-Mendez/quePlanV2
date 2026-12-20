@@ -1202,3 +1202,87 @@ test('La cota de tombstones rechaza expulsiones y descartes en vez de perder gar
     'el descarte explícito también se rechaza sin cupo de tombstones');
   assert.equal(persisted.dismissed.length, MAX_DISMISSED);
 });
+
+test('El bloqueo rechaza al vencer el plazo aunque IndexedDB quede bloqueado', async t => {
+  const vite = await createServer({
+    server: { middlewareMode: true, ws: false, watch: null, hmr: false },
+    optimizeDeps: { noDiscovery: true },
+  });
+  t.after(() => vite.close());
+  const fakeIndexedDb = createFakeIndexedDb();
+  // `open` bloqueado: nunca dispara onsuccess ni onerror (deleteDatabase pendiente).
+  fakeIndexedDb.open = () => ({ result: undefined, onupgradeneeded: null, onsuccess: null, onerror: null });
+  forceIndexedDbFallback(t, fakeIndexedDb);
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: Date.now() });
+  const { withOfflinePlanLock } = await vite.ssrLoadModule('/src/app/services/offline-plan-lock.ts');
+
+  let settled = false;
+  const pending = withOfflinePlanLock(async () => 'no debe ejecutarse');
+  void pending.catch(() => { settled = true; });
+  t.mock.timers.tick(10_000);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(settled, true, 'la adquisición debe fallar al vencer lockWaitMs, no esperar para siempre');
+  await pending.catch(error => assert.equal(error.name, 'OfflinePlanLockLostError'));
+});
+
+test('La protección del intento final sobrevive a refreshes repetidos', async t => {
+  const vite = await createServer({
+    server: { middlewareMode: true, ws: false, watch: null, hmr: false },
+    optimizeDeps: { noDiscovery: true },
+  });
+  t.after(() => vite.close());
+  const { OfflinePlanQueue } = await vite.ssrLoadModule('/src/app/services/offline-plan-queue.ts');
+  const now = Date.now();
+  t.mock.timers.enable({ apis: ['setTimeout'], now });
+  const disk = { value: JSON.stringify({ version: 1, nextSequence: 10, requests: seedFullQueue(now, true), results: [] }) };
+  const queue = new OfflinePlanQueue({
+    load: async () => disk.value,
+    save: async value => { disk.value = value; },
+    send: async () => { throw new Error('No debe enviarse sin conexión.'); },
+  });
+  const filters = { audience: 'turista', company: 'solo', intention: 'explorar' };
+
+  // Primera restauración: 'sending' con lease vencido pasa a 'failed' y se persiste.
+  await assert.rejects(queue.submit({ ...filters, maxBudget: 1 }), /La cola está llena/);
+  const afterFirst = JSON.parse(disk.value);
+  assert.ok(afterFirst.requests.every(request => request.status === 'failed'));
+
+  // Segunda restauración sobre ese estado ya persistido: la marca no debe perderse.
+  await assert.rejects(queue.submit({ ...filters, maxBudget: 2 }), /La cola está llena/);
+  const persisted = JSON.parse(disk.value);
+  assert.equal(persisted.requests.length, 10, 'ninguna solicitud con intento en vuelo debe salir');
+  assert.equal(persisted.dismissed, undefined, 'no debe escribirse ningún tombstone');
+  assert.ok(persisted.requests.every(request => request.leaseExpiresAt !== undefined),
+    'el lease del intento final debe sobrevivir a cada refresh');
+});
+
+test('Restaurar no recorta descartes heredados que exceden la cota', async t => {
+  const vite = await createServer({
+    server: { middlewareMode: true, ws: false, watch: null, hmr: false },
+    optimizeDeps: { noDiscovery: true },
+  });
+  t.after(() => vite.close());
+  const { OfflinePlanQueue } = await vite.ssrLoadModule('/src/app/services/offline-plan-queue.ts');
+  const { MAX_DISMISSED } = await vite.ssrLoadModule('/src/app/services/offline-plan-state.ts');
+  const now = Date.now();
+  t.mock.timers.enable({ apis: ['setTimeout'], now });
+  const legacy = Array.from({ length: MAX_DISMISSED + 10 }, () => ({
+    requestId: crypto.randomUUID(), dismissedAt: now,
+  }));
+  const requests = seedFullQueue(now, false);
+  const disk = { value: JSON.stringify({ version: 1, nextSequence: 10, requests, results: [], dismissed: legacy }) };
+  const queue = new OfflinePlanQueue({
+    load: async () => disk.value,
+    save: async value => { disk.value = value; },
+    send: async () => { throw new Error('No debe enviarse sin conexión.'); },
+  });
+
+  // Un refresh cualquier (aquí, un descarte rechazado por falta de cupo) persiste el estado.
+  await assert.rejects(queue.dismiss(requests[0].requestId), /demasiados descartes/);
+  const persisted = JSON.parse(disk.value);
+  assert.equal(persisted.dismissed.length, MAX_DISMISSED + 10,
+    'los descartes heredados no se recortan antes de su TTL');
+  for (const entry of legacy) {
+    assert.ok(persisted.dismissed.some(item => item.requestId === entry.requestId));
+  }
+});

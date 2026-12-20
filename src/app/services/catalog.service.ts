@@ -121,10 +121,14 @@ export async function searchCatalog(
 
   const data: unknown = await response.json();
   if (signal?.aborted) {
-    // Un deadline propio no invalida un cuerpo que ya llegó completo; una
-    // cancelación explícita (navegación, sin reason de timeout) sí la invalida.
-    const timedOut = signal.reason instanceof Error && signal.reason.name === 'TimeoutError';
-    if (!timedOut) throw signal.reason ?? new DOMException('Búsqueda cancelada.', 'AbortError');
+    // Igual que el transporte híbrido: un cuerpo completo y válido no se descarta
+    // por el deadline. Sin `reason` (WebViews antiguos) no se puede distinguir el
+    // timeout propio de una cancelación, así que se entrega el cuerpo y el llamador
+    // decide; solo se rechaza una cancelación con motivo conocido.
+    const reason: unknown = signal.reason;
+    const timedOut = reason instanceof Error && reason.name === 'TimeoutError';
+    const reasonDropped = reason === undefined || reason === null;
+    if (!timedOut && !reasonDropped) throw reason;
   }
   if (!isCatalogList(data)) {
     throw new Error('Supabase devolvió una respuesta inesperada.');

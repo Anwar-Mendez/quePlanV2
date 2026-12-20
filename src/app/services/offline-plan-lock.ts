@@ -116,6 +116,38 @@ function assertOwner(owner: string) {
   }));
 }
 
+/**
+ * Adquisición acotada por el deadline: un `indexedDB.open` bloqueado (por ejemplo
+ * por un `deleteDatabase` pendiente) deja la promesa de `acquire` sin resolver, y
+ * sin esta carrera el plazo de `lockWaitMs` no se aplicaría nunca. Si la
+ * adquisición llega tarde y otorgó el lease, se libera para no retenerlo hasta
+ * su vencimiento natural.
+ */
+function acquireBefore(owner: string, deadline: number): Promise<boolean> {
+  return new Promise((resolve, reject) => {
+    let settled = false;
+    const timer = setTimeout(() => {
+      settled = true;
+      reject(new OfflinePlanLockLostError());
+    }, Math.max(0, deadline - Date.now()));
+    acquire(owner).then(acquired => {
+      clearTimeout(timer);
+      if (settled) {
+        if (acquired) void release(owner).catch(() => {});
+        return;
+      }
+      settled = true;
+      resolve(acquired);
+    }, error => {
+      clearTimeout(timer);
+      if (!settled) {
+        settled = true;
+        reject(error);
+      }
+    });
+  });
+}
+
 export async function withOfflinePlanLock<T>(action: (fence: () => Promise<void>) => Promise<T>): Promise<T> {
   const locks = typeof navigator === 'undefined'
     ? undefined
@@ -124,7 +156,7 @@ export async function withOfflinePlanLock<T>(action: (fence: () => Promise<void>
 
   const owner = createUuid();
   const deadline = Date.now() + lockWaitMs;
-  while (!(await acquire(owner))) {
+  while (!(await acquireBefore(owner, deadline))) {
     if (Date.now() >= deadline) throw new OfflinePlanLockLostError();
     await new Promise(resolve => setTimeout(resolve, lockPollMs));
   }
